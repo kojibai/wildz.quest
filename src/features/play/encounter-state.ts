@@ -44,18 +44,20 @@ export function encounterFromSearch(
   previous?: EncounterState,
   discoveryIdentity?: LivingCreatureIdentityV3
 ): ActiveEncounterState {
-  const distance = result.kind === "empty" ? undefined : result.distance;
-  const proximity: SearchProximity = distance === undefined ? "cold" : distance <= 2.25 ? "hot" : "warm";
-  const hotspotId = result.kind === "empty" ? undefined : result.hotspot.id;
+  if (result.kind === "empty" || result.kind === "captured") {
+    return { phase: "searching", searchedAt, searchPoint: { ...searchPoint }, ownerReceizId, proximity: "cold", trend: null };
+  }
+  const distance = result.distance;
+  const proximity: SearchProximity = distance <= 2.25 ? "hot" : "warm";
+  const hotspotId = result.hotspot.id;
   const previousActive = previous?.phase === "idle" || previous?.ownerReceizId !== ownerReceizId ? undefined : previous;
   let trend: SearchTrend = null;
-  if (previousActive && previousActive.hotspotId === hotspotId && previousActive.distance !== undefined && distance !== undefined) {
+  if (previousActive && previousActive.hotspotId === hotspotId && previousActive.distance !== undefined) {
     trend = distance < previousActive.distance - 0.15
       ? "closer"
       : distance > previousActive.distance + 0.15 ? "farther" : "steady";
   }
   const shared = { searchedAt, searchPoint: { ...searchPoint }, ownerReceizId, proximity, trend };
-  if (result.kind === "empty") return { phase: "searching", ...shared };
   const preservedIdentity = previousActive?.hotspotId === hotspotId
     ? previousActive?.discoveryIdentity ?? discoveryIdentity
     : discoveryIdentity;
@@ -72,8 +74,7 @@ export function encounterFromSearch(
     placement
   };
   if (result.kind === "hit") return { phase: "battle_intro", ...shared, ...hotspot, discoveryIdentity: preservedIdentity };
-  if (result.kind === "near_miss") return { phase: "hint", ...shared, ...hotspot, direction: { ...result.direction } };
-  return { phase: "hint", ...shared, ...hotspot };
+  return { phase: "hint", ...shared, ...hotspot, direction: { ...result.direction } };
 }
 
 export function isCapturableEncounter(

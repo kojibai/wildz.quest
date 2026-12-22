@@ -52,6 +52,7 @@ import {
   type AdmittedWildsInventory
 } from "./admitted-inventory";
 import { compareWildsInventoryHistoryHeads, migrateWildsInventoryCard } from "./wilds-inventory-convergence";
+import { describeWildsTrail } from "./wilds-discovery-hint";
 import { encounterFromSearch, idleEncounterState, isCapturableEncounter, type EncounterState } from "./encounter-state";
 import { highlandHabitat, knowsHighlandTrails } from "./wilds-highland-guide";
 import { hotspotsForRegion, nearbyHiddenHotspots, searchHiddenHotspots } from "./hidden-hotspots";
@@ -2379,6 +2380,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const encounter = canonicalSiteContext
       ? { ...baseEncounter, siteContext: canonicalSiteContext }
       : baseEncounter;
+    const familiar = result.kind === "captured"
+      ? state.inventory.find(asset => asset.manifest.encounterId === result.hotspot.id)?.manifest.name
+      : undefined;
     const lastEvent = result.kind === "hit"
       ? discoveryIdentity && highlandHabitat(result.hotspot.position)
         ? `${discoveryIdentity.name.display} heard your steps through the stone. Up here, it can hear other creatures the same way.`
@@ -2386,9 +2390,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       : result.kind === "near_miss"
         ? result.distance > result.hotspot.hintRadius && leader
           ? `${leader.manifest.name} stops to listen. Loose stones are ticking down the slope. Follow the sound.`
-          : `Signal ${encounter.proximity}${encounter.trend ? ` · ${encounter.trend}` : ""}. Follow the search clue.`
+          : describeWildsTrail(encounter, leader?.manifest.name, moment.beat)
         : result.kind === "captured"
-          ? "This hotspot is quiet now. Its sealed card is already in your inventory."
+          ? familiar ? `This is where you met ${familiar}.` : "An old trail. It’s quiet here now."
           : "Signal cold. Try another point and keep moving.";
     const searched = { ...state, activeAction: "explore" as const, encounter, lastEvent, lastSearchPoint: point };
     if (result.kind !== "hit" || !leader) return searched;

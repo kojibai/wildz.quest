@@ -23,7 +23,7 @@ export function shortestHeadingDelta(targetDegrees: number, originDegrees: numbe
   return delta > 180 ? delta - 360 : delta < -180 ? delta + 360 : delta;
 }
 
-function cardinalForDegrees(degrees: number) {
+export function cardinalForDegrees(degrees: number) {
   return CARDINALS[Math.round(normalizeDegrees(degrees) / 45) % CARDINALS.length];
 }
 

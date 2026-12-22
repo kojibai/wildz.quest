@@ -137,3 +137,36 @@ test("dusk lights use the live season, hour and weather", () => {
     assert.equal(twilightLights(dusk,{...calm,...changed},1.08),0);
   }
 });
+
+test("a familiar spot stays quiet while the next reachable trail stays discoverable", () => {
+  const base = nearbyHiddenHotspots(local)[0]!;
+  const known = { ...base, id: "hotspot:-11:5:2:known", position: {x:2,z:0} };
+  const fresh = { ...base, id: "hotspot:-11:5:20:fresh", position: {x:0,z:3} };
+  const ids = ["hotspot:-11:5:2:older"];
+  const point = {x:0,z:0};
+  assert.equal(searchHiddenHotspots([known],point,ids).kind,"empty");
+  const trail = searchHiddenHotspots([fresh,known],point,ids);
+  assert.equal(trail.kind, "near_miss");
+  assert.ok(trail.kind === "near_miss" && trail.hotspot.id === fresh.id);
+  assert.deepEqual(trail.direction,{x:0,z:1});
+  assert.equal(searchHiddenHotspots([fresh,known],known.position,ids).kind,"captured");
+});
+
+test("revisiting the exact catch after a cold reopen recalls the held companion without a false hunt", () => {
+  const owner = "fern.receiz.id";
+  const target = nearbyHiddenHotspots(here).find(h=>!h.requiredCapability)!;
+  const state = createOwnerBoundInitialPlayState(owner,at);
+  const player = {...state.player,...target.position};
+  const scan = {type:"search-point" as const, x:player.x,z:player.z, searchedAt:at,ownerReceizId:owner,verticalWorldY:target.worldY};
+  const found = applyWildsInput({...state,player},scan);
+  assert.ok(found.encounter.phase==="battle_intro");
+  const sealed = applyWildsInput({...found,encounter:{...found.encounter,phase:"capsule"}},{type:"advance-encounter", at:"2026-07-17T12:00:08.000Z"});
+  const restored = restorePlayState(serializePlayState(sealed),owner);
+  const back = applyWildsInput({...restored,encounter:{phase:"idle"}},scan);
+  assert.equal(back.encounter.phase,"searching");
+  assert.ok(back.lastEvent.includes(restored.inventory.at(-1)!.manifest.name),back.lastEvent);
+  assert.equal(back.inventory.length,restored.inventory.length);
+  const gone = applyWildsInput({...back,inventory:state.inventory},scan);
+  assert.equal(gone.encounter.phase,"searching");
+  assert.ok(!gone.lastEvent.includes("inventory"));
+});

@@ -173,13 +173,13 @@ export function nearbyHiddenHotspots(player: WorldPoint): HiddenHotspot[] {
     .slice(0, MAX_NEARBY_HOTSPOTS).map(row => row.hotspot);
 }
 
-function hotspotCaptureKey(id: string) {
-  return id.match(/^hotspot:(-?\d+):(-?\d+):(\d+)(?::|$)/)?.slice(1).join(":") ?? null;
-}
-
+// Family and layer names can change on older cards. Match the full region
+// and slot, without parsing every held ID into temporary arrays on each scan.
 function wasHotspotCaptured(hotspotId: string, capturedHotspotIds: readonly string[]) {
-  const key = hotspotCaptureKey(hotspotId);
-  return capturedHotspotIds.some((capturedId) => capturedId === hotspotId || (key !== null && hotspotCaptureKey(capturedId) === key));
+  const slot = hotspotId.match(/^hotspot:-?\d+:-?\d+:\d+(?=:|$)/)?.[0];
+  if (!slot) return capturedHotspotIds.includes(hotspotId);
+  const prefix = slot + ":";
+  return capturedHotspotIds.some(id => id === slot || id.startsWith(prefix));
 }
 
 export function searchHiddenHotspots(
@@ -189,17 +189,22 @@ export function searchHiddenHotspots(
   context?: WildsEncounterSearchContext,
   guide?: () => boolean
 ): HotspotSearchResult {
-  const closest = hotspots
-    .filter((hotspot) => !context || wildsEncounterIsInteractable(hotspot, context))
-    .map((hotspot) => ({ hotspot, distance: worldDistance(hotspot.position, point) }))
-    .sort((left, right) => left.distance - right.distance)[0];
+  let guided: boolean | undefined;
+  let closest: { hotspot: HiddenHotspot; distance: number } | undefined;
+  for (const hotspot of hotspots) {
+    if (context && !wildsEncounterIsInteractable(hotspot, context)) continue;
+    const distance = worldDistance(hotspot.position, point);
+    if (!Number.isFinite(distance) || distance > 8 || (closest && closest.distance <= distance)) continue;
+    // A tap on a known den can recall its occupant. A clue nearby must
+    // lead to a living encounter, even when an old den is closer.
+    if (distance > hotspot.hitRadius) {
+      if (distance > hotspot.hintRadius && (context?.layer !== "ground" || hotspot.layer !== "ground"
+        || !(guided ??= guide?.() ?? false) || !highlandHabitat(hotspot.position))) continue;
+      if (wasHotspotCaptured(hotspot.id, capturedHotspotIds)) continue;
+    }
+    closest = { hotspot, distance };
+  }
   if (!closest) return { kind: "empty" };
-  // The leader can hear loose shale farther up the ridge. Only extend
-  // the clue, after the usual vertical, reach and traversal checks.
-  if (closest.distance > closest.hotspot.hintRadius && (closest.distance > 8
-    || context?.layer !== "ground" || closest.hotspot.layer !== "ground"
-    || wasHotspotCaptured(closest.hotspot.id, capturedHotspotIds)
-    || !guide?.() || !highlandHabitat(closest.hotspot.position))) return { kind: "empty" };
   if (closest.distance <= closest.hotspot.hitRadius) {
     return wasHotspotCaptured(closest.hotspot.id, capturedHotspotIds)
       ? { kind: "captured", ...closest }

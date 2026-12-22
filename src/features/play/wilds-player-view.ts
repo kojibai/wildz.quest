@@ -34,16 +34,33 @@ export function wildsFirstPersonZoomedOut(position: Point, target: Point) {
 }
 
 type HitObject = {name: string; parent: HitObject | null; userData: Record<string, unknown>};
-/** Resource tap proxies are deliberately wider than their visible models. An
- * actual avatar hit takes precedence over those invisible interaction volumes. */
-export function prioritizeWildsLocalPlayerHit<T extends {object: HitObject}>(hits: T[]): T[] {
-  const local = hits.findIndex(hit => {
+// Fiber already sorted these intersections front to back. Only move a hit
+// past invisible resource proxies or foliage touching the actual hiding spot.
+// A wall, another actor or a gap between the objects ends the search.
+export function prioritizeWildsLocalPlayerHit<T extends {object: HitObject; distance?: number}>(hits: T[]): T[] {
+  let sceneryDepth: number | undefined;
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (hit.object.name === "resource-tap-proxy") continue;
+    if (sceneryDepth !== undefined && (hit.distance === undefined || hit.distance - sceneryDepth > .65)) break;
+    const name = hit.object.name;
+    if (name === "ecology-trunk" || name === "ecology-stone" || name === "ecology-shrub") {
+      if (hit.distance === undefined) break;
+      sceneryDepth ??= hit.distance;
+      continue;
+    }
     let object: HitObject | null = hit.object;
-    while (object) {if (object.userData.wildsLocalPlayer === true) return true; object = object.parent;}
-    return false;
-  });
-  if (local <= 0 || !hits.slice(0, local).every(hit => hit.object.name === "resource-tap-proxy")) return hits;
-  return [hits[local], ...hits.slice(0, local), ...hits.slice(local + 1)];
+    while (object) {
+      if (object.name === "wilds-discovery-cover" || object.name === "airborne-discovery-signal"
+        || object.name === "air-discovery-pulse" || (sceneryDepth === undefined && object.userData.wildsLocalPlayer === true)) {
+        if (!i) return hits;
+        return [hit, ...hits.slice(0, i), ...hits.slice(i + 1)];
+      }
+      object = object.parent;
+    }
+    break;
+  }
+  return hits;
 }
 
 // OrbitControls measures the angle from the target back to the eye. The

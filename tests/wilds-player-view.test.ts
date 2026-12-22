@@ -100,3 +100,28 @@ test('in-place turns plant between steps and finish without requiring more input
     assert.ok(advanceWildsTurnStep(step,-sign*.1,.016)*sign<0);
   }
 });
+
+test("tapping a rustle beside a resource prefers the clue, without reaching through a wall or distant trunk", () => {
+  const hit = (name: string, distance: number) => ({object:{name, parent:null, userData:{}},distance});
+  const proxy = hit("resource-tap-proxy", 2);
+  const trunk = hit("ecology-trunk", 2.6);
+  const rock = hit("ecology-stone", 2.8);
+  const bush = hit("wilds-discovery-cover", 3);
+  for (const obstacle of [trunk, rock, hit("ecology-shrub", 2.9)]) {
+    assert.deepEqual(prioritizeWildsLocalPlayerHit([proxy,obstacle,bush]),[bush,proxy,obstacle]);
+    const plain = [proxy,obstacle];
+    assert.equal(prioritizeWildsLocalPlayerHit(plain),plain);
+  }
+  for (const blocker of [hit("wall",2.5),hit("ecology-trunk",1),hit("food",2.4),hit("avatar",2.6)]) {
+    const blocked = [proxy,blocker,bush];
+    assert.equal(prioritizeWildsLocalPlayerHit(blocked),blocked);
+  }
+});
+
+test("both the floating wings and the ring can win the tap over a harvesting volume", () => {
+  const proxy = {object:{name:"resource-tap-proxy", parent:null, userData:{}}, distance:2};
+  for (const name of ["airborne-discovery-signal", "air-discovery-pulse"]) {
+    const marker = {object:{name:"", parent:{name, parent:null, userData:{}},userData:{}}, distance:2.5};
+    assert.equal(prioritizeWildsLocalPlayerHit([proxy,marker])[0],marker);
+  }
+});

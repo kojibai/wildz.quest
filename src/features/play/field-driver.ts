@@ -23,6 +23,7 @@ export function createFieldDriver(source:CombatSource,stick:{x:number;z:number},
   let sim="wild" in source?wildField(source.wild):copyField(initial!.field);
   let finished=false;
   let frames:FieldInput[]=[];
+  let behindSince:number|undefined;
   const events:FieldEvent[]=[], discarded:FieldEvent[]=[];
   const outstanding:(Command & {sent:number})[]=[];
   const pulses:FieldInput[]=[];
@@ -148,8 +149,24 @@ export function createFieldDriver(source:CombatSource,stick:{x:number;z:number},
     if(pulses.length===2)pulses.pop();
     pulses.push(c);
   }
-  function advance(delta:number,now=performance.now()){
+  function advance(delta:number,now=performance.now(),battle?:BattleState){
     if(finished)return sim;
+    // A dropped input batch breaks the predecessor chain for every subsequent
+    // batch, even if prediction has already reached a knockout. Allow a normal
+    // React commit, then rebuild only the disposable view from the reducer.
+    if ("wild" in source && battle && battle.encounterSeed===source.wild.encounterSeed &&
+        battle.player.id===source.wild.player.id) {
+      const admitted=battle.field?.tick??0;
+      const sentThrough=sim.tick-frames.length;
+      if(admitted===sentThrough) behindSince=undefined;
+      else if(admitted>sentThrough || now-(behindSince??=now)>=250){
+        sim=wildField(battle);
+        frames.length=events.length=0;
+        elapsed=0;
+        lastRead=-Infinity;
+        behindSince=undefined;
+      }
+    }
     // A streamed KO can arrive without the matching room transcript. While
     // the HUD still holds an active battle, sample for the final snapshot
     // even though the simulation has stopped. Never replay a move here.

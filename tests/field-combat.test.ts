@@ -57,6 +57,22 @@ test("an overtaking heartbeat delivers the missed opener and buffered finisher o
   assert.deepEqual(final,runDuel(first,b,{seq:1,control:NEUTRAL},1920));
 });
 
+test("a missed wild input batch cannot strand a fight at a predicted knockout",()=>{
+  let accepted=startWildBattle({encounterSeed:"ai",player:{...stats,assetId:"one",name:"One",health:100},wild:{...stats,formId:"voltray-1",name:"Ray",health:100}});
+  let batches=0;
+  const driver=createFieldDriver({wild:accepted,dispatch(action){
+    if(++batches===2)return;
+    accepted=applyBattleAction(accepted,action);
+  }},NEUTRAL,()=>{});
+  for(let i=0;i<6000 && accepted.player.hp;i++){
+    driver.advance(STEP_MS/1000,i*STEP_MS,accepted);
+    driver.events.length=0;
+  }
+  assert.equal(accepted.phase,"defeated");
+  assert.deepEqual(driver.advance(0,100001,accepted),accepted.field);
+  driver.close();
+});
+
 test("wild pursuit runs without a tap and the reducer replays controls from its own predecessor",()=>{
   const initial=startWildBattle({encounterSeed:"ai",player:{...stats,assetId:"one",name:"One",health:100},wild:{...stats,formId:"voltray-1",name:"Ray",health:100}});
   let accepted=initial;

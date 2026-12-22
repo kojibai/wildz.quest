@@ -21,7 +21,7 @@ export function fieldMotion(){
   return function render(driver:FieldDriver,battle:BattleState,player:WildsBattleActorMount,wild:WildsBattleActorMount,
     playerForm:string|undefined,wildForm:string|undefined,camera:Camera,delta:number,reduced:boolean,
     effects:ReturnType<typeof createBattleEffects>,onImpact?:()=>void,flash?:null|(()=>void)){
-    const state=driver.advance(delta);
+    const state=driver.advance(delta,undefined,battle);
     const l=player.node.current?.parent,r=wild.node.current?.parent;
     if(!l||!r)return;
     const first=driver!==previous;

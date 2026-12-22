@@ -951,7 +951,7 @@ function WildsScene({
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={playerTapEnabled ? onCollectClearance : undefined}/>:null}
         {nourishment ? <WildsNourishmentEnvironment {...nourishment} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
-        <EncounterSequence motion={battleMotion?.capsuleMotion} battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
+        <EncounterSequence clueEnabled={searchEnabled && playerTapEnabled} motion={battleMotion?.capsuleMotion} battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}
           terrainY={activeFloorY} siteRuntime={siteRuntime} spaceId={siteSpace.spaceId} />}
         {visibleRemotePlayers.map((player) => <RemoteExplorer showParty={!duel} key={player.playerId} player={player} localPlayer={state.player} onSelect={playerTapEnabled ? onSelectPlayer : undefined} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
@@ -2795,7 +2795,7 @@ function Creature({
   );
 }
 
-function EncounterSequence({ motion, battleActor, feedback, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { motion?: import("./capture-motion").CaptureMotion; battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
+function EncounterSequence({ clueEnabled, motion, battleActor, feedback, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { clueEnabled: boolean; motion?: import("./capture-motion").CaptureMotion; battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
   const creature = useRef<THREE.Group>(null);
   const encounter = state.encounter;
   // Keep the same visible fighter through a legacy identity reconstruction.
@@ -2813,15 +2813,20 @@ function EncounterSequence({ motion, battleActor, feedback, state, terrainElevat
   }
   if (encounter.phase === "hint") {
     const hint = projectWildsDiscoveryHint(encounter)!;
+    // Tap the actual rustling cover (or the airborne ring), then repeat
+    // the normal reach, traversal and habitat checks at that point.
+    const searchClue = clueEnabled && placement && (hint.activateOnSignal || encounter.direction) ? () => onSearchPoint({
+      x: placement.x, z: placement.z, surfaceWorldY: placement.worldY
+    }) : undefined;
     const hintPosition = hint.medium === "air" && placement
       ? [placement.x - state.player.x, placement.worldY - terrainElevation, placement.z - state.player.z] as [number, number, number]
       : searchPosition;
     return (
       <>
-        <SearchPulse hint medium={hint.medium} onActivate={hint.activateOnSignal && placement ? () => onSearchPoint({ x: placement.x, z: placement.z, surfaceWorldY: placement.worldY }) : undefined} position={hintPosition} />
+        <SearchPulse hint medium={hint.medium} onActivate={hint.activateOnSignal ? searchClue : undefined} position={hintPosition} />
         {hint.showHabitatCover
-          ? <RustlingClue encounter={placement === encounter.placement && searchPoint === encounter.searchPoint ? encounter : {...encounter, placement, searchPoint}} player={state.player} terrainElevation={terrainElevation} />
-          : <AirborneClue position={hintPosition} />}
+          ? <RustlingClue onActivate={searchClue} encounter={placement === encounter.placement && searchPoint === encounter.searchPoint ? encounter : {...encounter, placement, searchPoint}} player={state.player} terrainElevation={terrainElevation} />
+          : <AirborneClue position={hintPosition} onActivate={searchClue} />}
       </>
     );
   }
@@ -2873,10 +2878,12 @@ function EncounterSequence({ motion, battleActor, feedback, state, terrainElevat
 }
 
 function RustlingClue({
+  onActivate,
   encounter,
   player,
   terrainElevation
 }: {
+  onActivate?: () => void;
   encounter: Exclude<PlayState["encounter"], { phase: "idle" }>;
   player: PlayState["player"];
   terrainElevation: number;
@@ -2918,18 +2925,22 @@ function RustlingClue({
   return (
     <group position={position}>
       <group ref={ref}>
-        <HabitatCover cover={encounter.cover} open={false} />
+        <HabitatCover cover={encounter.cover} open={false} onActivate={onActivate} />
         {clueSparkles}
       </group>
     </group>
   );
 }
 
-function AirborneClue({ position }: { position: [number, number, number] }) {
+function AirborneClue({ position, onActivate }: { position: [number, number, number]; onActivate?: () => void }) {
   const sparkles = useMemo(() => (
-    <Sparkles count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff" />
+    <Sparkles raycast={() => {}} count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff" />
   ), []);
-  return <group position={position} name="airborne-discovery-signal">
+  return <group position={position} name="airborne-discovery-signal" onClick={onActivate ? event => {
+    event.stopPropagation();
+    if (event.delta <= 6) onActivate();
+  } : undefined}>
+    {onActivate && <mesh visible={false}><sphereGeometry args={[.68, 10, 8]} /></mesh>}
     <mesh position={[-.28, 0, 0]} rotation={[0, 0, -.5]} scale={[.48, .16, .08]}>
       <sphereGeometry args={[1, 10, 6]} />
       <meshStandardMaterial color="#bff7ff" emissive="#61dff2" emissiveIntensity={.78} transparent opacity={.72} />
@@ -2956,7 +2967,7 @@ function SearchPulse({ hint, medium = "ground", onActivate, position }: { hint: 
       ref={ref}
       position={position}
       name={`${medium}-discovery-pulse`}
-      onClick={onActivate ? (event) => { event.stopPropagation(); onActivate(); } : undefined}
+      onClick={onActivate ? (event) => { event.stopPropagation(); if (event.delta <= 6) onActivate(); } : undefined}
     >
       <mesh rotation={medium === "air" ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.56, hint ? 0.045 : 0.028, 8, 48]} />
@@ -2970,14 +2981,23 @@ function SearchPulse({ hint, medium = "ground", onActivate, position }: { hint: 
   );
 }
 
-function HabitatCover({ cover, open }: { cover: HotspotCover; open: boolean }) {
+function HabitatCover({ cover, open, onActivate }: { cover: HotspotCover; open: boolean; onActivate?: () => void }) {
   const readability = useWildsReadability();
   const colors: Record<string, string> = {
     grass: "#2f8d51", flowers: "#ff8dad", tree: "#236b43", rock: "#7f827d",
     cave: "#3b3446", water: "#45aee7", ruin: "#b49b75", energy: "#f7c948"
   };
   return (
-    <group rotation={[0, open ? 0.62 : 0, open ? -0.24 : 0]}>
+    <group name={onActivate ? "wilds-discovery-cover" : undefined} rotation={[0, open ? 0.62 : 0, open ? -0.24 : 0]}
+      onClick={onActivate ? event => {
+        event.stopPropagation();
+        if (event.delta <= 6) onActivate();
+      } : undefined}>
+      {/* The five stems have gaps. One unrendered target covers the rustle,
+          so a fingertip between stems doesn't harvest the tree behind it. */}
+      {onActivate && <mesh visible={false} position={[0, .28, 0]}>
+        <sphereGeometry args={[.49, 8, 6]} />
+      </mesh>}
       {[-1, -0.5, 0, 0.5, 1].map((offset, index) => (
         <mesh key={offset} castShadow position={[offset * 0.25, 0.2 + Math.abs(offset) * 0.08, index % 2 ? -0.1 : 0.08]} rotation={[0.12, offset * 0.4, offset * -0.32]}>
           {cover === "rock" || cover === "cave" || cover === "ruin"

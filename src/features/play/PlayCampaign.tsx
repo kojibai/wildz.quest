@@ -3883,6 +3883,13 @@ export function PlayCampaign({
       showWorldFeedback("Reconnect to resume Kai time. Your saved progress is still here.");
       return;
     }
+    // An offline reopen can still be behind the last observed movement.
+    // Explain a missed scan without advancing time or queuing a later battle.
+    // Admission below always rechecks the current state and SDK reading.
+    if (input.type === "search-point" && state.playerBreaths?.clockRooted &&
+        kaiUPulse < state.playerBreaths.lastKaiUPulse && readActionKaiUPulse() < state.playerBreaths.lastKaiUPulse) {
+      showWorldFeedback("Your trail is catching up. Keep exploring and try the signal again shortly.");
+    }
     lastGameplayInputRef.current = performance.now();
     if (input.type === "select-asset") {
       bondResponse.clear();

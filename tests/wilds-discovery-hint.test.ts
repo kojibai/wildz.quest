@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ActiveEncounterState } from "../src/features/play/encounter-state.js";
-import { projectWildsDiscoveryHint } from "../src/features/play/wilds-discovery-hint.js";
+import { describeWildsTrail, projectWildsDiscoveryHint } from "../src/features/play/wilds-discovery-hint.js";
 
 function hint(layer: "ground" | "air" | "water-column"): ActiveEncounterState {
   return {
@@ -47,4 +47,13 @@ describe("living discovery hint presentation", () => {
     });
     assert.equal(projectWildsDiscoveryHint(hint("water-column"))?.medium, "water");
   });
+});
+
+it("grounds clues in the scanned habitat, compass direction and search progress", () => {
+  const ground = { ...hint("ground"), trend: null, direction: { x: -1, z: 1 } };
+  assert.equal(describeWildsTrail(ground,"Lark",2), "Lark pauses. Pebbles shift SW of the ring.");
+  assert.match(describeWildsTrail({ ...ground, trend: "farther" },"Lark",3), /^Back a little/);
+  assert.match(describeWildsTrail({ ...ground, proximity: "hot" },"Lark",3), /Tap there/);
+  assert.match(describeWildsTrail(hint("air"),"Lark",3), /Tap the ring/);
+  assert.match(describeWildsTrail(hint("water-column"),"Lark",3), /Bubbles/);
 });
