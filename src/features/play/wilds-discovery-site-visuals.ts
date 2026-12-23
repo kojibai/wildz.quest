@@ -64,9 +64,10 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
 export function projectWildsDiscoverySiteVisuals(
   site: WildsDiscoverySiteProjection,
   mountainFields: readonly WildsMountainField[],
-  waters: readonly SiteWater[]
+  waters: readonly SiteWater[],
+  surfaceFor = mountainSurface
 ) {
-  const mountainSurfaces = site.mountain ? mountainFields.map(mountainSurface) : [];
+  const mountainSurfaces = site.mountain ? mountainFields.map(surfaceFor) : [];
   const waterSurfaces = waters
     .filter((water) => water.kind !== "waterfall")
     .map((water) => Object.freeze({
@@ -79,4 +80,30 @@ export function projectWildsDiscoverySiteVisuals(
       thickness: 0.04 as const
     }));
   return Object.freeze({ mountainSurfaces: Object.freeze(mountainSurfaces), waterSurfaces: Object.freeze(waterSurfaces) });
+}
+
+// A building changes the neighborhood, but most ridges remain identical.
+// Retain only the last mounted neighborhood. Never reuse a mutable cut/fill
+// field or key a surface by site ID, which survives grading and rebasing.
+export function createWildsSiteVisualReader() {
+  let previous = new Map<WildsMountainField, WildsDiscoveryMountainSurface>();
+  return (physical: WildsDiscoveryPhysicalNeighborhood) => {
+    const current = new Map<WildsMountainField, WildsDiscoveryMountainSurface>();
+    const surfaceFor = (field: WildsMountainField) => {
+      const cached = previous.get(field);
+      const surface = cached ?? mountainSurface(field);
+      if (cached || (Object.isFrozen(field) && Object.isFrozen(field.nodes) && field.nodes.every(Object.isFrozen))) {
+        current.set(field, surface);
+      }
+      return surface;
+    };
+    const visuals = new Map(physical.sites.map(site => [site.key, projectWildsDiscoverySiteVisuals(
+      site,
+      physical.mountainFields.filter(field => field.siteKey === site.key),
+      physical.waterVolumes.filter(water => water.siteKey === site.key && water.spaceId === "wildz.space.outer.v1"),
+      surfaceFor
+    )]));
+    previous = current;
+    return visuals;
+  };
 }

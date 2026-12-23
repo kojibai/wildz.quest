@@ -177,3 +177,33 @@ test("a segmented single PNG reopens offline with exact ordered cards, media and
   blocks.at(-1)!.data[8]! ^= 1;
   assert.throws(() => decodeVaultSources(blocks, header.sourceBlocks), /invalid/);
 });
+
+test("101 cards after three births reopen from the compact signed record with both parent revisions", async () => {
+  const { applyWildsInput, createOwnerBoundInitialPlayState } = await import("../src/features/play/game-state");
+  const { admitLegacyCard } = await import("../src/features/play/living-card-proof");
+  const { readVerifiedWildzPlayerVaultSections } = await import("../src/features/play/card-export");
+  const { isSegmentedWildzVault, splitWildzPngEnvelope } = await import("../src/lib/receiz/wildz-png-envelope");
+  const at = "2026-09-15T00:00:00.000Z";
+  const inventory = Array.from({ length: 98 }, (_, i) => admitLegacyCard(card("family-" + i), at));
+  let state: typeof initialPlayState = { ...createOwnerBoundInitialPlayState("keeper", at), inventory,
+    selectedAssetId: inventory[0]!.id, fusionSparks: 3 };
+  const writer = createRetainedPortableVaultWriter();
+  const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "family-save", username: "keeper" } });
+  for (let i = 0; i < 3; i++) {
+    const fusedAt = `2026-09-15T01:00:0${i}.000Z`;
+    state = applyWildsInput(state, { type: "fuse-cards", parentAId: inventory[i*2]!.id,
+      parentBId: inventory[i*2+1]!.id, inheritance: "balanced", ownerReceizId: "keeper", fusedAt });
+    assert.equal(state.inventory.length, 99 + i);
+    state = applyWildsInput(state, { type: "finish-lineage-reveal" });
+    const input = { ...inputFor([]), playState: state, exportedAt: fusedAt };
+    const { prepared, playerPayloadDigest } = writer.prepare(png, state.inventory, input);
+    const expected = createWildsPlayerVault(input);
+    assert.equal(playerPayloadDigest, expected.payloadDigest);
+    const signed = await createWildzIdentityBoundPreparedVault({ keyFile, prepared });
+    assert.ok(isSegmentedWildzVault(signed));
+    assert.equal((await requireWildzIdentityBindingFromEnvelope(signed)).keyId, keyFile.keyId);
+    const { player } = readVerifiedWildzPlayerVaultSections(splitWildzPngEnvelope(signed).pngBasis);
+    assert.equal(canonicalPortableCardJson(player), canonicalPortableCardJson(expected));
+    assert.equal(writer.diagnostics().cardSectionsPrepared, 99 + 3 * i);
+  }
+});

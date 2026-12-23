@@ -107,13 +107,13 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
   function level(){
     return mix.muted ? 0 : mix.music*mix.master;
   }
-  function adjust(){
+  function adjust(timeConstant=.18){
     if(!graph)return;
     const param=graph.gain.gain,now=graph.context.currentTime;
     param.cancelScheduledValues(now);
-    // Keep the music audible through conversation and ease it back in
-    // across short breaths. Both decks share this one fader.
-    param.setTargetAtTime(onAir ? level()*(speaking ? .34 : 1) : 0,now,speaking ? .055 : .18);
+    // Leave about 2.2 dB for a voice on the shared output. Neither deck's
+    // equal-power crossfade changes when a companion speaks.
+    param.setTargetAtTime(onAir ? level()*(speaking ? .78 : 1) : 0,now,timeConstant);
   }
   function memory(slot:Channel):SongMemory|undefined{
     if(!slot.song)return;
@@ -151,10 +151,20 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
           return level() && graph?.context.state==="running" && !slot.audio.paused &&
             (playing || slot!==current) ? memory(slot) : undefined;
         },
-        duck(value){speaking=value;events.speech(value);adjust();},
+        duck(value){
+          // Ease back through breaths. A fresh connection still uses the
+          // normal start time when there is no conversation.
+          const releasing=speaking && !value;
+          speaking=value;
+          events.speech(value);
+          adjust(value ? .12 : releasing ? .36 : .18);
+        },
         pulse:delta=>level() && !speaking && graph?.context.state==="running" ? graph.pulse(delta) : 0
       });
-      else adjust();
+      else {
+        speaking=false;
+        adjust();
+      }
     }
     events.state(value);
   }

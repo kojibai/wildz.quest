@@ -2574,7 +2574,12 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       const arm=cameraArm.current;
       if (siteSpace.spaceId !== "wildz.space.outer.v1") {
         arm.fraction=1;
-        writeWildsInteriorCameraPosition(camera.position, siteRuntime, siteSpace.spaceId, origin, orbit.target.y);
+        cameraAxis.subVectors(camera.position, cameraLookTarget);
+        writeWildsInteriorCameraPosition(camera.position, siteRuntime, siteSpace.spaceId, origin, orbit.target.y,
+          !firstPersonActive.current && !aiming && vistaHeading === null && !swim.mix && vertical.layer === "ground");
+        // A restored position can be flush against a wall. Preserve the
+        // viewing direction when the camera sweep has no room to extend.
+        if (camera.position.x === 0 && camera.position.z === 0) cameraLookTarget.copy(camera.position).sub(cameraAxis);
       } else if (firstPersonActive.current || vistaHeading!==null) {
         arm.fraction=1;
         writeWildsMountainCameraPosition(camera.position, siteRuntime, siteSpace.spaceId, origin, orbit.target);

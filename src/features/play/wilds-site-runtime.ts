@@ -1,3 +1,4 @@
+import { surfaceHeight, isCaveGround } from "./wilds-cave-floor";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT } from "./wilds-player-body";
 import { WILDS_SWIM_SURFACE_CLEARANCE } from './wilds-vertical-traversal';
@@ -354,7 +355,7 @@ function mountainCircleValue(runtime: WildsSiteRuntimeProjection, spaceId: strin
 }
 function floorAndCeiling(output: { floorY: number; ceilingY: number; flooded: boolean; surfaceId?: string | null; waterSurfaceY?: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, fallback: number) {
   const surface = surfaceAt(runtime, spaceId, x, y, z); if ("surfaceId" in output) output.surfaceId = surface?.id ?? null;
-  output.floorY = surface?.center.y ?? fallback; output.ceilingY = Number.POSITIVE_INFINITY; output.flooded = surface?.flooded ?? false;
+  output.floorY = surface ? surfaceHeight(runtime.physical, surface, x, z) : fallback; output.ceilingY = Number.POSITIVE_INFINITY; output.flooded = surface?.flooded ?? false;
   const mountain = mountainFieldAt(runtime, spaceId, x, z);
   if (mountain) { output.floorY = wildsMountainFieldValue(mountain, x, z, "topY"); output.flooded = false; if ("surfaceId" in output) output.surfaceId = mountain.id; }
   const crossing = crossingFloorAt(runtime, spaceId, x, z);
@@ -400,6 +401,16 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
     const collisionY = airborne ? targetY : crossing?.center.y ?? footY;
     if ((interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
       || isBlocked(runtime, spaceId, x, collisionY, z, radius, sx, sy, sz)) return true;
+    if (interior && surface && isCaveGround(surface) && radius > 0) {
+      // A chamber ends at its exposed rim. Test the leading shoulder only
+      // near that rim so joined galleries and excavations stay open and
+      // players saved flush against an old wall can always step back.
+      const dx = x - surface.center.x, dz = z - surface.center.z;
+      if (Math.abs(dx) + radius > surface.halfExtents.x && dx * (x - sx) > 0
+        && !surfaceAt(runtime, spaceId, x + Math.sign(dx)*radius, targetY, z)) return true;
+      if (Math.abs(dz) + radius > surface.halfExtents.z && dz * (z - sz) > 0
+        && !surfaceAt(runtime, spaceId, x, targetY, z + Math.sign(dz)*radius)) return true;
+    }
     if (airborne) {
       const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
       return Number.isFinite(top) && top + .35 > airborneWorldY!;
@@ -430,7 +441,7 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
         }
       }
     }
-    return groundBodyHeight !== undefined && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius);
+    return groundBodyHeight !== undefined && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? (surface ? surfaceHeight(runtime.physical, surface, x, z) : footY), z, groundBodyHeight, radius);
   };
   const groundAt = (x: number, z: number) => airborne || interior ? targetY :
     wildsSiteRuntimeGroundY(runtime, spaceId, x, z, groundBodyHeight === undefined ? sy : frameHeight(x, z, runtime.physical.origin));
@@ -467,7 +478,9 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   const floorFallback = !interior && !airborne
     ? frameHeight(output.x, output.z, runtime.physical.origin)
     : airborne ? fallback : targetY;
-  floorAndCeiling(output, runtime, spaceId, output.x, surface?.center.y ?? targetY, output.z, floorFallback); return output;
+  const landingY = surface && isCaveGround(surface)
+    ? surfaceHeight(runtime.physical, surface, output.x, output.z) : surface?.center.y ?? targetY;
+  floorAndCeiling(output, runtime, spaceId, output.x, landingY, output.z, floorFallback); return output;
 }
 export function writeWildsSiteRuntimeCamera(output: { floorY: number; ceilingY: number; flooded: boolean; waterSurfaceY: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number) { cameraWrites += 1; floorAndCeiling(output, runtime, spaceId, x, y, z, y); return output; }
 export function wildsSiteRuntimeCameraIsFlooded(camera: Readonly<{ floorY: number; flooded: boolean; waterSurfaceY: number }>) {
@@ -522,7 +535,7 @@ export function writeWildsSiteRuntimeLanding(output: { x: number; z: number; flo
       const x = q(requestedX + Math.cos(angle) * distance), z = q(requestedZ + Math.sin(angle) * distance);
       const surface = surfaceAt(runtime, spaceId, x, requestedY, z);
       if (spaceId !== OUTER && !surface) continue;
-      const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, surface?.center.y ?? requestedY);
+      const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, surface ? surfaceHeight(runtime.physical, surface, x, z) : requestedY);
       if (isBlocked(runtime, spaceId, x, floor, z, radius) || !wildsSiteHeadroomIsClear(runtime, spaceId, x, floor, z, WILDS_PLAYER_BODY_HEIGHT, radius)) continue;
       output.x = x; output.z = z; output.floorY = floor; output.found = true; return output;
     }
@@ -545,19 +558,32 @@ export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteK
   const surface = at(indexFor(runtime).surfaces, portal.toSpaceId, portal.position.x, portal.position.z)
     .find(value => Math.abs(portal.position.x - value.center.x) <= value.halfExtents.x && Math.abs(portal.position.z - value.center.z) <= value.halfExtents.z)
     ?? runtime.physical.surfaces.find(value => value.spaceId === portal.toSpaceId);
+  if (!surface) return null;
+  const arrive = (landing: Point3): WildsSiteSpaceState => {
+    // A room and a passage can overlap at the threshold. Resolve the id
+    // at the stored, graded position as movement and restoration do.
+    const nearest = isCaveGround(surface)
+      ? surfaceAt(runtime, portal.toSpaceId, landing.x, landing.y, landing.z) : surface;
+    const admitted = nearest && isCaveGround(nearest) ? nearest : surface;
+    return Object.freeze({
+      version: "wildz.site-space-state.v1", spaceId: portal.toSpaceId, siteKey: portal.siteKey,
+      surfaceId: admitted.id, position: landing, flooded: admitted.flooded
+    });
+  };
   // Step through the arch into the first chamber with room behind the player.
   // Keep the landing inside the return radius and respect existing builds.
-  if (surface && !surface.flooded && surface.id.endsWith(":interior-floor:0")) {
+  if (!surface.flooded && surface.id.endsWith(":interior-floor:0")) {
     const x = (portal.position.x + 3 * surface.center.x) / 4;
     const z = (portal.position.z + 3 * surface.center.z) / 4;
-    const y = surface.center.y;
+    const y = surfaceHeight(runtime.physical, surface, x, z);
     if (Math.hypot(x-portal.position.x,z-portal.position.z) < WILDS_SITE_PORTAL_INTERACTION_RADIUS
       && !isBlocked(runtime, portal.toSpaceId, x,y,z,.38)
       && wildsSiteHeadroomIsClear(runtime,portal.toSpaceId,x,y,z,1.55,.38)) {
-      return Object.freeze({version:"wildz.site-space-state.v1",spaceId:portal.toSpaceId,siteKey:portal.siteKey,surfaceId:surface.id,position:point(x,y,z),flooded:false});
+      return arrive(point(x,y,z));
     }
   }
-  return surface ? Object.freeze({ version: "wildz.site-space-state.v1", spaceId: portal.toSpaceId, siteKey: portal.siteKey, surfaceId: surface.id, position: point(portal.position.x, surface.center.y, portal.position.z), flooded: surface.flooded }) : null;
+  const {x, z} = portal.position;
+  return arrive(point(x, surfaceHeight(runtime.physical, surface, x, z), z));
 }
 export function exitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, state: WildsSiteSpaceState, requestedSiteKey: string): WildsSiteSpaceState | null {
   if (!state.siteKey || state.spaceId === OUTER || state.siteKey !== requestedSiteKey) return null;
@@ -735,13 +761,15 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
 
 /** Bounded, allocation-free sweep through the prepared interior index. The camera
  * follows the actor's room and retracts before walls, floor or roof. */
-export function writeWildsInteriorCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, player: Point3, targetY: number) {
+export function writeWildsInteriorCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, player: Point3, targetY: number, allowLift = false) {
   if (spaceId === OUTER) return output;
   const index = indexFor(runtime);
   let anchorY = Math.max(.18, targetY);
+  let roof = Infinity;
   for (const ceiling of at(index.ceilings, spaceId, player.x, player.z)) {
     if (Math.abs(player.x - ceiling.center.x) <= ceiling.halfExtents.x && Math.abs(player.z - ceiling.center.z) <= ceiling.halfExtents.z) {
-      anchorY = Math.min(anchorY, ceiling.center.y - ceiling.halfExtents.y - player.y - .22);
+      roof = Math.min(roof, ceiling.center.y - ceiling.halfExtents.y - player.y - .22);
+      anchorY = Math.min(anchorY, roof);
     }
   }
   const dx = output.x, dy = output.y - anchorY, dz = output.z;
@@ -757,18 +785,30 @@ export function writeWildsInteriorCameraPosition(output: { x: number; y: number;
       const tread = floor.id.includes(":cell:");
       const xMargin = floor.id.includes(':interior-crossing:') || (tread && floor.halfExtents.x < .3) ? -.000001 : .18;
       const zMargin = tread && floor.halfExtents.z < .3 ? -.000001 : .18;
-      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - xMargin && Math.abs(z - floor.center.z) <= floor.halfExtents.z - zMargin && y >= floor.center.y + .18) { supported = true; break; }
+      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - xMargin && Math.abs(z - floor.center.z) <= floor.halfExtents.z - zMargin && y >= surfaceHeight(runtime.physical, floor, x, z) + .18) { supported = true; break; }
     }
     if (!supported) break;
     let blocked = false;
     for (const ceiling of at(index.ceilings, spaceId, x, z)) {
-      if (Math.abs(x - ceiling.center.x) <= ceiling.halfExtents.x + .18 && Math.abs(z - ceiling.center.z) <= ceiling.halfExtents.z + .18 && y >= ceiling.center.y - ceiling.halfExtents.y - .18) { blocked = true; break; }
+      if (Math.abs(x - ceiling.center.x) > ceiling.halfExtents.x + .18 || Math.abs(z - ceiling.center.z) > ceiling.halfExtents.z + .18) continue;
+      const limit = ceiling.center.y - ceiling.halfExtents.y - .18;
+      if (y >= limit) { blocked = true; break; }
+      if (allowLift) roof = Math.min(roof, limit - player.y);
     }
     if (!blocked) for (const solid of at(index.solids, spaceId, x, z)) {
-      if (Math.abs(x - solid.center.x) <= solid.halfExtents.x + .18 && Math.abs(y - solid.center.y) <= solid.halfExtents.y + .18 && Math.abs(z - solid.center.z) <= solid.halfExtents.z + .18) { blocked = true; break; }
+      if (Math.abs(x - solid.center.x) > solid.halfExtents.x + .18 || Math.abs(z - solid.center.z) > solid.halfExtents.z + .18) continue;
+      if (Math.abs(y - solid.center.y) <= solid.halfExtents.y + .18) { blocked = true; break; }
+      if (allowLift && solid.center.y > y) roof = Math.min(roof, solid.center.y - solid.halfExtents.y - .18 - player.y);
     }
     if (blocked) break;
     output.x = dx * t; output.y = anchorY + dy * t; output.z = dz * t;
+  }
+  // As a wall squeezes the walking orbit, trade lost distance for height.
+  // Use only the clear column above the sweep. Preserve yaw and manual zoom.
+  const reach2 = output.x * output.x + output.z * output.z;
+  if (allowLift && reach2 > 0 && reach2 < 2.2 ** 2 && dx*dx + dz*dz >= 2.2 ** 2) {
+    const raised = anchorY + Math.sqrt(2.2 ** 2 - reach2);
+    output.y = Math.max(output.y, Math.min(roof, raised));
   }
   return output;
 }

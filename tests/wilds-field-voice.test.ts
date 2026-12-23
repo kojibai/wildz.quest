@@ -98,7 +98,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
     assert.equal(spatialOutputs,1);
     assert.equal(pan.value,-.25);
     const near = gain.value;
-    assert.ok(Math.abs(near / Math.SQRT2 - .5 * profile.volume) < 1e-6);
+    assert.ok(Math.abs(near / Math.SQRT2 - .56 * profile.volume) < 1e-6);
     location.distance=7;
     location.pan=.32;
     context.currentTime += .1;

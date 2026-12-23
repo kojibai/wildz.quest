@@ -344,8 +344,11 @@ function sameInventory(assets: PortableCardAsset[], player: WildsPlayerVaultPayl
     || (asset.id === inventory[i]?.id && canonicalPortableCardJson(asset) === canonicalPortableCardJson(inventory[i])));
 }
 
+// The reader already supports a partially filled run. Avoid duplicating
+// full family histories in both the cards and player well before 128 cards.
+const COMPACT_VAULT_MIN_CARDS = 32;
 function createVaultBlockWriter() {
-  let held: { cards: PortableCardAsset[]; blocks: ReturnType<typeof encodeVaultRun> }[] = [];
+  let held: { cards: PortableCardAsset[]; blocks: { chunk: ReturnType<typeof makeChunk>; digest: string }[] }[] = [];
   return (chunks: ReturnType<typeof parsePng>, assets: PortableCardAsset[], vaultDigest: string, player: WildsPlayerVaultPayload) => {
     const next: typeof held = [];
     const output = [PNG_SIGNATURE];
@@ -357,10 +360,11 @@ function createVaultBlockWriter() {
           const previous = held[next.length];
           const run = previous && cards.length === previous.cards.length && cards.every((card, i) =>
             card === previous.cards[i] && isAdmittedWildsCard(card))
-            ? previous : { cards, blocks: encodeVaultRun(cards) };
+            ? previous : { cards, blocks: encodeVaultRun(cards).map(({ data, digest }) =>
+              ({ chunk: makeChunk(VAULT_SOURCE_CHUNK, data), digest })) };
           next.push(run);
           for (const block of run.blocks) {
-            output.push(makeChunk(VAULT_SOURCE_CHUNK, block.data));
+            output.push(block.chunk);
             digests.push(block.digest);
           }
         }
@@ -414,7 +418,7 @@ export function embedPortableVaultInPng(source: Uint8Array, assets: PortableCard
   const sourceChunks = parsePng(source).filter((chunk) => chunk.type !== VAULT_SOURCE_CHUNK && chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
   if (player && !verifyWildsPlayerVault(player).ok) throw new Error("wilds_player_vault_invalid");
   const vaultDigest = vaultBaseDigest(baseAssets, asset => asset);
-  if (player && assets.length >= VAULT_RUN && sameInventory(assets, player))
+  if (player && assets.length >= COMPACT_VAULT_MIN_CARDS && sameInventory(assets, player))
     return createVaultBlockWriter()(sourceChunks, assets, vaultDigest, player);
   const proof: PortableVaultPngProof = {
     schema: "receiz.wilds_vault_png_proof.v2",
@@ -486,7 +490,7 @@ export function createRetainedPortableVaultWriter() {
           if (!verifyAndAdmitWildsCard(asset)) throw new Error("wilds_vault_cards_invalid");
           freezeProofValue(asset);
           const base = freezeProofValue(portableCardBaseProofAsset(asset));
-          const append = assets.length >= VAULT_RUN ? null : wildzProofAppendFor(asset, base);
+          const append = assets.length >= COMPACT_VAULT_MIN_CARDS ? null : wildzProofAppendFor(asset, base);
           const section = { base, append: append ? makeChunk(WILDZ_PROOF_APPEND_CHUNK_TYPE, encodeProofJson(json(freezeProofValue(append)))) : null };
           sections.set(asset, section);
           cardSectionsPrepared++;
@@ -507,7 +511,7 @@ export function createRetainedPortableVaultWriter() {
         player = freezeProofValue({ ...basis, payloadDigest: assets.length >= VAULT_RUN ? digestCarriedHistory(basis) : sha256PortableBasis(json(basis, basis.playState.inventory)) });
       }
       const sourceChunks = parsePng(source).filter(chunk => chunk.type !== VAULT_SOURCE_CHUNK && chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
-      if (assets.length >= VAULT_RUN && sameInventory(assets, player)) {
+      if (assets.length >= COMPACT_VAULT_MIN_CARDS && sameInventory(assets, player)) {
         const prepared: PreparedPortableVaultPng = Object.freeze({ kind: "wildz.prepared-vault-png" });
         preparedVaultContents.set(prepared, { bytes: writeBlocks(sourceChunks, assets, vaultDigest, player),
           vaultDigest, playerId: player.playerId, playerPayloadDigest: player.payloadDigest });

@@ -156,6 +156,7 @@ export function WildsInventory({
   const suppressCardClick = useRef(false);
   const saveResetTimer = useRef<number | null>(null);
   const cardSaveInFlight = useRef(false);
+  const lastPreviewId = useRef<string | undefined>(undefined);
   const preparedIdentityCard = useRef<WildzPreparedIdentityOwnedCard | null>(null);
   const previousFocusedAssetId = useRef(focusedAssetId);
   const playerVaultRef = useRef(playerVaultInput ?? playerVault);
@@ -330,8 +331,13 @@ export function WildsInventory({
     if (!selectedCard || selectedRetired) {
       return;
     }
+    // Keep the first card warm. While browsing, only render and sign a
+    // preview that stays selected. Explicit Save never uses this timer.
+    const switched = lastPreviewId.current !== undefined && lastPreviewId.current !== selectedCard.id;
+    lastPreviewId.current = selectedCard.id;
     let active = true;
     const cancelPreparation = scheduleAfterPaint(() => {
+      if (!active || selectedCardRef.current?.id !== selectedCard.id) return;
       // Pass raw state so exact artifact reuse precedes payload normalization/hash.
       // Keep cold preparation outside the overlay's opening frame.
       void Promise.resolve().then(() => prepareCardRef.current(selectedCard, playerVaultRef.current(selectedCard), { speculative: true }))
@@ -343,7 +349,7 @@ export function WildsInventory({
           // Encrypted identities and transient preparation failures retain the
           // original click-time export rail.
         });
-    });
+    }, window, switched ? 360 : 0);
     return () => { cancelPreparation(); active = false; };
   }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired]);
 
@@ -603,7 +609,7 @@ export function WildsInventory({
             const retired = state.adventureConditions[asset.id]?.life === "dead"
               || (isLivingCardAsset(asset) && Boolean(currentRevision(asset).growth.life?.retired));
             return <button aria-pressed={selected?.id === asset.id} className={retired ? "is-retired" : ""} key={asset.id} onClick={() => { if (suppressCardClick.current) { suppressCardClick.current = false; return; } flushSync(() => setSelectedId(asset.id)); }} type="button">
-              <WildsCreatureThumbnail asset={asset} className="wilds-vault-creature-art" />
+              <WildsCreatureThumbnail asset={asset} className="wilds-vault-creature-art" asImage />
               <span className="wilds-vault-card-copy">
                 <span className="wilds-inventory-card-xp">{cardProgress.xp} XP</span>
                 <strong className="wilds-creature-name"><span>{asset.manifest.name}</span><WildsVerifiedBadge /></strong>

@@ -1,3 +1,4 @@
+import { surfaceHeight } from "./wilds-cave-floor";
 import {gridCacheKey,gridPoint,worldGridKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import {frameShape,frameHeight} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
@@ -1155,7 +1156,7 @@ export function writeWildsSitePhysicalSample(
 ) {
   const surface = wildsSiteSurfaceAt(physical, spaceId, x, z, worldY);
   output.surfaceId = surface?.id ?? null;
-  output.floorY = surface?.center.y ?? worldY;
+  output.floorY = surface ? surfaceHeight(physical, surface, x, z) : worldY;
   output.flooded = surface?.flooded ?? false;
   output.ceilingY = Number.POSITIVE_INFINITY;
   if (!surface) return output;

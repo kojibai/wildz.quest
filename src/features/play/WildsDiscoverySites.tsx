@@ -11,9 +11,10 @@ import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
-import { createWildsCaveMouth, createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
+import { caveFloor, isCaveGround, type CaveFloor } from "./wilds-cave-floor";
+import { createCaveGroundGeometry, createWildsCaveMouth, createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
-import { projectWildsDiscoverySiteVisuals, type WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
+import { createWildsSiteVisualReader, type WildsDiscoveryMountainSurface, type WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
 import { projectWildsDiscoverySiteApproach, type WildsDiscoverySiteProjection, type WildsSiteSpaceState } from "./wilds-discovery-sites";
 import { projectWildsSitePortalCue, WILDS_SITE_PORTAL_INTERACTION_RADIUS, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { projectWildsMonuments, projectVisibleWildsMonuments, projectWildsWaterfallChute, WILDS_MONUMENT_DETAIL_RADIUS, type WildsMonumentDescriptor } from "./wilds-discovery-monuments";
@@ -66,11 +67,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   const monuments = useMemo(() => projectWildsMonuments(runtime.sites), [runtime.sites]);
   const nearbyMonuments = useMemo(() => projectVisibleWildsMonuments(monuments, player), [monuments, player]);
   const portalsBySite = useMemo(() => new Map(runtime.physical.portals.map((portal) => [portal.siteKey, portal])), [runtime]);
-  const visualsBySite = useMemo(() => new Map(runtime.sites.map((site) => [site.key, projectWildsDiscoverySiteVisuals(
-    site,
-    runtime.physical.mountainFields.filter((field) => field.siteKey === site.key),
-    runtime.physical.waterVolumes.filter((water) => water.siteKey === site.key && water.spaceId === "wildz.space.outer.v1")
-  )])), [runtime]);
+  const readVisuals = useMemo(createWildsSiteVisualReader, []);
+  const visualsBySite = useMemo(() => readVisuals(runtime.physical), [readVisuals, runtime.physical]);
   const interiorGeometry = useMemo(() => ({
     walls: Object.freeze(runtime.physical.solids.filter(s=>s.spaceId===space.spaceId && s.id.startsWith("burrow-wall:"))),
     floors: Object.freeze(runtime.physical.surfaces.filter((surface) => surface.spaceId === space.spaceId && !surface.id.startsWith("wildz.support.component:"))),
@@ -78,6 +76,9 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
     waters: Object.freeze(runtime.physical.waterVolumes.filter((water) => water.spaceId === space.spaceId)),
     portal: runtime.physical.portals.find((candidate) => candidate.toSpaceId === space.spaceId) ?? null
   }), [runtime, space.spaceId]);
+  const ground = space.spaceId === "wildz.space.outer.v1" ? null : caveFloor(runtime.physical, space.spaceId);
+  const separateFloors = useMemo(() => ground ? interiorGeometry.floors.filter(s => !isCaveGround(s)) : interiorGeometry.floors,
+    [ground, interiorGeometry.floors]);
   const naturalWalls = useMemo(()=>interiorGeometry.walls.length || space.spaceId==="wildz.space.outer.v1" ? [] : naturalWildsCaveWalls(interiorGeometry.floors,interiorGeometry.ceilings),[interiorGeometry,space.spaceId]);
   const interior = space.spaceId !== "wildz.space.outer.v1";
   if (interior) {
@@ -91,7 +92,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       : null;
     return <group name="wilds-discovery-interior">
       <CaveSurfaces boxes={interiorGeometry.walls.length?interiorGeometry.walls:naturalWalls} role="wall" player={player} elevation={elevation} />
-      <CaveSurfaces boxes={interiorGeometry.floors} role="floor" player={player} elevation={elevation} />
+      {ground && <CaveSurfaces boxes={interiorGeometry.floors} ground={ground} role="floor" player={player} elevation={elevation} />}
+      {!!separateFloors.length && <CaveSurfaces boxes={separateFloors} role="floor" player={player} elevation={elevation} />}
       <CaveSurfaces boxes={interiorGeometry.ceilings} role="ceiling" player={player} elevation={elevation} />
       {interiorGeometry.waters.map((water) => <mesh key={water.id} name={water.id} position={[water.center.x - player.x, water.center.y + water.halfExtents.y - elevation, water.center.z - player.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[water.halfExtents.x * 2, water.halfExtents.z * 2]} />
@@ -196,7 +198,7 @@ const MountainSurface = memo(function MountainSurface({ distant, site, surface, 
   materials: DiscoveryMaterials;
   distant: boolean;
   site: WildsDiscoverySiteProjection;
-  surface: ReturnType<typeof projectWildsDiscoverySiteVisuals>["mountainSurfaces"][number];
+  surface: WildsDiscoveryMountainSurface;
 }) {
   const geometry = useMemo(() => createWildsDiscoveryMountainGeometry(surface, site.entrance), [site, surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -276,9 +278,9 @@ function createMonumentLightMaterial(time: { value: number }, intensity: number)
   return material;
 }
 
-function CaveSurfaces({boxes,role,player,elevation}:{boxes:Parameters<typeof createWildsCaveBatch>[0];role:"wall"|"floor"|"ceiling";player:{x:number;z:number};elevation:number}) {
+function CaveSurfaces({boxes,role,player,elevation,ground}:{ground?:CaveFloor;boxes:Parameters<typeof createWildsCaveBatch>[0];role:"wall"|"floor"|"ceiling";player:{x:number;z:number};elevation:number}) {
   const texture=useWildsRockTexture();
-  const batch=useMemo(()=>createWildsCaveBatch(role==="floor"?boxes.map(box=>({...box,center:{...box.center,y:box.center.y-.08},halfExtents:{...box.halfExtents,y:.08}})):boxes,role),[boxes,role]);
+  const batch=useMemo(()=>ground ? createCaveGroundGeometry(ground) : createWildsCaveBatch(role==="floor"?boxes.map(box=>({...box,center:{...box.center,y:box.center.y-.08},halfExtents:{...box.halfExtents,y:.08}})):boxes,role),[boxes,role,ground]);
   useEffect(()=>()=>batch.geometry.dispose(),[batch]);
   return boxes.length?<mesh name={`cave-${role}-batch`} geometry={batch.geometry} position={[batch.origin.x-player.x,batch.origin.y-elevation,batch.origin.z-player.z]} receiveShadow>
     <meshStandardMaterial map={texture} color={texture?"#c9c3b6":"#675d4e"} vertexColors roughness={role==="floor"?.92:.97} />

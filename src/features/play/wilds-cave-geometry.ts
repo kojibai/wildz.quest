@@ -14,7 +14,8 @@ export function naturalWildsCaveWalls(floors:readonly Box[],ceilings:readonly Bo
       for(let i=0;i<count;i++) {
         const center={...floor.center,[axis]:floor.center[axis]+side*(floor.halfExtents[axis]+.06),[other]:floor.center[other]-floor.halfExtents[other]+(i+.5)*length};
         if(floors.some(f=>f!==floor && Math.abs(f.center.y-floor.center.y)<1 && Math.abs(center.x-f.center.x)<f.halfExtents.x && Math.abs(center.z-f.center.z)<f.halfExtents.z))continue;
-        walls.push({center:{...center,y:center.y+height/2},halfExtents:{x:axis==="x"?.06:length/2,y:height/2,z:axis==="z"?.06:length/2}});
+        // Sink the wall foot below the grade where the neighbouring room slopes away.
+        walls.push({center:{...center,y:center.y+height/2-.6},halfExtents:{x:axis==="x"?.06:length/2,y:height/2+.6,z:axis==="z"?.06:length/2}});
       }
     }
   }
@@ -123,4 +124,31 @@ export function createWildsCaveMouth(siteKey:string){
   mesh.dispose();
   flat.computeVertexNormals();
   return flat;
+}
+
+/** Shared vertices carry the sediment and rock texture across chamber joins. */
+export function createCaveGroundGeometry(floor: import("./wilds-cave-floor").CaveFloor) {
+  const { origin, heights, xs, zs, triangles } = floor;
+  const positions = new Float32Array(heights.length * 3);
+  const colors = new Float32Array(positions.length);
+  const uv = new Float32Array(heights.length * 2);
+  for (let i = 0; i < heights.length; i++) {
+    const x = xs[i % xs.length]!, z = zs[Math.floor(i / xs.length)]!, y = heights[i]!;
+    const shade = .88 * (.94 + Math.sin(y * 6.7 + x * .13 + z * .19) * .06);
+    positions[3*i] = x-origin.x;
+    positions[3*i+1] = y-origin.y;
+    positions[3*i+2] = z-origin.z;
+    uv[2*i] = (x-origin.x)/2;
+    uv[2*i+1] = (z-origin.z)/2;
+    colors[3*i] = shade;
+    colors[3*i+1] = shade*.97;
+    colors[3*i+2] = shade*.91;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geometry.setIndex(triangles);
+  geometry.computeVertexNormals();
+  return { geometry, origin };
 }

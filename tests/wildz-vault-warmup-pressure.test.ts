@@ -133,3 +133,32 @@ test("a focused Vault opens on the exact card and large page jumps keep its deta
   assert.deepEqual(f.counts(), {hashes: 0, preparations: 0});
   view.unmount();
 });
+
+test("rapid preview switches retire superseded card preparation before rendering a file", async () => {
+  const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
+  const inventory = [f.asset, ...["second", "third"].map(encounterId => admitLegacyCard(sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: "keeper", encounterId, capturedAt: occurredAt
+  }), occurredAt))];
+  const props = { ...f.props, state: { ...f.props.state, inventory } };
+  const render = () => {
+    const tree = panel.render(props);
+    panel.flushEffects();
+    return panelElements(tree);
+  };
+  try {
+    let elements = render();
+    runtime.paint(); runtime.task(); await flush();
+    f.finish(); await flush();
+    for (const card of inventory.slice(1)) {
+      const button = elements.find(element => element.key === card.id && element.type === "button");
+      assert.ok(button);
+      (button.props.onClick as () => void)();
+      elements = render();
+      assert.ok(elements.some(element => element.key === card.id && element.props["aria-pressed"] === true));
+      runtime.paint();
+    }
+    runtime.task(); await flush();
+    assert.deepEqual(f.counts(), { hashes: 0, preparations: 2 });
+    f.finish(); await flush();
+  } finally { panel.unmount(); runtime.restore(); }
+});

@@ -429,10 +429,14 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     deck.play({...track,catalogKey},13);
     assert.equal(deck.audio.src,direct);
     const music = DEFAULT_WILDS_AUDIO_SETTINGS.music * DEFAULT_WILDS_AUDIO_SETTINGS.master;
-    companionSpeaking(true);
-    assert.deepEqual(mix.at(-1),[music*.34,.055]);
-    companionSpeaking(false);
     assert.deepEqual(mix.at(-1),[music,.18]);
+    const start=mix.length;
+    companionSpeaking(true);
+    companionSpeaking(true);
+    companionSpeaking(false);
+    assert.deepEqual(mix.slice(start),[[music*.78,.12]],"overlapping voices leave the music steady");
+    companionSpeaking(false);
+    assert.deepEqual(mix.at(-1),[music,.36]);
     assert.equal(deck.audio.crossOrigin,"anonymous");
     assert.deepEqual(heardAtShutter("owner"),{...song,second:13});
     for(const position of [13,13.2,13.5,24.2,24.8]){
@@ -510,6 +514,12 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     assert.equal(first.paused,false);
     assert.equal(heardAtShutter("owner")?.id,track.id);
     const down=gains[1]!,up=gains[2]!;
+    companionSpeaking(true);
+    deck.settings({...DEFAULT_WILDS_AUDIO_SETTINGS,music:DEFAULT_WILDS_AUDIO_SETTINGS.music/2});
+    assert.equal(mix.at(-1)?.[0],music/2*.78);
+    companionSpeaking(false);
+    assert.deepEqual(mix.at(-1),[music/2,.36],"recover to the latest slider level during a blend");
+    deck.settings(DEFAULT_WILDS_AUDIO_SETTINGS);
     assert.equal(down.ramps.length,16);
     assert.equal(up.ramps.length,16);
     assert.equal(up.ramps[0]![0],Math.sin(Math.PI/32),"preserve the original equal-power fade");

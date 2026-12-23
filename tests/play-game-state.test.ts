@@ -84,6 +84,7 @@ describe("persistent discovery-site play continuity", () => {
     state = applyWildsInput(state, { type: "site-portal", direction: "enter", siteKey: portal.siteKey, siteRuntime: runtime });
     assert.equal(state.siteSpace.spaceId, portal.toSpaceId);
     assert.equal(state.siteSpace.siteKey, portal.siteKey);
+    assert.deepEqual(restorePlayState(serializePlayState(state)).siteSpace, state.siteSpace);
     assert.equal(state.explorationAtlas.siteKeys.includes(portal.siteKey), true);
 
     const moved = applyWildsInput(state, { type: "move-vector", x: .25, z: .1, mode: "walk", siteRuntime: runtime });
@@ -663,7 +664,10 @@ describe("Receiz Wilds game state", () => {
       searchedAt: "2026-07-13T15:01:00.000Z",
       ownerReceizId: "player.receiz.id"
     });
-    assert.equal(searchedAgain.encounter.phase, "hint");
+    // As on cold reopen, recall the known companion without pointing to a new hunt.
+    assert.equal(searchedAgain.encounter.phase, "searching");
+    assert.equal(searchedAgain.lastEvent, `This is where you met ${captured.manifest.name}.`);
+    assert.equal(searchedAgain.inventory.at(-1)!.proof.digest, captured.proof.digest);
     assert.equal(searchedAgain.inventory.length, sealed.inventory.length);
   });
 

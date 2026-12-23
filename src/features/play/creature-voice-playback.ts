@@ -750,8 +750,8 @@ export function beginCreatureVoiceStream(
   const position = { pan: 0, distance: 0 };
   let lastMix = -Infinity;
   // Keep the voice lock and performance intact. Trim the final mix by
-  // 6 dB, then let speech recede gently beyond normal walking distance.
-  const speakingGain = .5 * neural.volume * (delivery?.presence ?? 1);
+  // 5 dB, then let speech recede gently beyond normal walking distance.
+  const speakingGain = .56 * neural.volume * (delivery?.presence ?? 1);
   const placeVoice = (now: number) => {
     if (!gain || now - lastMix < .08) return;
     const priorDistance = position.distance, priorPan = position.pan;

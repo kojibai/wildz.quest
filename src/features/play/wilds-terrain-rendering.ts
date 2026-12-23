@@ -51,18 +51,31 @@ export type WildsTerrainRibbonProjection = {
   vertices: readonly Pick<WildsTerrainMeshVertex, "world" | "position">[];
 };
 
+// Both the reference mesh and streamed buffers must use the same height,
+// normal stencil and soil boundary, including pads just outside this tile.
+export function gradeWildsTerrainVertex(pads: readonly WildsConstructionTerrainPad[], x: number, z: number,
+  elevation: number, surface: WildsTerrainSurface) {
+  const y = sampleWildsBuildGrading(pads, x, z, elevation);
+  if (y === elevation) return;
+  const step = .25;
+  const height = (px: number, pz: number) => sampleWildsBuildGrading(pads, px, pz, wildsTerrainElevation(px, pz));
+  const nx = (height(x - step, z) - height(x + step, z)) / (step * 2);
+  const nz = (height(x, z - step) - height(x, z + step)) / (step * 2);
+  const length = Math.hypot(nx, 1, nz);
+  return { y, normal: { x: nx / length, y: 1 / length, z: nz / length },
+    surface: y > WILDS_WATERLINE_ELEVATION ? 'soil' as const : surface };
+}
+
 /** Grade cached mesh projections without altering their reusable source tiles. */
 export function gradeWildsTerrainMeshProjection(mesh: WildsTerrainMeshProjection, pads: readonly WildsConstructionTerrainPad[]): WildsTerrainMeshProjection {
   pads = wildsConstructionGradingPads(pads);
   if (!pads.length) return mesh;
   let changed = false;
   const vertices = mesh.vertices.map(vertex => {
-    const {x,z}=vertex.world, y=sampleWildsBuildGrading(pads,x,z,vertex.position.y);
-    if (y === vertex.position.y) return vertex;
-    changed=true;
-    const step=.25, height=(px:number,pz:number)=>sampleWildsBuildGrading(pads,px,pz,wildsTerrainElevation(px,pz)),
-      nx=(height(x-step,z)-height(x+step,z))/(step*2),nz=(height(x,z-step)-height(x,z+step))/(step*2),length=Math.hypot(nx,1,nz);
-    return {...vertex,position:{...vertex.position,y},normal:{x:nx/length,y:1/length,z:nz/length},surface:y>WILDS_WATERLINE_ELEVATION?'soil' as const:vertex.surface};
+    const grade = gradeWildsTerrainVertex(pads, vertex.world.x, vertex.world.z, vertex.position.y, vertex.surface);
+    if (!grade) return vertex;
+    changed = true;
+    return { ...vertex, position: { ...vertex.position, y: grade.y }, normal: grade.normal, surface: grade.surface };
   });
   return changed ? {...mesh,vertices,positions:vertices.flatMap(vertex=>[vertex.position.x,vertex.position.y,vertex.position.z]),normals:vertices.flatMap(vertex=>[vertex.normal.x,vertex.normal.y,vertex.normal.z])} : mesh;
 }

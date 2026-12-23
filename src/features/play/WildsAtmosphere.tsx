@@ -52,6 +52,13 @@ export function useWildsCelestialKey(expression: KaiWorldExpression) {
   ]);
 }
 
+// A cold restore underground has no outdoor pass to allocate the depth
+// texture. Initialize it once before the cave samples the shadow uniform.
+// Three clears needsUpdate after rendering, so the frozen map stays idle.
+function initializeSunShadow(light: THREE.DirectionalLight | null) {
+  if (light && !light.shadow.map) light.shadow.needsUpdate = true;
+}
+
 export function WildsAtmosphere({
   room,
   celestialKey,
@@ -128,6 +135,7 @@ export function WildsAtmosphere({
       <hemisphereLight color={interior ? crossing ? "#a5ded2" : "#fae5c8" : skyLight} groundColor={interior ? crossing ? "#6c6655" : "#a78979" : groundLight} intensity={interior ? (caveLight ? .85 : crossing ? .68 : .012) : (expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
       <directionalLight
         castShadow
+        ref={initializeSunShadow}
         color={celestialKey.color}
         shadow-autoUpdate={!interior}
         intensity={interior ? 0 : celestialKey.intensity * biome.luminosity * (1 - readability.darkness * 0.32)}

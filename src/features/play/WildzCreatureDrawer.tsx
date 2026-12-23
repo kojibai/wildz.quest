@@ -112,15 +112,16 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
   const drawerOpen = mode !== "closed";
   // Keep just one sort for this exact membership and order. Closed drawers
   // never sort, and opening again or changing leader reuses the same order.
-  const orderMembers = useMemo(() => {
-    if (!members) return null;
-    let order: PortableCardAsset[] | undefined;
-    return () => order ??= sortWildzCards(members, cardOrder);
-  }, [members, cardOrder]);
+  // Cache data only. A lazy callback here can retain the entire previous
+  // drawer render through the selection handlers on each card change.
+  const order = useMemo(() => ({
+    members, cardOrder, sorted: undefined as PortableCardAsset[] | undefined
+  }), [members, cardOrder]);
   const sortedEntries = useMemo(() => {
     if (!drawerOpen) return [];
-    return orderMembers ? orderMembers() : sortWildzCards(entries.map((entry) => entry.asset), cardOrder);
-  }, [cardOrder, drawerOpen, entries, orderMembers]);
+    if (!order.members) return sortWildzCards(entries.map((entry) => entry.asset), order.cardOrder);
+    return order.sorted ??= sortWildzCards(order.members, order.cardOrder);
+  }, [drawerOpen, entries, order]);
   const readEntry = useMemo(() => {
     if (projectMember) return projectMember;
     const byId = new Map(entries.map(entry => [entry.asset.id, entry]));

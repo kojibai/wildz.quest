@@ -47,6 +47,19 @@ function useStableEvent<Arguments extends unknown[]>(handler: (...args: Argument
 
 const noSubscription = () => ignore;
 
+// Keep the memoized roster reader in its own scope. Otherwise successive
+// companion and movement callbacks can retain one another's HUD renders.
+function useMemberProjector(
+  activeAssetId: string | null,
+  newAssetId: string | null,
+  companionProgress: PlayState["companionProgress"],
+  cardConditions: PlayState["adventureConditions"]
+) {
+  return useCallback((asset: PortableCardAsset) => projectVaultCompanionRoster({
+    inventory: [asset], companionProgress, cardConditions, activeAssetId, newAssetId
+  })[0], [activeAssetId, cardConditions, companionProgress, newAssetId]);
+}
+
 export function WildzWorldControls({
   capabilityControls: suppliedCapabilityControls,
   onBeginConstruction,
@@ -261,9 +274,9 @@ export function WildzWorldControls({
   const stopVerticalIntent = useCallback(() => {
     verticalIntentRef.current = 0;
   }, [verticalIntentRef]);
-  const startVerticalIntent = useCallback((intent: WildsVerticalTraversalIntent) => {
+  function startVerticalIntent(intent: WildsVerticalTraversalIntent) {
     if (worldHomesEnabled && verticalControlsVisible) verticalIntentRef.current = intent;
-  }, [verticalControlsVisible, verticalIntentRef, worldHomesEnabled]);
+  }
   useEffect(() => {
     if (!worldHomesEnabled || !verticalControlsVisible) stopVerticalIntent();
   }, [stopVerticalIntent, verticalControlsVisible, worldHomesEnabled]);
@@ -282,9 +295,7 @@ export function WildzWorldControls({
   const { members, carousel } = useMemo(() => indexVaultCompanions(nearbyCards, cardConditions), [nearbyCards, cardConditions]);
   const activeId = activeCard?.id ?? null;
   const selection = useMemo(() => carousel(activeId), [carousel, activeId]);
-  const projectMember = useCallback((asset: PortableCardAsset) => projectVaultCompanionRoster({
-    inventory: [asset], companionProgress, cardConditions, activeAssetId: activeId, newAssetId: newRosterAssetId
-  })[0], [activeId, cardConditions, companionProgress, newRosterAssetId]);
+  const projectMember = useMemberProjector(activeId, newRosterAssetId, companionProgress, cardConditions);
   const companionRoster = useMemo(() => {
     const selected = selection.activeId === activeId && members[selection.position - 1];
     const entry = selected && projectMember(selected);

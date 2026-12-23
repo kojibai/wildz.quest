@@ -44,6 +44,8 @@ describe("living-world overlay authority", () => {
     assert.equal(shouldSuspendWildsWorld("profile", null, false, false), false);
     assert.equal(shouldSuspendWildsWorld("none", null, false, true), false);
     assert.equal(shouldSuspendWildsWorld("dream", null, false), true);
+    assert.equal(shouldSuspendWildsWorld("ceremony", "vault", false), true);
+    assert.equal(shouldSuspendWildsWorld("ceremony", null, false), true);
     assert.equal(shouldSuspendWildsWorld("map", null, true), true);
     assert.equal(shouldSuspendWildsWorld("map", null, false), false);
   });

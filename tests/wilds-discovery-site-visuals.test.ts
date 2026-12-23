@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
-import { projectWildsDiscoverySiteVisuals } from "../src/features/play/wilds-discovery-site-visuals";
+import { createWildsSiteVisualReader, projectWildsDiscoverySiteVisuals } from "../src/features/play/wilds-discovery-site-visuals";
 
 describe("Wilds discovery-site visual projection", () => {
   it("turns hidden mountain authority into continuous terrain ridges", () => {
@@ -37,4 +37,22 @@ describe("Wilds discovery-site visual projection", () => {
       assert.equal(surface.thickness, 0.04);
     }
   });
+});
+
+it("retains only unchanged immutable mountain surfaces in the current neighborhood", () => {
+  const read = createWildsSiteVisualReader();
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(3, 2);
+  const site = physical.sites.find(candidate => candidate.mountain)!;
+  const field = physical.mountainFields.find(candidate => candidate.siteKey === site.key)!;
+  const surface = (ridge: typeof field) => read({ ...physical, mountainFields: [ridge] }).get(site.key)!.mountainSurfaces[0]!;
+  const original = surface(field);
+  assert.equal(surface(field), original);
+  const nodes = field.nodes.map(node => ({ ...node }));
+  const graded = Object.freeze({ ...field, nodes: Object.freeze(nodes) });
+  const before = surface(graded);
+  nodes[0]!.topY += 1;
+  const after = surface(graded);
+  assert.equal(after.positions[1], before.positions[1]! + 1);
+  assert.deepEqual(after, projectWildsDiscoverySiteVisuals(site, [graded], []).mountainSurfaces[0]);
+  assert.notEqual(surface(field), original);
 });

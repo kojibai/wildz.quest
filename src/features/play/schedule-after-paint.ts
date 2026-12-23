@@ -4,12 +4,12 @@ export function scheduleAfterPaint(task: () => void, runtime: {
   cancelAnimationFrame(handle: number): void;
   setTimeout(callback: () => void, delay: number): number;
   clearTimeout(handle: number): void;
-} = window): () => void {
+} = window, delay = 0): () => void {
   let cancelled = false;
   let timer: number | undefined;
   const frame = runtime.requestAnimationFrame(() => {
     if (cancelled) return;
-    timer = runtime.setTimeout(() => { if (!cancelled) task(); }, 0);
+    timer = runtime.setTimeout(() => { if (!cancelled) task(); }, delay);
   });
   return () => {
     cancelled = true;
