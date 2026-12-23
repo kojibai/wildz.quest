@@ -821,6 +821,7 @@ export function beginCreatureVoiceStream(
     if (settled) return;
     inference.abort();
     for (const source of sources) {
+      source.onended = null;
       try { source.stop(); } catch { /* already stopped */ }
       source.disconnect();
     }
@@ -953,6 +954,9 @@ export function beginCreatureVoiceStream(
         source.playbackRate.linearRampToValueAtTime(rate * (1 + arc), nextStartAt);
       }
       source.onended = () => {
+        // WebKit can retain detached audio nodes. Drop the closure over the
+        // speaker, scene callbacks and their player snapshot immediately.
+        source.onended = null;
         sources.delete(source);
         source.disconnect();
         if (sources.size === 0) stopMouth();

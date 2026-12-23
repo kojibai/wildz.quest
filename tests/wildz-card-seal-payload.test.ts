@@ -53,6 +53,20 @@ test("seal payload preserves the complete signed envelope and unknown PNG namesp
   await assert.rejects(openWildzSealedCard({ bytes: packed, mimeType: "image/png" }), /verification_failed/);
 });
 
+test("metadata replacement preserves neighboring chunks and checks every original CRC", () => {
+  const before = withWildzPngPayloadChunk(png, "first", "lumière");
+  const middle = withWildzPngPayloadChunk(before, "change", "old");
+  const source = withWildzPngPayloadChunk(middle, "last", "🌿");
+  const expected = withWildzPngPayloadChunk(before, "last", "🌿");
+  const framed = new Uint8Array(source.length + 9);
+  framed.set(source, 5);
+  const view = framed.subarray(5, 5 + source.length);
+  assert.deepEqual(withWildzPngPayloadChunk(view, "change", null), expected);
+  assert.deepEqual(withWildzPngPayloadChunk(view, "change", "new"), withWildzPngPayloadChunk(expected, "change", "new"));
+  view[view.length - 13]! ^= 1;
+  assert.throws(() => withWildzPngPayloadChunk(view, "change", "new"), /png_crc_invalid:tEXt/);
+});
+
 test("synchronous save metadata reads borrow the PNG body and return independent output", () => {
   const source = withWildzPngPayloadChunk(png, "other.application", "x".repeat(1024 * 1024));
   const original = source.slice.bind(source);

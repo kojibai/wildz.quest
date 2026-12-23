@@ -9,6 +9,8 @@ import type { FusionInheritance } from "./card-fusion";
 import { discoverLivingCreature } from "./living-taxonomy";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 import { isWildsTrailResourceBalance } from "./wilds-trail-resources";
+import { isAdmittedWildsCard } from "./admitted-inventory";
+import { pinPlainProofData } from "./immutable-proof-data";
 
 const RECOVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -152,6 +154,14 @@ export function createLivingChildTransaction(input: LivingLineageInput) {
   });
   const nextParentA = parenthoodRevision(parentA, child.id, eventId, input.createdAt, input.kaiPulse);
   const nextParentB = parenthoodRevision(parentB, child.id, eventId, input.createdAt, input.kaiPulse);
+  // Pin the three new outputs before the atomic check so the verifier can
+  // reuse its result on the next birth. Only admitted inputs are already
+  // immutable. Other callers may still own mutable data shared by a revision.
+  if (isAdmittedWildsCard(input.parentA) && isAdmittedWildsCard(input.parentB)) {
+    pinPlainProofData(nextParentA);
+    pinPlainProofData(nextParentB);
+    pinPlainProofData(child);
+  }
   if (!verifyLivingCard(child).ok || !verifyLivingCard(nextParentA).ok || !verifyLivingCard(nextParentB).ok) throw new Error("wilds_lineage_atomic_validation_failed");
   const recoveryUntil = new Date(Date.parse(input.createdAt) + RECOVERY_MS).toISOString();
   return { child, parentA: nextParentA, parentB: nextParentB, sparkConsumed: 1 as const, recoveryUntil, eventId };

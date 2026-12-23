@@ -26,7 +26,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
   const param = () => ({ value:0, setTargetAtTime(v:number){this.value=v;} });
   const gain = param(), pan = param();
   let spatialOutputs = 0;
-  const sources: {onended?:()=>void; buffer?:AudioBuffer}[] = [];
+  const sources: {onended?:(()=>void) | null; buffer?:AudioBuffer}[] = [];
   const context = Object.assign(new EventTarget(), {
     state:"running",currentTime:0,sampleRate:48_000,destination:{},
     createAnalyser:()=>({...node,getByteTimeDomainData:(bytes:Uint8Array)=>bytes.fill(128)}),
@@ -268,6 +268,8 @@ test("walking speech waits off the game loop for local neural audio and never fa
         sources[prior+1]!.onended!();
       }
       assert.equal(await stream.completed,!stop);
+      assert.equal(sources[prior]!.onended, null, "release the field callback on completion or cancellation");
+      if (!stop) assert.equal(sources[prior+1]!.onended, null);
       assert.equal(creatureVoiceBusy(),false);
     }
 

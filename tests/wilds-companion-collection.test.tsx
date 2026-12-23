@@ -2,6 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {renderToStaticMarkup} from "react-dom/server";
 import {createLivingChildTransaction} from "../src/features/play/living-lineage";
+import {verifyAndAdmitWildsCard} from "../src/features/play/admitted-inventory";
+import {verifyLivingCard} from "../src/features/play/living-card-proof";
 import {sealCollectedCard, verifyAnyWildsCard} from "../src/features/play/portable-card";
 import {heldFamily, companionTemperament} from "../src/features/play/companion-collection";
 import {indexWildsCrewCards, selectWildsCrewCards} from "../src/features/play/wilds-crew-browser";
@@ -14,6 +16,29 @@ import {emptyAdventureCondition} from "../src/features/play/adventure/card-condi
 function seed(encounterId:string) {
   return sealCollectedCard({formId:"mintcub-1",ownerReceizId:"keeper",encounterId,capturedAt:"2026-10-07T12:00:00.000Z"});
 }
+
+test("repeat births reuse only verified immutable outputs and preserve the entire family on reopen", () => {
+  const input = {parentA:seed("one"), parentB:seed("two"), inheritance:"balanced" as const,
+    sparkId:"spark:one", kaiPulse:"100", createdAt:"2026-10-08T12:00:00.000Z", fusionSparks:1, recovery:{}};
+  const baseline = createLivingChildTransaction(input);
+  const parents = [baseline.parentA, baseline.parentB] as const;
+  const second = {...input, parentA:parents[0], parentB:parents[1], sparkId:"spark:two",
+    kaiPulse:"200", createdAt:"2026-10-10T12:00:00.000Z"};
+  const expected = createLivingChildTransaction(structuredClone(second));
+  assert.ok(parents.every(verifyAndAdmitWildsCard));
+  const family = createLivingChildTransaction(second);
+  assert.deepEqual(family, expected);
+  for (const card of [family.child, family.parentA, family.parentB]) {
+    assert.ok(Object.isFrozen(card.manifest.revisions));
+    assert.ok(verifyLivingCard(card).ok);
+    const restored = structuredClone(card);
+    assert.ok(verifyLivingCard(restored).ok);
+    restored.manifest.name += " altered";
+    assert.equal(verifyLivingCard(restored).ok, false);
+  }
+  assert.deepEqual(family.parentA.manifest.lineage.childAssetIds, [baseline.child.id, family.child.id]);
+  assert.deepEqual(family.parentB.manifest.lineage.childAssetIds, [baseline.child.id, family.child.id]);
+});
 
 test("family navigation follows recorded parents and children after a cold reopen without linking unrelated duplicates",()=>{
   const transaction = createLivingChildTransaction({parentA:seed("first"), parentB:seed("second"), inheritance:"balanced",

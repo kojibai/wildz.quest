@@ -55,10 +55,26 @@ function makeChunk(type: string, data: Uint8Array) {
 /** Lossless application payload chunk; never use this to modify a sealed artifact. */
 export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, value: string | null) {
   const prefix = `${keyword}\0`;
-  const chunks = parsePng(source, true).filter(chunk => !(chunk.type === "tEXt"
-    && new TextDecoder().decode(chunk.data).startsWith(prefix)));
-  if (value !== null) chunks.splice(chunks.length - 1, 0, { type: "tEXt", data: new TextEncoder().encode(prefix + value) });
-  return concatBytes([PNG_SIGNATURE, ...chunks.map(chunk => makeChunk(chunk.type, chunk.data))]);
+  // Keep one stable source through validation and copying. The parser checks
+  // every CRC, so untouched chunks can go straight into the independent result.
+  const bytes = source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
+  const chunks = parsePng(bytes, true);
+  const output: Uint8Array[] = [];
+  let start = 0;
+  let offset = PNG_SIGNATURE.length;
+  for (const { type, data } of chunks) {
+    const end = offset + 12 + data.length;
+    if (type === "tEXt" && new TextDecoder().decode(data).startsWith(prefix)) {
+      output.push(bytes.subarray(start, offset));
+      start = end;
+    } else if (type === "IEND" && value !== null) {
+      output.push(bytes.subarray(start, offset), makeChunk("tEXt", new TextEncoder().encode(prefix + value)));
+      start = offset;
+    }
+    offset = end;
+  }
+  output.push(bytes.subarray(start));
+  return concatBytes(output);
 }
 
 export function readWildzPngPayloadChunks(source: Uint8Array, keyword: string) {

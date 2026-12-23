@@ -190,6 +190,11 @@ export function readWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
 }
 
 export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
+  return (await openWildzIdentityBoundVault(bytes)).binding;
+}
+
+/** Return only the sections checked by this exact opening. Never reuse across files. */
+export async function openWildzIdentityBoundVault(bytes: Uint8Array) {
   const { pngBasis } = splitWildzPngEnvelope(bytes);
   let verifiedVault: ReturnType<typeof readVerifiedWildzPlayerVaultSections>;
   try {
@@ -199,7 +204,8 @@ export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array)
   }
   const binding = readWildzIdentityBindingFromEnvelope(bytes);
   const keyFile = await readReceizIdentityArtifact(bytes);
-  return requireWildzPlayerBinding(keyFile, verifiedVault, binding);
+  const verifiedBinding = await requireWildzPlayerBinding(keyFile, verifiedVault, binding);
+  return { binding: verifiedBinding, vault: verifiedVault };
 }
 
 // The signed player and its inventory can also travel without the private

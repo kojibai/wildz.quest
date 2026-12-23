@@ -617,6 +617,7 @@ export function createWildsAudioRuntime(
 
   const stopProgram = () => {
     programSources.forEach(({ source, gain }) => {
+      source.onended = null;
       try { source.stop(); } catch { /* The loop may already be stopped. */ }
       source.disconnect();
       gain.disconnect();
@@ -679,7 +680,7 @@ export function createWildsAudioRuntime(
       if (gain.gain.linearRampToValueAtTime) {
         holdGain(gain.gain, now, 0);
         gain.gain.linearRampToValueAtTime(0, now + .08);
-        oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+        oscillator.onended = () => { oscillator.onended = null; oscillator.disconnect(); gain.disconnect(); };
         oscillator.stop(now + .08);
       } else {
         oscillator.stop();
@@ -705,7 +706,7 @@ export function createWildsAudioRuntime(
       }
       source.connect(gain);
       gain.connect(asset.kind === "ambience" ? outdoorDestination(context) : context.destination);
-      source.onended = () => { source.disconnect(); gain.disconnect(); };
+      source.onended = () => { source.onended = null; source.disconnect(); gain.disconnect(); };
       source.start(now);
       programSources.push({ source, gain, kind: asset.kind });
     }
