@@ -4,6 +4,7 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {createLivingChildTransaction} from "../src/features/play/living-lineage";
 import {verifyAndAdmitWildsCard} from "../src/features/play/admitted-inventory";
 import {verifyLivingCard} from "../src/features/play/living-card-proof";
+import {pinPlainProofData} from "../src/features/play/immutable-proof-data";
 import {sealCollectedCard, verifyAnyWildsCard} from "../src/features/play/portable-card";
 import {heldFamily, companionTemperament} from "../src/features/play/companion-collection";
 import {indexWildsCrewCards, selectWildsCrewCards} from "../src/features/play/wilds-crew-browser";
@@ -38,6 +39,18 @@ test("repeat births reuse only verified immutable outputs and preserve the entir
   }
   assert.deepEqual(family.parentA.manifest.lineage.childAssetIds, [baseline.child.id, family.child.id]);
   assert.deepEqual(family.parentB.manifest.lineage.childAssetIds, [baseline.child.id, family.child.id]);
+  // A changed revision, even in an otherwise shared immutable prefix, must
+  // fail exactly as it does when the entire chain is read from a cold file.
+  const parent = family.parentA;
+  for (const index of [0, 1, parent.manifest.currentRevision]) {
+    const revisions = parent.manifest.revisions.slice();
+    revisions[index] = {...revisions[index]!, title:"tampered"};
+    const changed = {...parent, manifest:{...parent.manifest, revisions}};
+    assert.ok(pinPlainProofData(changed));
+    const checked = verifyLivingCard(changed, parents[0]);
+    assert.ok(checked.errors.includes("revision_digest_invalid"));
+    assert.deepEqual(checked, verifyLivingCard(structuredClone(changed)));
+  }
 });
 
 test("family navigation follows recorded parents and children after a cold reopen without linking unrelated duplicates",()=>{

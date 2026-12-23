@@ -10,7 +10,8 @@ function browserWorkerFixture() {
   const descriptors = new Map(["window", "Worker"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const workers: TestWorker[] = [];
   let posted!: () => void;
-  const firstPost = new Promise<void>(resolve => { posted = resolve; });
+  const nextPost = () => new Promise<void>(resolve => { posted = resolve; });
+  const firstPost = nextPost();
   let rejectPosts = false;
   class TestWorker {
     onmessage: ((event: { data: { id: number; result?: unknown; error?: string } }) => void) | null = null;
@@ -32,7 +33,7 @@ function browserWorkerFixture() {
   }
   Object.defineProperty(globalThis, "window", { configurable: true, value: { indexedDB: {} } });
   Object.defineProperty(globalThis, "Worker", { configurable: true, value: TestWorker });
-  return { workers, firstPost, rejectPosts: () => { rejectPosts = true; },
+  return { workers, firstPost, nextPost, rejectPosts: () => { rejectPosts = true; },
     restore() {
       // Clears any failed-test request deadline without a production test API.
       workers.at(-1)?.onerror?.({ message: "test_cleanup" });
@@ -169,5 +170,31 @@ test("explicit Save sends one seal command without a redundant readiness check o
     await result;
     assert.equal(worker.messages.length, 1);
     assert.equal(worker.terminations, 1);
+  } finally { f.restore(); }
+});
+
+test("a short burst reuses the signing worker, rechecks every result and retires when idle", async t => {
+  const f = browserWorkerFixture();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+    const bytes = embedWildsMapInPng(png, { version: 1, rows: [{ z: 0, ranges: [{ minX: 0, maxX: 4 }] }], siteKeys: [] });
+    const blob = new Blob([bytes.slice().buffer], { type: "image/png" });
+    for (let i = 0; i < 5; i++) {
+      const posted = f.nextPost();
+      const result = assert.rejects(sealWildzOwnedCardBlob(blob, "map.png", "map"));
+      await Promise.race([posted, result]);
+      const worker = f.workers.at(-1)!;
+      assert.equal(f.workers.length, i < 4 ? 1 : 2);
+      assert.equal(worker.messages.length, (i % 4) + 1);
+      t.mock.timers.tick(10_001);
+      assert.equal(worker.terminations, 0);
+      // An unsealed transport result must still fail the real opener.
+      worker.reply(i % 4, { artifactBytes: new Uint8Array(), filename: "map.png", mimeType: "image/png" });
+      await result;
+      assert.equal(worker.terminations, i === 3 ? 1 : 0);
+    }
+    t.mock.timers.tick(10_001);
+    assert.equal(f.workers[1]!.terminations, 1);
   } finally { f.restore(); }
 });

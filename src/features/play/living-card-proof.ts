@@ -454,7 +454,7 @@ export function appendLivingCardRevision(input: { asset: LivingCardAsset; revisi
   };
 }
 
-export function verifyLivingCard(asset: LivingCardAsset): PortableCardVerification {
+export function verifyLivingCard(asset: LivingCardAsset, predecessor?: LivingCardAsset): PortableCardVerification {
   if (verifiedImmutableLivingCards.has(asset)) return { ok: true, errors: [] };
   const errors: string[] = [];
   if (!isLivingCardAsset(asset)) return { ok: false, errors: ["schema_invalid"] };
@@ -528,7 +528,22 @@ export function verifyLivingCard(asset: LivingCardAsset): PortableCardVerificati
   }
   let genome = manifest.birthGenome;
   let previousDigest: string | null = null;
+  // A local birth appends one revision to each parent. Only reuse the exact
+  // frozen prefix the verifier already checked, never a claimed digest. Cold
+  // reads and mutable inputs replay everything. Keep no reference to ancestors.
+  const prior = predecessor && verifiedImmutableLivingCards.has(predecessor)
+    && predecessor.id === asset.id && predecessor.manifest.birthGenome === genome
+    && predecessor.manifest.revisions.length + 1 === manifest.revisions.length
+    && isDeeplyFrozenPlainProofData(asset)
+    ? predecessor.manifest.revisions : undefined;
+  let prefix = 0;
+  while (prior && prefix < prior.length && prior[prefix] && prior[prefix] === manifest.revisions[prefix]) prefix++;
   manifest.revisions.forEach((revision, index) => {
+    if (index < prefix) {
+      genome = mergeGenome(genome, revision.genomeDelta);
+      previousDigest = revision.digest;
+      return;
+    }
     if (revision.revision !== index) errors.push("revision_number_invalid");
     if (revision.previousRevisionDigest !== previousDigest) errors.push("revision_link_invalid");
     if (!Number.isFinite(Date.parse(revision.sealedAt))) errors.push("revision_time_invalid");

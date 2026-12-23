@@ -12,26 +12,40 @@ export type JournalCheckpoint={commitment:string;count:number}|null;
 export type RecoveryBinding={certId:string;publicKey:string;checkpoint?:JournalCheckpoint};
 let worker: Worker | undefined;
 let sequence = 0;
-let retireWhenIdle = false;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<number, { command: Command; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
 function signerStorageAvailable() {
   return typeof window !== "undefined" && !!window.indexedDB;
 }
 function request(command: Command, input?: Parameters<Sealer["seal"]>[0], allowEnrollment = false, recovery?:RecoveryBinding): Promise<unknown> {
   if (!signerStorageAvailable()) return Promise.reject(new Error("wildz_local_signer_storage_unavailable"));
+  clearTimeout(idleTimer);
   if (!worker) {
     worker = new Worker(new URL("./seal.worker.ts", import.meta.url), { type: "module" });
     const activeWorker = worker;
+    // A card export often immediately precedes a full Save. Reuse only the
+    // runtime for a short burst. Each SDK operation still loads its own state,
+    // seals fresh bytes and goes through the same verification.
+    let seals = 0;
+    let retireWhenIdle = false;
+    const retire = () => {
+      if (worker !== activeWorker || pending.size) return;
+      activeWorker.terminate();
+      worker = undefined;
+    };
     worker.onmessage = event => {
       if (worker !== activeWorker) return;
       const entry = pending.get(event.data.id);
       if (!entry) return;
       pending.delete(event.data.id); clearTimeout(entry.timer);
-      if (entry.command === "seal" || entry.command === "vault" || entry.command==="checkpoint" || (entry.command==="recover" && event.data.error)) retireWhenIdle = true;
-      if (retireWhenIdle && pending.size === 0) {
-        activeWorker.terminate();
-        worker = undefined;
-        retireWhenIdle = false;
+      if (entry.command === "seal" || entry.command === "vault") {
+        seals++;
+        if (seals >= 4 || event.data.error) retireWhenIdle = true;
+      }
+      if (entry.command === "checkpoint" || (entry.command === "recover" && event.data.error)) retireWhenIdle = true;
+      if (!pending.size) {
+        if (retireWhenIdle) retire();
+        else if (seals) idleTimer = setTimeout(retire, 10_000);
       }
       // v130 ready() is local-only. A worker cannot read the page's Kai
       // receipt. Defer warmup and let explicit Save run the SDK's connected
@@ -61,7 +75,8 @@ export function journalSignerHistory(binding:RecoveryBinding){
   return request(binding.checkpoint===undefined?"checkpoint":"recover",undefined,false,binding) as Promise<JournalCheckpoint>;
 }
 function reset(error: Error) {
-  worker?.terminate(); worker = undefined; retireWhenIdle = false;
+  clearTimeout(idleTimer);
+  worker?.terminate(); worker = undefined;
   for (const entry of pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
   pending.clear();
 }

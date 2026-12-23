@@ -37,17 +37,17 @@ function setup() {
 function platform() {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window"), originalFetch = globalThis.fetch;
   let next = 0;
-  const frames = new Map<number, FrameRequestCallback>(), tasks = new Map<number, () => void>();
+  const frames = new Map<number, FrameRequestCallback>(), tasks = new Map<number, { run: () => void; delay: number }>();
   Object.defineProperty(globalThis, "window", { configurable: true, value: {
     requestAnimationFrame: (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; },
     cancelAnimationFrame: (id: number) => frames.delete(id),
-    setTimeout: (callback: () => void) => { tasks.set(++next, callback); return next; }, clearTimeout: (id: number) => tasks.delete(id),
+    setTimeout: (run: () => void, delay = 0) => { tasks.set(++next, {run, delay}); return next; }, clearTimeout: (id: number) => tasks.delete(id),
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     location: { origin: "https://fixture.invalid" }, localStorage: { getItem: () => null }, addEventListener() {}, removeEventListener() {}, dispatchEvent() {}
   } });
   globalThis.fetch = async () => new Response("{}", { status: 404 });
   return { paint() { const work = [...frames.values()]; frames.clear(); work.forEach(callback => callback(0)); },
-    task() { const work = [...tasks.values()]; tasks.clear(); work.forEach(callback => callback()); },
+    task(limit = Infinity) { for (const [id, task] of [...tasks]) if (task.delay <= limit) { tasks.delete(id); task.run(); } },
     restore() { globalThis.fetch = originalFetch; if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else Reflect.deleteProperty(globalThis, "window"); } };
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -161,4 +161,21 @@ test("rapid preview switches retire superseded card preparation before rendering
     assert.deepEqual(f.counts(), { hashes: 0, preparations: 2 });
     f.finish(); await flush();
   } finally { panel.unmount(); runtime.restore(); }
+});
+
+test("briefly viewing a deep family skips speculative work while explicit Save still starts after paint", async () => {
+  const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
+  try {
+    const asset = {...f.asset, manifest: {...f.asset.manifest, revisions: Array(40).fill(f.asset.manifest.revisions[0])}};
+    const tree = panel.render({...f.props, state: {...f.props.state, inventory: [asset]}});
+    panel.flushEffects(); runtime.paint(); runtime.task(500); await flush();
+    assert.equal(f.counts().preparations, 0);
+    const save = panelElements(tree).find(el => el.props["aria-label"] === "Save verified card");
+    assert.ok(save);
+    (save.props.onClick as () => void)();
+    runtime.paint(); runtime.task(0); await flush();
+    assert.equal(f.saves(), 1);
+    panel.unmount(); runtime.task(); await flush();
+    assert.equal(f.counts().preparations, 0);
+  } finally { runtime.restore(); }
 });

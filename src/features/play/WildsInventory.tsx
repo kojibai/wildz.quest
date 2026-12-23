@@ -335,6 +335,9 @@ export function WildsInventory({
     // preview that stays selected. Explicit Save never uses this timer.
     const switched = lastPreviewId.current !== undefined && lastPreviewId.current !== selectedCard.id;
     lastPreviewId.current = selectedCard.id;
+    // A prolific parent's file carries every revision and can be many MB.
+    // Let quick visits pass without starting a speculative full export.
+    const deepHistory = isLivingCardAsset(selectedCard) && selectedCard.manifest.revisions.length >= 32;
     let active = true;
     const cancelPreparation = scheduleAfterPaint(() => {
       if (!active || selectedCardRef.current?.id !== selectedCard.id) return;
@@ -349,7 +352,7 @@ export function WildsInventory({
           // Encrypted identities and transient preparation failures retain the
           // original click-time export rail.
         });
-    }, window, switched ? 360 : 0);
+    }, window, deepHistory ? 2_000 : switched ? 360 : 0);
     return () => { cancelPreparation(); active = false; };
   }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired]);
 

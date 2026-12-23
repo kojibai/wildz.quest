@@ -162,7 +162,7 @@ export function createLivingChildTransaction(input: LivingLineageInput) {
     pinPlainProofData(nextParentB);
     pinPlainProofData(child);
   }
-  if (!verifyLivingCard(child).ok || !verifyLivingCard(nextParentA).ok || !verifyLivingCard(nextParentB).ok) throw new Error("wilds_lineage_atomic_validation_failed");
+  if (!verifyLivingCard(child).ok || !verifyLivingCard(nextParentA, parentA).ok || !verifyLivingCard(nextParentB, parentB).ok) throw new Error("wilds_lineage_atomic_validation_failed");
   const recoveryUntil = new Date(Date.parse(input.createdAt) + RECOVERY_MS).toISOString();
   return { child, parentA: nextParentA, parentB: nextParentB, sparkConsumed: 1 as const, recoveryUntil, eventId };
 }
