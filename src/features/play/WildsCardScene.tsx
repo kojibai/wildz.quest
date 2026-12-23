@@ -23,7 +23,9 @@ export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapT
   const [localFlipped, setFlipped] = useState(false);
   const flipped=controlledFlipped??localFlipped;
   const [openedBack, setOpenedBack] = useState<PortableCardAsset | null>(flipped ? asset : null);
-  useEffect(() => { if (deferBack && flipped) setOpenedBack(asset); }, [asset, deferBack, flipped]);
+  // Remember the first turn before committing the back. An effect here
+  // made the whole dossier render a second time during the flip.
+  if (deferBack && flipped && openedBack !== asset) setOpenedBack(asset);
   // Consecutive swipes in the same direction continue through the turn.
   // Controlled flips (Vault and capture buttons) still use their actual side.
   const angle = Math.abs(turns % 2) === Number(flipped) ? turns : turns + (flipped ? 1 : -1);

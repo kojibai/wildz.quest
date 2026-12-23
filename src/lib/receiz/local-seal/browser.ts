@@ -1,10 +1,13 @@
 import type { createReceizOfflineSealer } from "@receiz/sdk/offline";
 import { createWildzIdentityRepository } from "../wildz-identity-repository";
 import type { WildzGameImageKind } from "../wildz-game-image-export";
-import { sealFreshWildzVault, sealWildzCardLocally, type WildzCardSealResult } from "./seal-card";
+import { sealWildzCardLocally } from "./seal-card";
+import type { sealAndReopen, WildzCardSealResult } from "./seal-and-reopen";
+import { createWildzIdentityPlayerCardBundleOffThread } from "../wildz-identity-export-client";
+import { inspectWildzPngProof } from "../wildz-png-envelope";
 
 type Sealer = ReturnType<typeof createReceizOfflineSealer>;
-type Command="ready"|"enroll"|"seal"|"checkpoint"|"recover";
+type Command="ready"|"enroll"|"seal"|"vault"|"checkpoint"|"recover";
 export type JournalCheckpoint={commitment:string;count:number}|null;
 export type RecoveryBinding={certId:string;publicKey:string;checkpoint?:JournalCheckpoint};
 let worker: Worker | undefined;
@@ -24,7 +27,7 @@ function request(command: Command, input?: Parameters<Sealer["seal"]>[0], allowE
       const entry = pending.get(event.data.id);
       if (!entry) return;
       pending.delete(event.data.id); clearTimeout(entry.timer);
-      if (entry.command === "seal" || entry.command==="checkpoint" || (entry.command==="recover" && event.data.error)) retireWhenIdle = true;
+      if (entry.command === "seal" || entry.command === "vault" || entry.command==="checkpoint" || (entry.command==="recover" && event.data.error)) retireWhenIdle = true;
       if (retireWhenIdle && pending.size === 0) {
         activeWorker.terminate();
         worker = undefined;
@@ -44,7 +47,13 @@ function request(command: Command, input?: Parameters<Sealer["seal"]>[0], allowE
     const id = ++sequence;
     const timer = setTimeout(() => reset(new Error("wildz_local_seal_timeout")), 120_000);
     pending.set(id, { command, resolve, reject, timer });
-    try { worker!.postMessage({ id, command, ...(recovery?{recovery}:{}), ...(input ? { input, allowEnrollment } : {}) }); }
+    try {
+      const message = { id, command, ...(recovery ? { recovery } : {}), ...(input ? { input, allowEnrollment } : {}) };
+      // Only the export worker's private, single-use buffer can be handed off.
+      if (command === "vault" && input?.bytes.buffer instanceof ArrayBuffer)
+        worker!.postMessage(message, [input.bytes.buffer]);
+      else worker!.postMessage(message);
+    }
     catch (error) { reset(error instanceof Error ? error : new Error("wildz_local_seal_worker_failed")); }
   });
 }
@@ -68,10 +77,18 @@ function localCardSealer(explicit: boolean) {
     await request("seal", input, explicit) as WildzCardSealResult };
 }
 
-export async function sealFreshWildzPlayerVault(input: Parameters<typeof sealFreshWildzVault>[0], filename: string, explicit: boolean) {
+export async function sealFreshWildzPlayerVault(input: Parameters<typeof createWildzIdentityPlayerCardBundleOffThread>[0], filename: string, explicit: boolean) {
   if (!signerStorageAvailable() || typeof Worker === "undefined") return null;
   if (!explicit && !await request("ready")) throw new Error("offline_seal_enrollment_required");
-  return sealFreshWildzVault(input, filename, localCardSealer(explicit));
+  // Accept only original writer inputs. The export worker signs and checks
+  // this exact bundle before transferring it here.
+  const bundle = await createWildzIdentityPlayerCardBundleOffThread(input);
+  if (!bundle) return null;
+  const { hasProof, end } = inspectWildzPngProof(bundle.bytes);
+  if (hasProof) throw new Error("wildz_existing_proof_must_be_reused_or_transitioned");
+  if (end >= bundle.bytes.length) throw new Error("wildz_restore_binding_invalid");
+  const sealed = await request("vault", { bytes: bundle.bytes, filename, mimeType: "image/png" }, explicit) as Awaited<ReturnType<typeof sealAndReopen>>;
+  return { ...sealed, blob: new Blob([sealed.bytes], { type: sealed.mimeType }), playerPayloadDigest: bundle.playerPayloadDigest };
 }
 
 export async function sealWildzOwnedCardBlob(payload: Blob, filename: string, kind: WildzGameImageKind, options: { allowEnrollment?: boolean } = {}) {

@@ -1,3 +1,4 @@
+import { sealAndReopen } from "./seal-and-reopen";
 import type {RecoveryBinding} from "./browser";
 import { createReceizOfflineSealer } from "@receiz/sdk/offline";
 import { createWildzBrowserSealStore, sealWithWildzSigner, setupWildzSigner } from "./store";
@@ -15,11 +16,11 @@ async function openRuntime(explicitSetup: boolean) {
 }
 // Serialize enrollment and proving to bound memory and prevent duplicate custody.
 let queue = Promise.resolve();
-self.onmessage = (event: MessageEvent<{ id: number; command: "ready" | "enroll" | "seal" | "checkpoint" | "recover"; recovery?:RecoveryBinding; allowEnrollment?: boolean; input?: { bytes: Uint8Array; filename: string; mimeType: string } }>) => {
+self.onmessage = (event: MessageEvent<{ id: number; command: "ready" | "enroll" | "seal" | "vault" | "checkpoint" | "recover"; recovery?:RecoveryBinding; allowEnrollment?: boolean; input?: { bytes: Uint8Array; filename: string; mimeType: string } }>) => {
   const message = event.data;
   queue = queue.then(async () => {
     try {
-      const explicit = message.command === "enroll" || (message.command === "seal" && message.allowEnrollment === true);
+      const explicit = message.command === "enroll" || ((message.command === "seal" || message.command === "vault") && message.allowEnrollment === true);
       runtime ??= openRuntime(explicit).catch(error => { runtime = undefined; throw error; });
       const { sealer, store } = await runtime;
       if(message.command==="checkpoint" || message.command==="recover"){
@@ -47,7 +48,16 @@ self.onmessage = (event: MessageEvent<{ id: number; command: "ready" | "enroll" 
           if(!await sealer.ready())throw Error("deferred_signer_changed");
           self.postMessage({id:message.id,result:null});
         }
-      }else if (message.command === "seal") {
+      } else if (message.command === "vault") {
+        // Reopen the exact returned artifact in the same worker. The SDK
+        // verifier can reuse its runtime without blocking the UI thread.
+        const input = message.input!;
+        const sealed = await sealAndReopen(input.bytes, input.filename, {
+          seal: packed => sealWithWildzSigner(sealer, store, packed, explicit)
+        });
+        const scope = self as unknown as DedicatedWorkerGlobalScope;
+        scope.postMessage({ id: message.id, result: sealed }, [sealed.bytes.buffer]);
+      } else if (message.command === "seal") {
         const { artifactBytes, filename, mimeType } = await sealWithWildzSigner(sealer, store, message.input!, explicit);
         const buffer = artifactBytes.buffer instanceof ArrayBuffer && artifactBytes.byteLength === artifactBytes.buffer.byteLength
           ? artifactBytes.buffer : new Uint8Array(artifactBytes).buffer;

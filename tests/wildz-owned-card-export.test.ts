@@ -217,3 +217,32 @@ for (const firstAllowsPrompt of [true, false]) {
     assert.deepEqual({ reads, renders: f.counts.render, seals: f.counts.seal }, { reads: 2, renders: 2, seals: 2 });
   });
 }
+
+test("a fresh card reuses its verified opening once and reopens the stored bytes on a cold read", async () => {
+  const f = await preparationFixture();
+  const verify = f.dependencies.verifySeal;
+  f.dependencies.verifySeal = async (bytes, expected) => {
+    await verify(bytes, expected);
+    return f.dependencies.openSeal!({ bytes, mimeType: "image/png" });
+  };
+  const first = await f.prepare(f.session, f.asset, f.player);
+  assert.deepEqual(first.bytes, f.exact);
+  assert.deepEqual(f.counts, { render: 1, seal: 1, verify: 1, open: 1 });
+  assert.deepEqual((await f.reopen()(f.session, f.asset, f.player)).bytes, first.bytes);
+  assert.deepEqual(f.counts, { render: 1, seal: 1, verify: 1, open: 2 });
+});
+
+test("a verified opening for a different owner still cannot enter the prepared card cache", async () => {
+  const f = await preparationFixture();
+  const verify = f.dependencies.verifySeal;
+  f.dependencies.verifySeal = async (bytes, expected) => {
+    await verify(bytes, expected);
+    const opened = await f.dependencies.openSeal!({ bytes, mimeType: "image/png" });
+    assert.equal(opened.compatibility, "current-native");
+    return { ...opened, ownerReceizId: "other.receiz.id" };
+  };
+  await assert.rejects(f.prepare(f.session, f.asset, f.player), /wildz_identity_card_export_invalid/);
+  f.dependencies.verifySeal = verify;
+  assert.deepEqual((await f.prepare(f.session, f.asset, f.player)).bytes, f.exact);
+  assert.equal(f.counts.seal, 2);
+});

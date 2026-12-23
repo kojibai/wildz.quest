@@ -727,7 +727,7 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
   renderCard: typeof portableCardPngBlobForIdentityOwnership;
   sign: typeof defaultIdentityRepository.withKeyFile;
   seal: typeof createReceizProofObjectArtifact;
-  verifySeal: (artifactBytes: Uint8Array, payloadBytes: Uint8Array) => Promise<unknown>;
+  verifySeal: (artifactBytes: Uint8Array, payloadBytes: Uint8Array) => Promise<Awaited<ReturnType<typeof openWildzSealedCard>> | void>;
   openSeal?: typeof openWildzSealedCard;
 }) {
   const preparedOwnedCards = createWildzPreparedCardCache<WildzPreparedIdentityOwnedCard>();
@@ -821,8 +821,10 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
         throw new Error("wildz_identity_card_export_invalid");
       const sealed = await dependencies.seal(new Blob([combined.slice().buffer], { type: "image/png" }),
         `${portableCreatureFilename(asset.manifest.name)}.png`, "vault", undefined, { allowEnrollment: options.allowPrompt !== false });
-      await dependencies.verifySeal(sealed.bytes, combined);
-      const opened = await (dependencies.openSeal ?? openWildzSealedCard)({ bytes: sealed.bytes, mimeType: sealed.mimeType, name: sealed.filename });
+      // verifyWildzSealedCard already returns the admitted, byte-checked
+      // artifact. Use it only here. Persisted files must always reopen.
+      const verified = await dependencies.verifySeal(sealed.bytes, combined);
+      const opened = verified ?? await (dependencies.openSeal ?? openWildzSealedCard)({ bytes: sealed.bytes, mimeType: sealed.mimeType, name: sealed.filename });
       if ((opened.ownerReceizId !== null && !sameWildzPlayerCoordinate(opened.ownerReceizId, ownerReceizId))
         || !await matchesWildzOwnedCardExport(opened.payloadBytes, { asset, keyId: session.keyId, ownerReceizId }))
         throw new Error("wildz_identity_card_export_invalid");
