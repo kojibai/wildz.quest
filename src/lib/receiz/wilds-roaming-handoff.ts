@@ -1,5 +1,5 @@
 import { receizBase64UrlDecode, receizBase64UrlEncode } from "@receiz/sdk";
-import { verifyPortableCardPng, readWildzProofAppendsFromPng } from "../../features/play/card-export";
+import { verifyPortableCardPng, readWildzProofAppendsFromPng } from "../../features/play/portable-vault-png";
 import { canonicalPortableCardJson, verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
 import { replayWildsRoamingBattle, type WildsRoamingBattle } from "../../features/play/wilds-roaming-battle";
 import { openWildzArtifactEvidence, sha256WildzArtifactBytes, type WildzAdmittedArtifact } from "./wildz-artifact-custody";

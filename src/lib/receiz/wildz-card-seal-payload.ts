@@ -1,5 +1,5 @@
 import { receizBase64UrlDecode, receizBase64UrlEncode, sha256ReceizBytes, readReceizIdentityArtifact, serializeReceizIdentityArtifact, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY } from "@receiz/sdk";
-import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from "../../features/play/card-export";
+import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from "../../features/play/portable-vault-png";
 import { splitWildzPngEnvelope } from "./wildz-png-envelope";
 
 const KEY = "wildz.identity-envelope.v1";

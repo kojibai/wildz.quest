@@ -10,7 +10,7 @@ import {
 } from "@receiz/sdk";
 import {
   readVerifiedWildzPlayerVaultSections
-} from "../../features/play/card-export";
+} from "../../features/play/portable-vault-png";
 import { canonicalPortableCardJson } from "../../features/play/portable-card";
 import { splitWildzPngEnvelope } from "./wildz-png-envelope";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";

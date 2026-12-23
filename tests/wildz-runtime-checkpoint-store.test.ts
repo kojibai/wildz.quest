@@ -379,3 +379,34 @@ test('a cold read during an unfinished geography transaction observes a complete
   assert.deepEqual(after.player, moved.player);
   assert.deepEqual(after.explorationAtlas, moved.explorationAtlas);
 });
+
+test("a suspended page leaves its exact exit without starting an IDB transaction that can block the next page", async () => {
+  const f = fixture(), tab = f.store();
+  const owner = { ...scope, restoreEpoch: 1, playState: createOwnerBoundInitialPlayState(scope.actorId), durableOwner: true };
+  await tab.retainDurableAtlas(owner);
+  const snapshot = f.fake.dump("meta");
+  const moved = { ...ownerWithVisit(77), player: { x: 8, z: 2 } };
+  await tab.write({ ...owner, playState: moved }, { suspending: true });
+  assert.deepEqual(f.fake.dump("meta"), snapshot);
+  assert.equal(f.values.size, 1);
+  const next = f.store();
+  const restored = await next.read(owner);
+  assert.deepEqual(restored.player, moved.player);
+  assert.deepEqual(restored.explorationAtlas, moved.explorationAtlas);
+  await next.write({ ...owner, playState: restored });
+  assert.equal(f.values.size, 0);
+  assert.deepEqual((await f.store().read(owner)).player, moved.player);
+});
+
+test("a suspended page still uses the durable fallback when local storage is full", async () => {
+  const f = fixture(), tab = f.store();
+  const owner = { ...scope, restoreEpoch: 1, playState: createOwnerBoundInitialPlayState(scope.actorId), durableOwner: true };
+  await tab.retainDurableAtlas(owner);
+  f.full();
+  const moved = { ...ownerWithVisit(78), player: { x: 9, z: 3 } };
+  await tab.write({ ...owner, playState: moved }, { suspending: true });
+  assert.equal(f.values.size, 0);
+  const restored = await f.store().read(owner);
+  assert.deepEqual(restored.player, moved.player);
+  assert.deepEqual(restored.explorationAtlas, moved.explorationAtlas);
+});

@@ -1,5 +1,5 @@
 import { receizBase64UrlDecode, type ReceizClient } from "@receiz/sdk";
-import { readWildzProofAppendsFromPng, verifyPortableCardPng, verifyPortableVaultPng, readPortableVaultFromPng } from "../../features/play/card-export";
+import { readWildzProofAppendsFromPng, verifyPortableCardPng, verifyPortableVaultPng, readPortableVaultFromPng } from "../../features/play/portable-vault-png";
 import { cardArtifactFingerprint } from "../../features/play/prepared-card-artifact";
 import { verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
 import { openWildzArtifactEvidence, type WildzAdmittedArtifact } from "./wildz-artifact-custody";

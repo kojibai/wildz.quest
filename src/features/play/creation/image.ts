@@ -1,4 +1,4 @@
-import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from '../card-export';
+import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from '../portable-vault-png';
 import { sha256PortableBasis } from '../portable-card';
 import { hasWildzCanonicalPngProof, splitWildzPngEnvelope } from '../../../lib/receiz/wildz-png-envelope';
 import { assertCreationData, parseCreationDefinition } from './definition';

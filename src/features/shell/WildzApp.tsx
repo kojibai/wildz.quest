@@ -741,7 +741,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     if (!scheduler) return;
     let exitPreservationStarted = false;
     const flush = () => { void scheduler.flush().catch(() => undefined); };
-    const flushLatestRuntimeCheckpoint = () => {
+    const flushLatestRuntimeCheckpoint = (event?: Event) => {
       if (exitPreservationStarted) return;
       exitPreservationStarted = true;
       const current = continuityRef.current;
@@ -752,7 +752,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             keyId: current.session.keyId,
             actorId: current.session.actorId,
             playState: current.playState
-          }).catch(() => undefined);
+          }, { suspending: event?.type === "pagehide" && (event as PageTransitionEvent).persisted }).catch(() => undefined);
         } catch {
           // The debounced durable path remains queued if browser storage is unavailable.
         }

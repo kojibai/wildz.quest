@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import type { ReceizKeyFile } from "@receiz/sdk";
-import { createRetainedPortableVaultWriter } from "../../features/play/card-export";
+import { createRetainedPortableVaultWriter } from "../../features/play/portable-vault-png";
 import { verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "../../features/play/admitted-inventory";
 import { createVaultWorkerDeltaReader, type VaultWorkerDelta } from "./wildz-vault-worker-state";
 import type { createWildsPlayerVault, WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";

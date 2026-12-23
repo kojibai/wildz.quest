@@ -18,7 +18,7 @@ import {
   type ReceizPortableSealedArtifactV124
 } from "@receiz/sdk";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
-import { readReceizProofObjectFromPng } from "../../features/play/card-export";
+import { readReceizProofObjectFromPng } from "../../features/play/portable-vault-png";
 import type { WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import type {
   PreparedWildzIdentity,

@@ -212,6 +212,7 @@ export function createWildzRuntimeCheckpointStore(options: {
         if (interrupted) for (const old of interrupted.keys) if (old !== exitKey) removeLocal(old);
         base.interrupted = { keys: new Set([exitKey]), atlas: normalizeWildsExplorationAtlas(atlas, rootPosition), ...movement };
       }
+      return true;
     }
 
     async function commit(serialized: string) {
@@ -335,10 +336,15 @@ export function createWildzRuntimeCheckpointStore(options: {
 
   return {
     read, prepare, retainDurableAtlas, clear, release,
-    write(input: Input) {
+    write(input: Input, { suspending = false } = {}) {
       const next = prepare(input);
       const serialized = JSON.stringify(next.checkpoint);
-      try { next.saveExit(serialized); } catch { /* A full local cache still has the atomic IDB path. */ }
+      try {
+        // Safari can suspend this page between IDB requests and hold the
+        // meta store locked. A saved exit already has the exact movement
+        // and atlas delta. The next active commit retires that exit.
+        if (next.saveExit(serialized) && suspending) return Promise.resolve();
+      } catch { /* A full local cache still has the atomic IDB path. */ }
       return next.commit(serialized);
     }
   };

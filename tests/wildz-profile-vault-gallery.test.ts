@@ -66,7 +66,7 @@ test("Profile card backs receive an actual QR PNG instead of the standalone page
 test("Profile mounts the shared gallery with real published card artwork", () => {
   const profile = readFileSync("src/features/profile/WildzProfileSheet.tsx", "utf8");
   const gallery = readFileSync("src/features/profile/WildzProfileVaultGallery.tsx", "utf8");
-  assert.match(profile, /<WildzProfileVaultGallery cards=\{profile\.vault\} ownerAssets=\{vaultAssets\}/);
+  assert.match(profile, /<WildzProfileVaultGallery battleReader=\{battleReader\} cards=\{profile\.vault\} ownerAssets=\{vaultAssets\} profileHandle=\{profile\.username\}/);
   assert.match(gallery, /profileVaultCardImageUrl\(card\.id, profileHandle\)/);
 });
 

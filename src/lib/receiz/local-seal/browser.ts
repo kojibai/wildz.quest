@@ -1,7 +1,7 @@
 import type { createReceizOfflineSealer } from "@receiz/sdk/offline";
 import { createWildzIdentityRepository } from "../wildz-identity-repository";
 import type { WildzGameImageKind } from "../wildz-game-image-export";
-import { sealWildzCardLocally, type WildzCardSealResult } from "./seal-card";
+import { sealFreshWildzVault, sealWildzCardLocally, type WildzCardSealResult } from "./seal-card";
 
 type Sealer = ReturnType<typeof createReceizOfflineSealer>;
 type Command="ready"|"enroll"|"seal"|"checkpoint"|"recover";
@@ -63,11 +63,22 @@ export async function prewarmWildzLocalSealer() { await readWildzLocalSealerRead
 export async function prepareWildzLocalCardSealer() {
   if (!await request("ready")) await request("enroll");
 }
+function localCardSealer(explicit: boolean) {
+  return { seal: async (input: Parameters<Sealer["seal"]>[0]) =>
+    await request("seal", input, explicit) as WildzCardSealResult };
+}
+
+export async function sealFreshWildzPlayerVault(input: Parameters<typeof sealFreshWildzVault>[0], filename: string, explicit: boolean) {
+  if (!signerStorageAvailable() || typeof Worker === "undefined") return null;
+  if (!explicit && !await request("ready")) throw new Error("offline_seal_enrollment_required");
+  return sealFreshWildzVault(input, filename, localCardSealer(explicit));
+}
+
 export async function sealWildzOwnedCardBlob(payload: Blob, filename: string, kind: WildzGameImageKind, options: { allowEnrollment?: boolean } = {}) {
   if (!signerStorageAvailable()) throw new Error("wildz_local_signer_storage_unavailable");
   const explicit = options.allowEnrollment !== false;
   if (!explicit && !await request("ready")) throw new Error("offline_seal_enrollment_required");
   return sealWildzCardLocally({ kind, payload, filename,
     mapOwner: async () => (await createWildzIdentityRepository().active())?.username ?? undefined,
-    sealer: { seal: async input => await request("seal", input, explicit) as WildzCardSealResult } });
+    sealer: localCardSealer(explicit) });
 }

@@ -1,6 +1,6 @@
 import { portableCardBaseProofAsset, type PortableCardAsset } from "../../features/play/portable-card";
 import { cardArtifactFingerprint } from "../../features/play/prepared-card-artifact";
-import { readPortableVaultFromPng, readWildzPlayerVaultAppendFromPng } from "../../features/play/card-export";
+import { readPortableVaultFromPng, readWildzPlayerVaultAppendFromPng } from "../../features/play/portable-vault-png";
 import { requireWildzIdentityBindingFromEnvelope } from "./wildz-identity-binding";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import { splitWildzPngEnvelope } from "./wildz-png-envelope";

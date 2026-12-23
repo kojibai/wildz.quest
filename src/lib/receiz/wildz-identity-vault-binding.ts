@@ -5,8 +5,8 @@ import {
   readWildzPngPayloadChunks,
   type PreparedPortableVaultPng,
   readVerifiedWildzPlayerVaultSections
-} from "../../features/play/card-export";
-import { appendWildzIdentityBindingTrailer, createWildzIdentityBinding } from "./wildz-identity-binding";
+} from "../../features/play/portable-vault-png";
+import { appendWildzIdentityBindingTrailer, createWildzIdentityBinding, readWildzIdentityBindingFromEnvelope, requireWildzPlayerBinding } from "./wildz-identity-binding";
 async function withIdentityNamespace(bytes: Uint8Array, keyFile: ReceizKeyFile) {
   const existing = readWildzPngPayloadChunks(bytes, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY);
   if (existing.length > 0) {
@@ -57,6 +57,14 @@ export function createWildzIdentityBoundPreparedVault(input: {
     const binding = await createWildzIdentityBinding({ keyFile: input.keyFile,
       playerId: contents.playerId, vaultDigest: contents.vaultDigest, playerPayloadDigest: contents.playerPayloadDigest,
       ...(input.passphrase !== undefined ? { passphrase: input.passphrase } : {}) });
-    return appendWildzIdentityBindingTrailer(await withIdentityNamespace(contents.bytes, input.keyFile), binding);
+    const bytes = appendWildzIdentityBindingTrailer(await withIdentityNamespace(contents.bytes, input.keyFile), binding);
+    // Verify the serialized identity and signature while the single-use writer
+    // still holds the exact verified sources. Never take these values from a
+    // caller or use this path to open an imported record.
+    await requireWildzPlayerBinding(await readReceizIdentityArtifact(bytes), {
+      vaultDigest: contents.vaultDigest,
+      player: { playerId: contents.playerId, payloadDigest: contents.playerPayloadDigest }
+    }, readWildzIdentityBindingFromEnvelope(bytes));
+    return bytes;
   });
 }

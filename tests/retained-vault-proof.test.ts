@@ -207,3 +207,19 @@ test("101 cards after three births reopen from the compact signed record with bo
     assert.equal(writer.diagnostics().cardSectionsPrepared, 99 + 3 * i);
   }
 });
+
+test("a fresh vault checks the exact owner, consumes custody on denial and still rejects changed imports", async () => {
+  const writer = createRetainedPortableVaultWriter();
+  const inventory = Array.from({length:32}, (_,i) => card("fresh-"+i));
+  const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid:"fresh", username:"keeper" } });
+  const other = await createReceizIdentityKeyFile({ owner: { uid:"other", username:"other" } });
+  const first = writer.prepare(png, inventory, inputFor(inventory));
+  await assert.rejects(createWildzIdentityBoundPreparedVault({prepared:first.prepared, keyFile:other.keyFile}), /owner_mismatch/);
+  assert.throws(() => createWildzIdentityBoundPreparedVault({prepared:first.prepared, keyFile}), /custody_missing/);
+  const next = writer.prepare(png, inventory, inputFor(inventory));
+  const bytes = await createWildzIdentityBoundPreparedVault({prepared:next.prepared, keyFile});
+  assert.equal((await requireWildzIdentityBindingFromEnvelope(bytes)).playerPayloadDigest, next.playerPayloadDigest);
+  const changed = bytes.slice();
+  changed[40]! ^= 1;
+  await assert.rejects(requireWildzIdentityBindingFromEnvelope(changed));
+});

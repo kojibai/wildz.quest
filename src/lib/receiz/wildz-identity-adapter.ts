@@ -619,17 +619,23 @@ async function buildWildzIdentityPlayerCardBundle(input: {
   assets: PortableCardAsset[];
   player: WildsPlayerVaultPayload | Parameters<typeof createWildsPlayerVault>[0];
   passphrase?: string;
-}, allowLocalWriter: boolean) {
+}, allowLocalWriter: boolean, sealFilename?: string): Promise<{
+  bytes: Uint8Array;
+  playerPayloadDigest: string;
+  sealed?: Awaited<ReturnType<typeof prepareWildzGameImage>>;
+}> {
   if (input.keyFile.keyId !== input.session.keyId) throw new Error("wildz_identity_card_key_id_mismatch");
   const artwork = await createWildzIdentityCardArtworkPng(input.session, input.player.exportedAt);
-  const offThread = await createWildzIdentityPlayerCardBundleOffThread({
-    artwork,
-    assets: input.assets,
-    player: input.player,
-    keyFile: input.keyFile,
-    ...(input.passphrase !== undefined ? { passphrase: input.passphrase } : {})
-  });
-  if (offThread) return offThread;
+  const request = { artwork, assets: input.assets, player: input.player, keyFile: input.keyFile,
+    ...(input.passphrase !== undefined ? { passphrase: input.passphrase } : {}) };
+  if (sealFilename) {
+    const { sealFreshWildzPlayerVault } = await import("./local-seal/browser");
+    const sealed = await sealFreshWildzPlayerVault(request, sealFilename, allowLocalWriter);
+    if (sealed) return { bytes: sealed.bytes, playerPayloadDigest: sealed.playerPayloadDigest, sealed };
+  } else {
+    const offThread = await createWildzIdentityPlayerCardBundleOffThread(request);
+    if (offThread) return offThread;
+  }
   if (!allowLocalWriter) throw new Error("wildz_background_export_worker_unavailable");
   const player = "payloadDigest" in input.player ? input.player : createWildsPlayerVault(input.player);
   const vaultBytes = embedPortableVaultInPng(artwork, input.assets, player);
@@ -657,9 +663,12 @@ export async function prepareWildzBackgroundPlayerVault(session: WildzIdentitySe
       passphrase = window.prompt("Enter this Identity Record’s passphrase to sign the Vault export.") ?? undefined;
       if (!passphrase) throw new Error("wildz_identity_passphrase_required");
     }
-    const result = await buildWildzIdentityPlayerCardBundle({ session, assets, player, keyFile, passphrase }, options.allowPrompt === true);
-    const sealed = await prepareWildzGameImage({ bytes: result.bytes, filename: `wilds-vault-${session.keyId}.png`, kind: "vault", allowEnrollment: options.allowPrompt === true });
-    return { ...result, ...sealed,
+    const filename = `wilds-vault-${session.keyId}.png`;
+    const result = await buildWildzIdentityPlayerCardBundle({ session, assets, player, keyFile, passphrase }, options.allowPrompt === true, filename);
+    const sealed = result.sealed ?? await prepareWildzGameImage({
+      bytes: result.bytes, filename, kind: "vault", allowEnrollment: options.allowPrompt === true
+    });
+    return { ...sealed, playerPayloadDigest: result.playerPayloadDigest,
       keyId: session.keyId, ownerReceizId: player.playerId };
   });
 }

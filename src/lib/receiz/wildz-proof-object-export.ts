@@ -15,7 +15,7 @@ import {
   readPortableCardFromPng,
   verifyPortableCardPng,
   readVerifiedWildzPlayerVaultSections
-} from "../../features/play/card-export";
+} from "../../features/play/portable-vault-png";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import {
   downloadAndReopenWildzArtifact,

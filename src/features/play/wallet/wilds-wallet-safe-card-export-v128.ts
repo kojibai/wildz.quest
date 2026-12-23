@@ -1,5 +1,5 @@
 import { appendReceizIdentityArtifactTrailerToPng, readReceizIdentityArtifact, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY } from "@receiz/sdk";
-import { withWildzPngPayloadChunk } from "../card-export";
+import { withWildzPngPayloadChunk } from "../portable-vault-png";
 import { appendWildzIdentityBindingTrailer, requireWildzIdentityBindingFromEnvelope } from "../../../lib/receiz/wildz-identity-binding";
 import { splitWildzPngEnvelope } from "../../../lib/receiz/wildz-png-envelope";
 import { createWildzIdentityAuthorizationArtifact } from "../../../lib/receiz/wildz-identity-authorization-artifact";

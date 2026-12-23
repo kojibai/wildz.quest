@@ -1,7 +1,7 @@
 import { yieldWildzForeground } from "../performance/wildz-foreground-yield";
 import { isVerifiedWildzCardDescendant, sameLivingOrigin } from "./wildz-card-descendant";
 import { admitLocallySealedWildsInventory } from "../../features/play/admitted-inventory";
-import { readWildzRestoreSections } from "../../features/play/card-export";
+import { readWildzRestoreSections } from "../../features/play/portable-vault-png";
 import {
   canonicalPortableCardJson, canonicalHistoryParts,
   portableCardBaseProofAsset,

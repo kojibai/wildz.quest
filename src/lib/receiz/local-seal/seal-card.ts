@@ -9,9 +9,25 @@ import { inspectWildzPngProof } from "../wildz-png-envelope";
 import { sameWildzPlayerCoordinate } from "../wildz-player-coordinate";
 import { packWildzCardSealPayload } from "../wildz-card-seal-payload";
 import { openWildzSealedCard } from "../wildz-sealed-card";
+import { createWildzIdentityPlayerCardBundleOffThread } from "../wildz-identity-export-client";
 
 type SdkSeal = ReturnType<typeof createReceizOfflineSealer>["seal"];
 export type WildzCardSealResult = Pick<Awaited<ReturnType<SdkSeal>>, "artifactBytes" | "filename" | "mimeType">;
+
+type CardSealer = { seal(input: Parameters<SdkSeal>[0]): Promise<WildzCardSealResult> };
+
+/** Only accept the original writer inputs. No API accepts pre-verified bytes.
+ * The worker signs and checks this exact bundle before transferring it here. */
+export async function sealFreshWildzVault(input: Parameters<typeof createWildzIdentityPlayerCardBundleOffThread>[0],
+  filename: string, sealer: CardSealer) {
+  const bundle = await createWildzIdentityPlayerCardBundleOffThread(input);
+  if (!bundle) return null;
+  const { hasProof, end } = inspectWildzPngProof(bundle.bytes);
+  if (hasProof) throw new Error("wildz_existing_proof_must_be_reused_or_transitioned");
+  if (end >= bundle.bytes.length) throw new Error("wildz_restore_binding_invalid");
+  const sealed = await sealAndReopen(bundle.bytes, filename, sealer);
+  return { ...sealed, blob: new Blob([sealed.bytes], { type: sealed.mimeType }), playerPayloadDigest: bundle.playerPayloadDigest };
+}
 
 export async function openCanonicalWildzCard(bytes: Uint8Array, filename = "wildz-card.png") {
   const admitted = await openWildzSealedCard({ bytes, name: filename, mimeType: "image/png" });
@@ -23,7 +39,7 @@ export async function openCanonicalWildzCard(bytes: Uint8Array, filename = "wild
 export async function sealWildzCardLocally(input: {
   payload: Uint8Array | Blob;
   filename: string;
-  sealer: { seal(input: Parameters<SdkSeal>[0]): Promise<WildzCardSealResult> };
+  sealer: CardSealer;
   kind?: WildzGameImageKind;
   mapOwner?: string | (() => Promise<string | undefined>);
 }) {
@@ -61,6 +77,10 @@ export async function sealWildzCardLocally(input: {
     if (!owner || !sameWildzPlayerCoordinate(playerId, owner))
       throw new Error("wildz_proof_object_owner_mismatch");
   }
+  return sealAndReopen(payload, filename, sealer);
+}
+
+async function sealAndReopen(payload: Uint8Array, filename: string, sealer: CardSealer) {
   const packed = await packWildzCardSealPayload(payload);
   const expectedDigest = await sha256ReceizBytes(packed);
   const result = await sealer.seal({ bytes: packed, filename, mimeType: "image/png" });
