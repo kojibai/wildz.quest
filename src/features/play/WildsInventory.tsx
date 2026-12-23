@@ -80,6 +80,7 @@ export function WildsInventory({
   ownerReceizId, journalKey, firstName, trailName, crewCustody, admittedProofObjects,
   kaiMoment,
   focusedAssetId,
+  automaticPreview = false,
   cardOrder,
   onCardOrderChange,
   playerVault,
@@ -105,6 +106,7 @@ export function WildsInventory({
   trailName?: import("./trail-name").TrailName;
   kaiMoment: KaiKlokMoment;
   focusedAssetId: string | null;
+  automaticPreview?: boolean;
   cardOrder: WildzCardSort;
   onCardOrderChange: (order: WildzCardSort) => void;
   playerVault: (asset?: PlayState["inventory"][number]) => WildsPlayerVaultPayload;
@@ -327,12 +329,17 @@ export function WildsInventory({
 
   useEffect(() => {
     preparedIdentityCard.current = null;
+  }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired]);
+
+  const breeding = fusionOpen || Boolean(state.lineageReveal);
+  const automaticLeader = automaticPreview && selected?.id === focusedAssetId;
+  useEffect(() => {
     const selectedCard = selectedCardRef.current;
-    if (!selectedCard || selectedRetired) {
+    if (!selectedCard || selectedRetired || breeding || preparedIdentityCard.current) {
       return;
     }
-    // Keep the first card warm. While browsing, only render and sign a
-    // preview that stays selected. Explicit Save never uses this timer.
+    // A direct card visit warms immediately. A menu visit merely displays
+    // the leader while the player decides what to do. Save bypasses this timer.
     const switched = lastPreviewId.current !== undefined && lastPreviewId.current !== selectedCard.id;
     lastPreviewId.current = selectedCard.id;
     // A prolific parent's file carries every revision and can be many MB.
@@ -340,7 +347,7 @@ export function WildsInventory({
     const deepHistory = isLivingCardAsset(selectedCard) && selectedCard.manifest.revisions.length >= 32;
     let active = true;
     const cancelPreparation = scheduleAfterPaint(() => {
-      if (!active || selectedCardRef.current?.id !== selectedCard.id) return;
+      if (!active || cardSaveInFlight.current || selectedCardRef.current?.id !== selectedCard.id) return;
       // Pass raw state so exact artifact reuse precedes payload normalization/hash.
       // Keep cold preparation outside the overlay's opening frame.
       void Promise.resolve().then(() => prepareCardRef.current(selectedCard, playerVaultRef.current(selectedCard), { speculative: true }))
@@ -352,9 +359,9 @@ export function WildsInventory({
           // Encrypted identities and transient preparation failures retain the
           // original click-time export rail.
         });
-    }, window, deepHistory ? 2_000 : switched ? 360 : 0);
+    }, window, deepHistory || automaticLeader ? 2_000 : switched ? 360 : 0);
     return () => { cancelPreparation(); active = false; };
-  }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired]);
+  }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired, breeding, automaticLeader]);
 
   useEffect(() => () => {
     if (saveResetTimer.current !== null) window.clearTimeout(saveResetTimer.current);

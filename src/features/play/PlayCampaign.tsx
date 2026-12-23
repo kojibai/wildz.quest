@@ -5516,6 +5516,7 @@ export function PlayCampaign({
             ownerReceizId={ownerReceizId}
             kaiMoment={kaiMoment}
             focusedAssetId={vaultFocusedAssetId ?? state.selectedAssetId}
+            automaticPreview={vaultFocusedAssetId == null}
             cardOrder={cardOrder}
             onCardOrderChange={setCardOrder}
             playerVault={createCurrentPlayerVault}

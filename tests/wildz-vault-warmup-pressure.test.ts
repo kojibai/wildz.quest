@@ -179,3 +179,49 @@ test("briefly viewing a deep family skips speculative work while explicit Save s
     assert.equal(f.counts().preparations, 0);
   } finally { runtime.restore(); }
 });
+
+test("a menu visit can go straight into breeding without signing a preview, then warm the settled card once", async () => {
+  const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
+  const props = { ...f.props, automaticPreview: true };
+  const render = () => {
+    const elements = panelElements(panel.render(props));
+    panel.flushEffects();
+    runtime.paint();
+    const toggle = elements.find(el => el.props["aria-label"] === "Fuse cards");
+    assert.ok(toggle);
+    return toggle.props.onClick as () => void;
+  };
+  try {
+    const open = render();
+    runtime.task(500); await flush();
+    assert.equal(f.counts().preparations, 0);
+    open();
+    const close = render();
+    runtime.task(); await flush();
+    assert.equal(f.counts().preparations, 0);
+    close();
+    render(); runtime.task(); await flush();
+    assert.equal(f.counts().preparations, 1);
+    f.finish(); await flush();
+    const reopen = render();
+    reopen();
+    const closeAgain = render();
+    closeAgain();
+    render(); runtime.task(); await flush();
+    assert.equal(f.counts().preparations, 1);
+  } finally { panel.unmount(); runtime.restore(); }
+});
+
+test("opening the Vault for breeding still allows explicit Save on the first paint", async () => {
+  const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
+  try {
+    const tree = panel.render({ ...f.props, initialBreeding: true });
+    panel.flushEffects(); runtime.paint(); runtime.task(); await flush();
+    assert.equal(f.counts().preparations, 0);
+    const save = panelElements(tree).find(el => el.props["aria-label"] === "Save verified card");
+    assert.ok(save);
+    (save.props.onClick as () => void)();
+    runtime.paint(); runtime.task(0); await flush();
+    assert.equal(f.saves(), 1);
+  } finally { panel.unmount(); runtime.restore(); }
+});
