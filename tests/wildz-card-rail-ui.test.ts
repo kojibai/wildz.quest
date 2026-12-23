@@ -14,7 +14,10 @@ test("the active creature selector uses a bounded memoized drawer with roster so
 
   assert.match(controls, /<WildzCreatureDrawer/);
   assert.match(drawer, /memo\(function WildzCreatureDrawer/);
-  assert.match(drawer, /sortWildzCards\(entries\.map\(\(entry\) => entry\.asset\), cardOrder\)/);
+  assert.match(drawer, /const order = useMemo\(\(\) => \(\{\s*members, cardOrder,[\s\S]*?\[members, cardOrder\]\)/);
+  assert.match(drawer, /if \(!order\.members\) return sortWildzCards\(entries\.map\(\(entry\) => entry\.asset\), order\.cardOrder\)/);
+  assert.match(drawer, /order\.sorted \?\?= sortWildzCards\(order\.members, order\.cardOrder\)/);
+  assert.match(drawer, /creatureRailWindow\(sortedEntries, range\.start, range\.end, activeIndex\)/);
   assert.match(drawer, /creatureRailSlots\(sortedEntries, range\.start, range\.end, activeIndex\)/);
   assert.doesNotMatch(drawer, /nearbyCards/);
   assert.match(drawer, /aria-label="Sort creature selector"/);

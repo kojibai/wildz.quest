@@ -18,7 +18,7 @@ describe("Wildz dynamic particle geometry", () => {
       world,
       /<Sparkles\s+key=\{`wilds-clue-sparkles-\$\{clueSparkleCount\}`\}\s+count=\{clueSparkleCount\}/
     );
-    assert.match(world, /<Sparkles count=\{8\} scale=\{\[\.9, \.62, \.9\]\} size=\{2\.8\} speed=\{\.8\} color="#e8fdff" \/>/);
+    assert.match(world, /<Sparkles raycast=\{\(\) => \{\}\} count=\{8\} scale=\{\[\.9, \.62, \.9\]\} size=\{2\.8\} speed=\{\.8\} color="#e8fdff" \/>/);
 
     assert.equal(atlas.match(/<Sparkles\b/g)?.length, 1);
     assert.match(atlas, /const atlasSparkleCount = reducedMotion \? 12 : Math\.round\(38 \* qualityProfile\.particles\);/);

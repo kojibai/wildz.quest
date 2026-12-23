@@ -5,10 +5,16 @@ import * as THREE from 'three';
 
 /** Run the actual component with deterministic React/Fiber scheduling and real
  * Three transforms. Only lifecycle/render boundaries are substituted. */
-export function mountFrameComponent(path: string, names: string[], environment: Record<string, unknown> = {}) {
+export function mountFrameComponent(path: string, names: string[], environment: Record<string, unknown> = {}, constants: string[] = []) {
   const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''));
-  if (!declaration || !ts.isFunctionDeclaration(declaration)) throw Error(`Component missing: ${names.join(', ')}`);
+  const variables = source.statements.filter(ts.isVariableStatement).flatMap(node => [...node.declarationList.declarations]);
+  // Invoke the component itself, including named functions wrapped in React.memo.
+  const wrapped = variables.find(node => names.includes(node.name.getText(source)))?.initializer;
+  const inner = wrapped && ts.isCallExpression(wrapped) && wrapped.expression.getText(source) === 'memo'
+    ? wrapped.arguments[0] : undefined;
+  const declaration = source.statements.filter(ts.isFunctionDeclaration).find(node => names.includes(node.name?.text ?? ''))
+    ?? (inner && ts.isFunctionExpression(inner) && names.includes(inner.name?.text ?? '') ? inner : undefined);
+  if (!declaration) throw Error(`Component missing: ${names.join(', ')}`);
   const slots: { value: any; deps?: unknown[]; cleanup?: () => void }[] = [];
   let cursor = 0;
   const frames = new Map<number, { priority: number; callback: (...args: any[]) => void }>();
@@ -20,7 +26,12 @@ export function mountFrameComponent(path: string, names: string[], environment: 
     effects.push(() => { slots[index]?.cleanup?.(); slots[index] = { value: undefined, deps, cleanup: callback() || undefined }; });
   };
   const jsx = (type: unknown, props: unknown) => ({ type, props });
-  const code = ts.transpileModule(`${declaration.getText(source)}\nmodule.exports = ${declaration.name!.text};`, {
+  const prelude = constants.map(name => {
+    const variable = variables.find(node => node.name.getText(source) === name);
+    if (!variable?.initializer) throw Error("Missing frame fixture constant " + name);
+    return "const " + variable.getText(source) + ";";
+  }).join("\n");
+  const code = ts.transpileModule(prelude + "\n" + `${declaration.getText(source)}\nmodule.exports = ${declaration.name!.text};`, {
     // Match the application target. ES5 array lowering skips Map and Set iteration.
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
   }).outputText;

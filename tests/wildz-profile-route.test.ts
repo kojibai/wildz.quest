@@ -28,7 +28,8 @@ test("shared profiles recover and publish through Receiz instead of a local plac
   const shell = readFileSync("src/features/shell/WildzApp.tsx", "utf8");
   const route = readFileSync("app/api/profiles/[handle]/route.ts", "utf8");
   const adapter = readFileSync("src/lib/receiz/wildz-profile-adapter.ts", "utf8");
-  assert.match(shell, /fetchPublicWildzProfile\(overlay\.username\)/);
+  assert.match(shell, /const remoteRequest = overlay\?\.kind === "profile" && !viewingOwnProfile \? overlay : null;/);
+  assert.match(shell, /fetchPublicWildzProfile\(remoteRequest\.username\)/);
   assert.match(shell, /publishCurrentWildzProfile\(profilePublicationRequest\.profile, profilePublicationRequest\.assets, globalThis\.fetch/);
   assert.match(shell, /publish: async \(signal, progress\)/);
   assert.match(shell, /publication\.stop\(\)/);
@@ -77,7 +78,8 @@ test("own-profile share controls always respond while reporting durable publicat
 test("a canonical profile URL always resolves the requested public profile rather than local viewer state", () => {
   const shell = readFileSync("src/features/shell/WildzApp.tsx", "utf8");
   assert.match(shell, /overlay\.mode !== "public"/);
-  assert.match(shell, /fetchPublicWildzProfile\(overlay\.username\)/);
+  assert.match(shell, /const remoteRequest = overlay\?\.kind === "profile" && !viewingOwnProfile \? overlay : null;/);
+  assert.match(shell, /fetchPublicWildzProfile\(remoteRequest\.username\)/);
 });
 
 test("only the owner profile exposes compact identity edit and image controls", () => {

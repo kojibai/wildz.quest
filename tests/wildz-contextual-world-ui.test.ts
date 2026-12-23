@@ -39,7 +39,7 @@ test("campaign projects one modal owner and gates underlying world input", () =>
   assert.match(campaign, /const worldInteractionEnabled = canAcceptPlayShellInput\(interactionEnabled, modalOwner, commandPanelOpen\)/);
   assert.match(campaign, /if \(!worldInteractionEnabled\) return/);
   assert.match(campaign, /searchEnabled=\{worldInteractionEnabled && \(creationPlacing \|\| discoveryActive \|\| Boolean\(stewardPlacementMode\) \|\| continuousBuilder.open \|\| burrowBuilder.open\)\}/);
-  assert.match(campaign, /if\(creationPlacing\)\{creationPoint\.current\?\.\(/);
+  assert.match(campaign, /if\s*\(creationPlacing\)\s*\{\s*creationPoint\.current\?\.\(/);
   assert.match(campaign, /onPlacementModeChange=\{setCreationPlacing\}/);
 });
 

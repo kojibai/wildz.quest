@@ -404,7 +404,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
     createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, writeWildsStopPose, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => now }
-  });
+  }, ['defaultAerialPalette']);
   const props = { presenceMotion: { steeringRef: { current: true }, flightStickStep: true }, style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },
     eyePoseRef: { current: { x: 0, y: 1.38, z: 0 } } };
   const root = new THREE.Group();

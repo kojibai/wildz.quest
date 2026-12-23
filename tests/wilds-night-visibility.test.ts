@@ -102,7 +102,7 @@ test("the flashlight cone follows the viewing heading", () => {
 test("the world renders Kai darkness instead of clamping a daylight sun above the horizon", () => {
   const world = readFileSync("src/features/play/WildsWorldCanvas.tsx", "utf8");
   const atmosphere = readFileSync("src/features/play/WildsAtmosphere.tsx", "utf8");
-  assert.match(world, /<WildsCelestialSky expression=\{kaiExpression\}/);
+  assert.match(world, /<WildsCelestialSky paused=\{interior\} expression=\{kaiExpression\}/);
   assert.match(world, /kaiExpression\.night\.amount \* 0\.7/);
   assert.match(world, /new THREE\.Color\(kaiExpression\.sky\.zenith\)/);
   assert.match(world, /<color attach="background" args=\{\[interior \? "#020304" : kaiSky\]\}/);

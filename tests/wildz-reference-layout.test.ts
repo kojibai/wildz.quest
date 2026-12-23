@@ -64,9 +64,8 @@ test("expanded controls grow from their semantic homes and remain motion-safe", 
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 500px\)\s*\{[\s\S]*\.wilds-map-status-home\s*\{[^}]*top:\s*calc\(96px \+ env\(safe-area-inset-top\)\);/);
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 500px\)\s*\{[\s\S]*\.wildz-app \.wilds-event-toast\s*\{[^}]*bottom:\s*max\(90px, calc\(env\(safe-area-inset-bottom\) \+ 84px\)\);[^}]*left:\s*50%;[^}]*width:\s*min\(220px, 30vw\);/s);
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 500px\)\s*\{[\s\S]*\.wilds-stage\.is-world-tools-open \.wilds-event-toast\s*\{[^}]*bottom:\s*max\(134px, calc\(env\(safe-area-inset-bottom\) \+ 128px\)\);/s);
-  const reducedMotionStart = finalCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
-  const reducedMotionRuleStart = finalCss.indexOf(".wilds-world-tools-fan,", reducedMotionStart);
-  const reducedMotionRule = finalCss.slice(reducedMotionRuleStart, finalCss.indexOf("}", reducedMotionRuleStart));
+  const reducedMotionRule = finalCss.match(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*(\.wilds-world-tools-fan,[^{}]+\{[^}]+\})/)?.[1];
+  assert.ok(reducedMotionRule, "overlay group must be inside the reduced-motion block");
   for (const selector of ["wilds-world-tools-fan", "wildz-creature-drawer", "wilds-living-world-sheet", "wilds-audio-sheet"]) {
     assert.match(reducedMotionRule, new RegExp(selector));
   }
