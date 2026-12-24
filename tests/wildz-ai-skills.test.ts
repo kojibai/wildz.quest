@@ -15,17 +15,17 @@ test("Wildz AI skills state exact release authority and confirmation law", () =>
 
   for (const name of ["wildz-builder-skill", "wildz-market-operator-skill"]) {
     const source = readFileSync(`ai-skills/${name}/SKILL.md`, "utf8");
-    assert.match(source, /130\.2\.0/i);
+    assert.match(source, /131\.0\.0/i);
     assert.match(source, /8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065/i);
-    assert.match(source, /90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0/i);
-    assert.match(source, /v130[\s\S]*(?:enclosing artifact|known truth|Merkle|Fibonacci)/i);
+    assert.match(source, /d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c/i);
+    assert.match(source, /v131[\s\S]*(?:enclosing artifact|known truth|Merkle|Fibonacci)/i);
   }
 
   const release = readFileSync("ai-skills/wildz-release-skill/SKILL.md", "utf8");
-  assert.match(release, /130\.2\.0/i);
+  assert.match(release, /131\.0\.0/i);
   assert.match(release, /8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065/i);
-  assert.match(release, /90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0/i);
-  assert.match(release, /60 v130 application operations/i);
+  assert.match(release, /d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c/i);
+  assert.match(release, /60 v131 application operations/i);
   assert.match(release, /v124[\s\S]*(?:enclosing artifact|known truth|Merkle|Fibonacci)/i);
   assert.doesNotMatch(release, /123\.0\.0|945a581d|e08cec3e/i);
 });

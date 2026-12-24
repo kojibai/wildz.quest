@@ -6,7 +6,7 @@ playtest JSON is not a game proof export.
 
 ## Runtime and custody
 
-Wildz pins the SDK, MCP and AI skills to 130.2.0. The SDK supplies the sealer, production verification roots
+Wildz pins the SDK, MCP and AI skills to 131.0.0. The SDK supplies the sealer, production verification roots
 and Groth16 resources. `pnpm receiz:offline-resources` copies the public package
 resources and records their hashes before development and production builds.
 

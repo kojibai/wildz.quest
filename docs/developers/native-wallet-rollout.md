@@ -1,11 +1,11 @@
 # Native wallet integration
 
 Wildz uses the exact public `@receiz/sdk`, `@receiz/mcp-server`, and
-`@receiz/ai-skills` packages at `130.2.0`. There are no Receiz package patches, Receiz
+`@receiz/ai-skills` packages at `131.0.0`. There are no Receiz package patches, Receiz
 source changes, new Receiz endpoints, or database migrations in this integration.
 The public SDK catalog has 715 callable functions and digest
-`77a2fe58d2f901a4763deb559d32824582914d59c4b171d830440f1bd58b5016`.
-See the [v130 integration record](../release/receiz-v130-integration.md) for
+`6ad3e87c8add454be8e0ab134ae72837fa7cf1b044830d7b8ef7adaed7341d68`.
+See the [v131 integration record](../release/receiz-v131-integration.md) for
 current package evidence and the deployed stages still requiring qualification.
 The dated v128 validation results below retain their original release coordinates.
 
@@ -104,7 +104,7 @@ These compatibility decisions are recorded in
 `docs/receiz-decisions/2026-10-10-published-v128-staged-marketplace.md`.
 
 Before release, run typecheck, lint, tests, production build, architecture lock,
-secret scan and the coordinated v130 compatibility/conformance checks. Live
+secret scan and the coordinated v131 compatibility/conformance checks. Live
 transfers and deployment require the separately reviewed user confirmation;
 local tests do not claim that production funds or custody moved.
 

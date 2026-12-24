@@ -4,6 +4,8 @@ All notable changes to Wildz are documented here. Wildz uses semantic versioning
 
 ## [Unreleased]
 
+- Upgrade the Receiz SDK, MCP server and AI skills together to 131.0.0. Keep the v130 application contract readable and preserve existing signed files and device custody.
+
 ## [13.0.0] - 2026-12-18
 
 **Unbounded** · [Release notes](docs/release/v13.0.0.md) · [Source ledger](docs/release/v13.0.0-ledger.md) · [Qualification](docs/release/v13.0.0-qualification.md)

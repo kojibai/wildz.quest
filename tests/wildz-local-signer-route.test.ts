@@ -8,7 +8,7 @@ const request = (body: unknown, origin = "https://wildz.test") => new Request(en
   method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body)
 });
 
-test("v130 forwards the certificate-bound enrollment Kai to the offline SDK without upstream account metadata", async t => {
+test("v131 forwards the certificate-bound enrollment Kai to the offline SDK without upstream account metadata", async t => {
   const cert = { certId: "test-certificate" };
   const enrollmentKai = { ledgerId: "a".repeat(64), sourceHead: "b".repeat(64), kaiUpulse: "10000001", sig: "c".repeat(86) };
   t.mock.method(globalThis, "fetch", async () => Response.json({ cert, enrollmentKai, owner: "not forwarded" }));

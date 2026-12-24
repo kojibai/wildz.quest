@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("Wildz current release doctrine names the exact Receiz v130 toolchain", () => {
+test("Wildz current release doctrine names the exact Receiz v131 toolchain", () => {
   const pkg = JSON.parse(read("package.json")) as {
     version?: string;
     dependencies?: Record<string, string>;
@@ -22,20 +22,20 @@ test("Wildz current release doctrine names the exact Receiz v130 toolchain", () 
   };
 
   assert.equal(pkg.version, "13.0.0");
-  assert.equal(pkg.dependencies?.["@receiz/sdk"], "130.2.0");
-  assert.equal(pkg.devDependencies?.["@receiz/mcp-server"], "130.2.0");
-  assert.equal(pkg.devDependencies?.["@receiz/ai-skills"], "130.2.0");
+  assert.equal(pkg.dependencies?.["@receiz/sdk"], "131.0.0");
+  assert.equal(pkg.devDependencies?.["@receiz/mcp-server"], "131.0.0");
+  assert.equal(pkg.devDependencies?.["@receiz/ai-skills"], "131.0.0");
   for (const [name, source] of Object.entries(currentDoctrine)) {
     for (const packageName of ["@receiz/sdk", "@receiz/mcp-server", "@receiz/ai-skills"]) {
-      assert.match(source, new RegExp(`${packageName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@130\\.2\\.0`), name);
+      assert.match(source, new RegExp(`${packageName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@131\\.0\\.0`), name);
     }
     assert.match(source, /8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065/i, name);
-    assert.match(source, /90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0/i, name);
+    assert.match(source, /d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c/i, name);
     assert.doesNotMatch(source, /@receiz\/(?:sdk|mcp-server|ai-skills)@(?:122|128)\.0\.0/i, name);
   }
-  assert.match(mcp, /@receiz\/sdk@130\.2\.0/);
-  assert.match(mcp, /@receiz\/mcp-server@130\.2\.0/);
-  assert.match(mcp, /@receiz\/ai-skills@130\.2\.0/);
+  assert.match(mcp, /@receiz\/sdk@131\.0\.0/);
+  assert.match(mcp, /@receiz\/mcp-server@131\.0\.0/);
+  assert.match(mcp, /@receiz\/ai-skills@131\.0\.0/);
   assert.match(currentDoctrine.readme, /public npm/i);
   assert.match(currentDoctrine.readme, /published (?:SHA-512 )?integrity/i);
   assert.match(currentDoctrine.releaseSkill, /first admission only, then append forever/i);

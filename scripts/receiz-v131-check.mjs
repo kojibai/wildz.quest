@@ -14,12 +14,12 @@ import {
 } from "@receiz/sdk";
 import { checkReceizIntegration } from "@receiz/sdk/compiler";
 
-const TARGET_PACKAGE_VERSION = "130.2.0";
+const TARGET_PACKAGE_VERSION = "131.0.0";
 const TARGET_RULESET_VERSION = "127.0.0";
 const TARGET_REGISTRY_DIGEST = "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065";
-const TARGET_OPERATION_MATRIX_DIGEST = "90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0";
+const TARGET_OPERATION_MATRIX_DIGEST = "d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c";
 const sourceRoot = resolve(process.cwd());
-const snapshotRoot = await mkdtemp(join(tmpdir(), "wildz-receiz-v130-check-"));
+const snapshotRoot = await mkdtemp(join(tmpdir(), "wildz-receiz-v131-check-"));
 const ignoredDirectories = new Set([
   ".git", ".next", ".playwright-cli", ".pnpm-store", ".superpowers", ".test-build", ".worktrees",
   "build", "coverage", "dist", "node_modules", "out", "output", "tmp", "vendor"
@@ -43,30 +43,30 @@ async function assertCompilerBoundary(directory) {
     for (const match of source.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s*["']@receiz\/sdk["']/g)) {
       const imported = (match[1] ?? "").split(",").map((value) => value.replace(/^type\s+/, "").trim().split(/\s+as\s+/)[0]);
       const compilerImport = imported.find((name) => compilerSymbols.has(name));
-      if (compilerImport) throw new Error(`receiz_v130_compiler_import_on_runtime:${compilerImport}`);
+      if (compilerImport) throw new Error(`receiz_v131_compiler_import_on_runtime:${compilerImport}`);
     }
   }
 }
 
 function assertReleaseIdentity() {
   if (RECEIZ_RELEASE_VERSION !== TARGET_PACKAGE_VERSION || RECEIZ_RULESET_VERSION !== TARGET_RULESET_VERSION) {
-    throw new Error("receiz_v130_release_identity_mismatch");
+    throw new Error("receiz_v131_release_identity_mismatch");
   }
   if (RECEIZ_CURRENT_REGISTRY_DIGEST !== TARGET_REGISTRY_DIGEST
     || RECEIZ_CURRENT_CONSTITUTION_REGISTRY.version !== TARGET_RULESET_VERSION) {
-    throw new Error("receiz_v130_registry_digest_mismatch");
+    throw new Error("receiz_v131_registry_digest_mismatch");
   }
   if (RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX_DIGEST !== TARGET_OPERATION_MATRIX_DIGEST
     || RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX.length !== 60
-    || RECEIZ_CURRENT_APP_COMPATIBLE_SDK_RANGE !== ">=130.0.0 <131.0.0") {
-    throw new Error("receiz_v130_operation_matrix_mismatch");
+    || RECEIZ_CURRENT_APP_COMPATIBLE_SDK_RANGE !== ">=131.0.0 <132.0.0") {
+    throw new Error("receiz_v131_operation_matrix_mismatch");
   }
   if (RECEIZ_CURRENT_CONSTITUTION_REGISTRY.version !== TARGET_RULESET_VERSION
     || RECEIZ_V125_AUTHORITY_BOUNDARY.authority.enclosingArtifact !== "strongest"
     || RECEIZ_V125_AUTHORITY_BOUNDARY.authority.projectionIsAuthority !== false
     || RECEIZ_V125_AUTHORITY_BOUNDARY.authority.multiSubjectEffectsAreAtomic !== true
     || RECEIZ_V125_AUTHORITY_BOUNDARY.authority.settledSurfaceNeverWaitsForProjection !== true) {
-    throw new Error("receiz_v130_authority_mismatch");
+    throw new Error("receiz_v131_authority_mismatch");
   }
 }
 
@@ -102,7 +102,7 @@ try {
     },
     releaseAuthority: RECEIZ_V125_AUTHORITY_BOUNDARY,
     applicationOperations: RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX,
-    reviewedV130ScannerFinding: officialResult.blockingFindings.some((finding) => finding.code === reviewedScannerCode)
+    reviewedV131ScannerFinding: officialResult.blockingFindings.some((finding) => finding.code === reviewedScannerCode)
       ? "Runtime-only named imports were independently parsed; no compiler symbols use the universal runtime entrypoint."
       : null
   };

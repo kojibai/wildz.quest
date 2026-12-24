@@ -12,7 +12,7 @@ Keeping a private page writes the draft and original attachments atomically, the
 
 On a confirmed pre-signing Kai interruption, follow the v130.2.0 deferred submission lifecycle from Receiz Record and Seal. Retain exact unsigned input with the original Wildz identity, signer certificate and verified predecessor. Opening the journal on the same device resumes the queue when connected. Recheck the owner and verified history before signing at the recovered Kai pulse. A cancelled submission cannot sign. An ambiguous outcome needs review. Never replay a failed signature or substitute the tap time. Missing first enrollment and invalid certificates stay on the SDK enrollment path.
 
-The local adaptations of deferredSeal and deferredHistory come from the Receiz app. The history reader imports the pinned SDK implementation directly because those helpers are internal to v130.2.0. Requalify the SDK paths, signer store and worker on an upgrade. Exercise scripts/check-journal-recovery.mjs in two isolated browser tabs and tests/wilds-journal.test.ts against an enrolled disposable signer.
+The local adaptations of deferredSeal and deferredHistory come from the Receiz app. The history reader imports the pinned SDK implementation directly because those helpers are internal to v131.0.0. Requalify the SDK paths, signer store and worker on an upgrade. Exercise scripts/check-journal-recovery.mjs in two isolated browser tabs and tests/wilds-journal.test.ts against an enrolled disposable signer.
 
 ## Display and offers
 

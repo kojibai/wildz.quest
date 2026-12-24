@@ -137,7 +137,7 @@ test("a late error from a completed signing worker cannot cancel a newer Save op
   } finally { f.restore(); }
 });
 
-test("a cold v130 signer defers warmup and leaves the same worker available for explicit recovery", async () => {
+test("a cold v131 signer defers warmup and leaves the same worker available for explicit recovery", async () => {
   const f = browserWorkerFixture();
   try {
     const warm = readWildzLocalSealerReadiness();

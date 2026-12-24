@@ -1,8 +1,8 @@
-# Wildz v130 AI operating doctrine
+# Wildz v131 AI operating doctrine
 
-Wildz is aligned only to the public npm releases `@receiz/ai-skills@130.2.0`, `@receiz/sdk@130.2.0`, and `@receiz/mcp-server@130.2.0`, with published SHA-512 integrity values pinned in `pnpm-lock.yaml`. All current procedures bind to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065`, operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`, and artifact laws `ARTIFACT-001` through `ARTIFACT-030`.
+Wildz is aligned only to the public npm releases `@receiz/ai-skills@131.0.0`, `@receiz/sdk@131.0.0`, and `@receiz/mcp-server@131.0.0`, with published SHA-512 integrity values pinned in `pnpm-lock.yaml`. All current procedures bind to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065`, operation-matrix digest `d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c`, and artifact laws `ARTIFACT-001` through `ARTIFACT-030`.
 
-V130 is one coordinated release identity across SDK, MCP, AI manifests, ruleset, registry, operation matrix, compatible package range, and packed runtime. Durable proof memory is first admission only, then append forever. V130 causal orchestration keeps the enclosing artifact strongest, paints known truth before discovery, selects causal heads by Kai, and commits exact appends through Merkle roots with Fibonacci sparse ancestry.
+V131 is one coordinated release identity across SDK, MCP, AI manifests, ruleset, registry, operation matrix, compatible package range, and packed runtime. Durable proof memory is first admission only, then append forever. V131 causal orchestration keeps the enclosing artifact strongest, paints known truth before discovery, selects causal heads by Kai, and commits exact appends through Merkle roots with Fibonacci sparse ancestry.
 
 Sealed proof-object truth and verified local history outrank SDK, MCP, AI, server, database, session, and UI projections. Receiz.com reference behavior comes before developer rails. Never mutate witnessed history; append authenticated truth and rebuild projections. A queued proposal is not a global commitment.
 
@@ -17,11 +17,11 @@ For Wildz creature dialogue, ground “who am I?” in the exact proof-object br
 MCP and AI outputs are operational guidance, never proof authority. Any admitted remote operation requires explicit user confirmation, authenticated authority, and independent verification. Release completion requires law coverage, mutation tests, compatibility, MCP conformance, independent verifier evidence, typecheck, and the release lock.
 
 - `wildz-builder-skill`: preserve artifact custody, continuity, history, and deterministic projections.
-- `wildz-market-operator-skill`: use native bearer ownership under the v130 package and fail closed on unavailable admission.
+- `wildz-market-operator-skill`: use native bearer ownership under the v131 package and fail closed on unavailable admission.
 - `wildz-release-skill`: enforce exact package/digest parity and all artifact evidence fields.
 
 For creature-compatible experiences, follow the [developer integration guide](../docs/developers/creature-experiences.md) and its tested source example. Preserve exact identity and revision, admit once outside the frame loop, and use current capabilities rather than family defaults.
 
 Public card URLs require a publicly recoverable record. Follow the [publication authorization guide](../docs/developers/public-card-publication.md): card verification does not grant registry write permission. Use matching delegated authority or local Identity Seal signing through the exact same-origin relay, and confirm anonymous recovery before advertising a QR. Never transmit private seal material or put publication in the frame loop.
 
-Receiz package release 130.2.0 retains constitutional ruleset 127.0.0 and the V124/V125/V128 wire identifiers; package, ruleset, and protocol versions are deliberately distinct. The current 60-operation matrix uses compatible package range `>=130.0.0 <131.0.0`.
+Receiz package release 131.0.0 retains constitutional ruleset 127.0.0 and the V124/V125/V128 wire identifiers; package, ruleset, and protocol versions are deliberately distinct. The current 60-operation matrix uses compatible package range `>=131.0.0 <132.0.0`.

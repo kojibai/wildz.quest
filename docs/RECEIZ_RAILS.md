@@ -2,7 +2,7 @@
 
 The complete V124 production-runtime composition and its latency/authority boundaries are documented in [`RECEIZ_V124_RUNTIME.md`](./RECEIZ_V124_RUNTIME.md).
 
-Wildz targets the exact `@receiz/sdk@130.2.0` release. Application code uses SDK identity, artifact, durable subject admission, proof-authority exchange, authority sessions, durable execution, recipient resolution, and executable Phi clients. `@receiz/mcp-server@130.2.0` and `@receiz/ai-skills@130.2.0` are operator tooling only; neither can replace proof verification or independently admit a mutation. The packages resolve from the public npm registry, and their published SHA-512 lockfile integrity values keep installation reproducible. This release adopts the v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
+Wildz targets the exact `@receiz/sdk@131.0.0` release. Application code uses SDK identity, artifact, durable subject admission, proof-authority exchange, authority sessions, durable execution, recipient resolution, and executable Phi clients. `@receiz/mcp-server@131.0.0` and `@receiz/ai-skills@131.0.0` are operator tooling only; neither can replace proof verification or independently admit a mutation. The packages resolve from the public npm registry, and their published SHA-512 lockfile integrity values keep installation reproducible. This release adopts the v131 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c`.
 
 ## Authority map
 
@@ -53,9 +53,9 @@ Wildz can carry Phi, resources, exact card or creature custody, experience acces
 
 The claim representation is never proof authority and cannot commit. Successful edge execution prepares the recipient's sealed source addition immediately; global source publication and message projection are asynchronous distribution. Missing projection therefore cannot demote a lawful local result, while malformed, expired, wrong-recipient, replayed, or unverified claims fail closed. Card offers are the first live producer; Phi, resource, access, and world-operation producers plug into the same carrier whenever their source operation emits the canonical V124 transition set.
 
-## V130 constitutional application boundary
+## V131 constitutional application boundary
 
-`receiz.app.json` is compiled by the official v130 compiler with artifact-first authority and `allowDatabaseAuthority: false`. The release is bound to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. Canonical changes are command-only and must carry same-runtime verified admission/history/actor evidence, the discovered registry law, named commit domain, exact plan-bound capability, expected head, canonical event, idempotency identity, and bounded effects. `pnpm receiz:check` runs the v130 repository checker and is included in the local release gate.
+`receiz.app.json` is compiled by the official v131 compiler with artifact-first authority and `allowDatabaseAuthority: false`. The release is bound to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c`. Canonical changes are command-only and must carry same-runtime verified admission/history/actor evidence, the discovered registry law, named commit domain, exact plan-bound capability, expected head, canonical event, idempotency identity, and bounded effects. `pnpm receiz:check` runs the v131 repository checker and is included in the local release gate.
 
 V123 is one coordinated SDK/MCP/AI/ruleset/registry/matrix/package-range/runtime release identity. Durable proof memory is first admission only, then append forever. V123 causal orchestration keeps the enclosing artifact strongest, paints known truth before discovery, selects causal heads by Kai, and commits exact appends through Merkle roots with Fibonacci sparse ancestry.
 
@@ -80,7 +80,7 @@ The versioned service worker caches the app shell, its route chunks, previously 
 The default doctor reports package compatibility and configured capability presence without exposing values. `--strict-live` is a separate release gate and must verify configured authenticated reads. Missing production credentials remain an explicit pending external gate; they are never rewritten as a pass. Local release qualification must still fail closed on code, proof, PWA, browser, or secret-scan regressions.
 
 
-## v130 offline saves
+## v131 offline saves
 
 All game-bearing image saves use the public SDK offline runtime and packaged
 proof resources. Device enrollment is the one-time network operation; sealed
@@ -88,6 +88,6 @@ payloads and recovery keys remain local. Complete payloads are canonically
 verified before saving, with independent inner identity/game verification on
 restore. A document seal never substitutes for native ownership or settlement
 admission. See [save verification](game-image-export-verification.md) and
-[v130 release evidence](release/receiz-v130-integration.md).
+[v131 release evidence](release/receiz-v131-integration.md).
 
-Receiz package release 130.2.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
+Receiz package release 131.0.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
