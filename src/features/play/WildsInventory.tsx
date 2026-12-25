@@ -30,6 +30,7 @@ import { exactCompanionProgress, type PlayState, type WildsInput } from "./game-
 import {kaiUPulseToISOString, type KaiKlokMoment} from "./kai-klok-moment";
 import type { WildsPlayerVaultPayload, createWildsPlayerVault } from "./wilds-player-vault";
 import type { WildzPreparedIdentityOwnedCard } from "@/lib/receiz/wildz-identity-adapter";
+import { VaultCardStage } from "./VaultCardStage";
 import { WildsCardScene } from "./WildsCardScene";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
 import {WildsRarityGuide} from "./WildsRarityGuide";
@@ -643,7 +644,9 @@ export function WildsInventory({
         {selected && selectedForm ? (
           <aside className={`wilds-inventory-detail${selectedRetired ? " is-retired" : ""}`}>
             <div className={`wilds-selected-card-stage${cardSaveState === "success" ? " is-secured" : ""}`}>
-              {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack tapToFlip /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack tapToFlip />}
+              <VaultCardStage defer={compact && automaticPreview} name={selected.manifest.name}>
+                {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack tapToFlip /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack tapToFlip />}
+              </VaultCardStage>
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
             <div className="wilds-inventory-actions">

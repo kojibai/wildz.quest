@@ -39,6 +39,7 @@ async function preparationFixture() {
   const exact = new TextEncoder().encode("opaque SDK artifact test double");
   let failSeal = false, failVerify = false;
   const dependencies: Parameters<typeof createWildzIdentityOwnedCardPreparer>[0] = {
+    readLocalSealerReadiness: async () => true,
     database: createMemoryWildzContinuityDatabase(),
     sources: { read: async () => null, locateAsset: async () => { throw new Error("no source scan"); }, retain: async () => { throw new Error("unused"); } },
     renderCard: async () => { counts.render++; return new Blob([png], { type: "image/png" }); },
@@ -100,6 +101,40 @@ test("old raw signed cache is not accepted as a prepared proof object", async ()
   await assert.rejects(f.prepare(f.session, f.asset, { ...f.player, playerId: "someone_else" }), /owner_mismatch/);
 });
 
+
+test("an unavailable speculative sealer skips raster and signing, never held card reuse or Save", async () => {
+  const f = await preparationFixture();
+  const warm = { speculative: true, allowPrompt: false };
+  let reads = 0;
+  f.dependencies.readLocalSealerReadiness = async () => { reads++; return false; };
+  const sign = f.dependencies.sign;
+  f.dependencies.sign = async () => { throw Error("unexpected key access"); };
+  await assert.rejects(f.prepare(f.session, f.asset, f.player, warm), /offline_seal_enrollment_required/);
+  assert.equal(f.counts.render, 0);
+  assert.equal(f.counts.seal, 0);
+  f.dependencies.sign = sign;
+  assert.deepEqual((await f.prepare(f.session, f.asset, f.player)).bytes, f.exact);
+  assert.deepEqual((await f.reopen()(f.session, f.asset, f.player, warm)).bytes, f.exact);
+  assert.equal(reads, 1);
+  assert.equal(f.counts.render, 1);
+  assert.equal(f.counts.seal, 1);
+});
+
+test("Save during a speculative miss can still enroll and seal the exact card once", async () => {
+  const f = await preparationFixture();
+  let finish!: (ready: boolean) => void;
+  const started = new Promise<void>(resolve => {
+    f.dependencies.readLocalSealerReadiness = () => new Promise<boolean>(done => { finish = done; resolve(); });
+  });
+  const warm = f.prepare(f.session, f.asset, f.player, { speculative: true, allowPrompt: false });
+  await started;
+  const save = f.prepare(f.session, f.asset, f.player, { allowPrompt: true });
+  finish(false);
+  await assert.rejects(warm, /offline_seal_enrollment_required/);
+  assert.deepEqual((await save).bytes, f.exact);
+  assert.equal(f.counts.render, 1);
+  assert.equal(f.counts.seal, 1);
+});
 
 test("locked background misses reject before card raster and can retry after unlock", async () => {
   const f = await preparationFixture();

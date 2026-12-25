@@ -722,6 +722,7 @@ export type WildzPreparedIdentityOwnedCard = Readonly<{
 }>;
 
 export function createWildzIdentityOwnedCardPreparer(dependencies: {
+  readLocalSealerReadiness: () => Promise<boolean>;
   database: WildzContinuityDatabase;
   sources: Pick<ReturnType<typeof createWildzProofSourceRepository>, "read" | "locateAsset" | "retain">;
   renderCard: typeof portableCardPngBlobForIdentityOwnership;
@@ -784,6 +785,11 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
             ownerReceizId, cardFingerprint: fingerprint, keyId: session.keyId };
         } catch { /* An old or mismatched source cannot replace this exact current card. */ }
       }
+      // Only a speculative cache miss needs a fresh render. As for Vault
+      // warmup, avoid producing bytes the local sealer cannot yet accept.
+      // Held files above and user-initiated Saves never wait on this probe.
+      if (options.speculative && options.allowPrompt === false && !await dependencies.readLocalSealerReadiness())
+        throw new Error("offline_seal_enrollment_required");
       const combined = await dependencies.sign(session.keyId, async (keyFile) => {
         if (keyFile.keyId !== session.keyId) throw new Error("wildz_identity_card_key_id_mismatch");
         let passphrase = options.passphrase;
@@ -848,6 +854,7 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
 }
 
 const prepareOwnedCard = createWildzIdentityOwnedCardPreparer({
+  readLocalSealerReadiness: async () => (await import("./local-seal/browser")).readWildzLocalSealerReadiness(),
   database: defaultContinuityDatabase,
   sources: defaultWildzProofSourceRepository,
   renderCard: portableCardPngBlobForIdentityOwnership,

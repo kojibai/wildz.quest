@@ -47,7 +47,10 @@ export function WildsChildCeremony({ state, onInput }: { state: PlayState; onInp
             <i className="wilds-egg-top" /><i className="wilds-egg-bottom" /><i className="wilds-egg-crack" />
           </div>
           <div className="wilds-hatched-card" inert={!revealed}>
-            <WildsCardScene asset={child} origin={WILDZ_PRODUCT.origin} qr="" tapToFlip deferBack />
+            {/* Reserve the final dimensions while the egg forms. A skipped
+                ceremony mounts the same held child immediately. */}
+            {phase === "forming" ? <div className="wilds-card-scene" aria-hidden="true" /> :
+              <WildsCardScene asset={child} origin={WILDZ_PRODUCT.origin} qr="" tapToFlip deferBack />}
           </div>
         </div>
         {revealed ? <button autoFocus className="button button-primary" onClick={() => onInput({ type: "finish-lineage-reveal" })} type="button">

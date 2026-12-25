@@ -8,6 +8,8 @@ export function createWildzPreparedCardCache<T>(limit = 8) {
   const inFlight = new Map<string, { scheduled: Promise<T>; pending: Promise<T> }>();
   const coordinator = createWildzExportCoordinator<{ key: string; prepare?: () => Promise<T> }, T>({
     sameSnapshot: (left, right) => left.key === right.key,
+    // Save can join a running warmup before its local-only check returns.
+    retryWithPrompt: error => error instanceof Error && error.message === "offline_seal_enrollment_required",
     build: snapshot => {
       const prepare = snapshot.prepare!;
       // The coordinator retains its settled key/artifact, not captured player input.
