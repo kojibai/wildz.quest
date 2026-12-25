@@ -1328,12 +1328,10 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-card-local { position: relative; width: 100%; aspect-ratio: 5 / 7; overflow: hidden; background: #061a17; container-type: inline-size; pointer-events: none; }
 .wildz-profile-card-local .wilds-collectible-card.compact { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); padding: 6%; gap: 2.1%; border-width: 4px; border-radius: 14px; box-shadow: none; }
 .wildz-profile-card-local .wilds-card-foil { animation: none; }
-/* Composite only the handful of visible stills. The full interactive card
-   keeps its independent 3D layers and flip behaviour. */
-.wildz-shell-overlay .wildz-profile-card-entry:has([data-profile-preview="ready"]) {
-  contain: layout paint;
-  transform: translateZ(0);
-}
+/* Keep the preview surface stable while artwork enters and leaves the
+   window. Changing the whole tile's layer also repaints its price and name. */
+.wildz-shell-overlay .wildz-profile-card-entry { contain: layout paint; }
+.wildz-shell-overlay .wildz-profile-card-local { transform: translateZ(0); }
 .wildz-profile-card-local :is(.wilds-collectible-card, .wilds-card-foil) { backface-visibility: visible; }
 .wildz-profile-card-local :is(.wilds-card-foil, .heartbound-card-art) > img {
   width: 100%; height: 100%; aspect-ratio: auto; object-fit: fill; background: transparent;
@@ -13467,6 +13465,9 @@ button.product-purchase-secondary-link {
 .wilds-hatch-stage[data-phase="revealed"] .wilds-egg-bottom { transform: translateY(8px) scaleX(1.12); }
 .wilds-hatch-stage[data-phase="revealed"] .wilds-egg-crack { opacity: 0; }
 .wilds-hatched-card { z-index: 2; width: min(100%, 310px); opacity: 0; filter: blur(8px) brightness(1.5); transform: translateY(36px) rotateX(8deg) scale(.7); pointer-events: none; }
+/* Keep the card measured, but skip painting its 3D faces behind the closed
+   egg. Let the scene warm during cracking, before the reveal starts. */
+.wilds-hatch-stage[data-phase="forming"] .wilds-card-scene { visibility: hidden; }
 .wilds-hatched-card > .wilds-collectible-card { width: 100%; }
 .wilds-hatch-stage[data-phase="revealed"] .wilds-hatched-card { opacity: 1; filter: none; transform: none; pointer-events: auto; transition: opacity .52s ease-out .08s, filter .56s ease-out .08s, transform .7s cubic-bezier(.16,.84,.22,1.12) .04s; }
 .wilds-card-hatched-mark { position: relative; display: inline-block; width: 23px; height: 18px; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--card-glow) 60%, transparent)); }
