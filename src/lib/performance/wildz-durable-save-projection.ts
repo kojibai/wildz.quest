@@ -18,7 +18,11 @@ export type WildzDurableSaveMessage = {
   inventoryVersion: string;
   baseInventoryVersion?: string;
   reuseInventory?: boolean;
-  inventoryDelta?: { length: number; changes: Array<{ index: number; card: PlayState["inventory"][number] }> };
+  inventoryDelta?: {
+    length: number;
+    changes: Array<{ index: number; card: PlayState["inventory"][number] }>;
+    moves?: Array<{ index: number; from: number }>;
+  };
   returnInventory?: boolean;
 };
 export type WildzDurableSaveReply =
@@ -48,21 +52,36 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         inventory = cached.inventory;
       }
       if (message.inventoryDelta) {
-        const { length, changes } = message.inventoryDelta;
-        if (!Number.isSafeInteger(length) || length < 0 || !Array.isArray(changes)) throw Error("wildz_durable_save_inventory_delta_invalid");
-        inventory = inventory.slice(0, length);
+        const { length, changes, moves = [] } = message.inventoryDelta;
+        if (!Number.isSafeInteger(length) || length < 0 || !Array.isArray(changes) || !Array.isArray(moves)
+          || length > inventory.length + changes.length) throw Error("wildz_durable_save_inventory_delta_invalid");
+        const previous = inventory;
+        inventory = previous.slice(0, length);
         const indices = new Set<number>();
+        for (const { index, from } of moves) {
+          if (!Number.isSafeInteger(index) || index < 0 || index >= length || indices.has(index)
+            || !Number.isSafeInteger(from) || from < 0 || from >= previous.length) throw Error("wildz_durable_save_inventory_delta_invalid");
+          indices.add(index); inventory[index] = previous[from]!;
+        }
         for (const { index, card } of changes) {
           if (!Number.isSafeInteger(index) || index < 0 || index >= length || indices.has(index) || !card || !verifyAndAdmitWildsCard(card)) throw Error("wildz_durable_save_inventory_delta_invalid");
           indices.add(index); inventory[index] = card;
         }
-        if (inventory.length !== length || Array.from(inventory).some(card => !card)) throw Error("wildz_durable_save_inventory_delta_invalid");
+        if (inventory.length !== length) throw Error("wildz_durable_save_inventory_delta_invalid");
+        const ids = moves.length ? new Set<string>() : null;
+        for (const card of inventory) {
+          if (!card || ids?.has(card.id)) throw Error("wildz_durable_save_inventory_delta_invalid");
+          ids?.add(card.id);
+        }
         inventory = retainAdmittedWildsInventory(inventory);
       } else if (!message.reuseInventory) {
         for (const card of inventory) if (!card || !verifyAndAdmitWildsCard(card)) throw Error("wildz_durable_save_card_invalid");
         inventory = retainAdmittedWildsInventory(inventory);
       }
-      const playState = await saveWildzRestoredPlayState({ database, ...input, playState: { ...input.playState, inventory } });
+      const playState = await saveWildzRestoredPlayState(
+        { database, ...input, playState: { ...input.playState, inventory } },
+        message.inventoryDelta ? cached?.inventory : undefined
+      );
       const pins = wildzInventoryPins(playState.inventory), matches = wildzInventoryPinsMatch(pins, inventory);
       cached = matches ? { scope, version: message.inventoryVersion, inventory: playState.inventory } : null;
       const includesInventory = Boolean(message.returnInventory || !matches);

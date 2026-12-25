@@ -8,11 +8,8 @@ const ESCAPE_OWNED_WORLD_OWNERS = new Set<WorldOverlayOwner>([
   "trainer", "map", "landmark", "settlement", "ecology", "raid", "reward", "ceremony", "memorial", "wallet", "multiplayer"
 ]);
 
-function modalFocusable(dialog: HTMLElement | null) {
-  return Array.from(dialog?.querySelectorAll<HTMLElement>(
-    'button:not([disabled]), select:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-  ) ?? []);
-}
+const focusable = 'button:not([disabled]), select:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+const modalSelector = '[role="dialog"][aria-modal="true"]';
 
 export function restorePlayModalFocusOnRelease(
   priorOwner: WorldOverlayOwner,
@@ -67,29 +64,36 @@ export function usePlayModalLifecycle({
   }, [originRef, owner]);
 
   useEffect(() => {
-    if (owner === "none" || owner === "combat") return;
+    // WildzApp already owns focus, Escape and Tab for both shell overlays.
+    if (owner === "none" || owner === "combat" || owner === "profile" || owner === "market") return;
     let dialog: HTMLElement | null = null;
     const focusFirst = () => {
       if (focusFrameRef.current !== null) window.cancelAnimationFrame(focusFrameRef.current);
       focusFrameRef.current = window.requestAnimationFrame(() => {
         focusFrameRef.current = null;
-        const first = modalFocusable(dialog)[0] ?? dialog;
-        first?.focus();
+        const first = dialog?.querySelector<HTMLElement>(focusable) ?? dialog;
+        first?.focus({ preventScroll: true });
       });
     };
     const resolveModal = () => {
-      const candidates = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+      const candidates = document.querySelectorAll<HTMLElement>(modalSelector);
       const nextDialog = candidates[candidates.length - 1] ?? null;
       if (dialog === nextDialog) return;
       dialog = nextDialog;
       if (dialog) focusFirst();
     };
     resolveModal();
-    const observer = new MutationObserver(resolveModal);
+    const observer = new MutationObserver(records => {
+      if (dialog && !dialog.isConnected) return resolveModal();
+      // Badge, message and clock updates do not change modal ownership.
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof Element && (node.matches(modalSelector) || node.querySelector(modalSelector))) return resolveModal();
+      }
+    });
     observer.observe(document.body, { childList: true, subtree: true });
     const containFocus = (event: FocusEvent) => {
       if (!dialog || !(event.target instanceof Node) || dialog.contains(event.target)) return;
-      (modalFocusable(dialog)[0] ?? dialog).focus();
+      (dialog.querySelector<HTMLElement>(focusable) ?? dialog).focus({ preventScroll: true });
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && ESCAPE_OWNED_WORLD_OWNERS.has(owner)) {
@@ -99,7 +103,7 @@ export function usePlayModalLifecycle({
         return;
       }
       if (event.key !== "Tab" || !dialog) return;
-      const items = modalFocusable(dialog);
+      const items = dialog.querySelectorAll<HTMLElement>(focusable);
       if (!items.length) {
         event.preventDefault();
         dialog.focus();

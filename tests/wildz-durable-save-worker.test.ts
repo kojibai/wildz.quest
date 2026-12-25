@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } from "../src/features/play/game-state";
 import { admitLocallySealedWildsInventory } from "../src/features/play/admitted-inventory";
+import { admitLegacyCard } from "../src/features/play/living-card-proof";
 import { sealCollectedCard, wildsCardVerificationDiagnostics } from "../src/features/play/portable-card";
 import { createWildzDurableSaveProcessor, type WildzDurableSaveInput, type WildzDurableSaveMessage, type WildzDurableSaveReply } from "../src/lib/performance/wildz-durable-save-projection";
 import { createWildzDurablePlayStateSaver } from "../src/lib/performance/wildz-durable-save";
@@ -128,4 +129,71 @@ test("a platform without worker IndexedDB falls back only after an explicit no-w
   const saving = saver.save({ session, playState: state }, async () => { writes++; return state; });
   fake.reply({ id: "storage-check", ok: false, error: "wildz_durable_save_worker_storage_unavailable", fallbackSafe: true });
   assert.equal(await saving, state); assert.equal(writes, 1); assert.equal(fake.terminated(), true);
+});
+
+test("a growing Vault verifies only additions and reuses exact committed cards after a shift", async () => {
+  const fake = fakeWorker(), database = createMemoryWildzContinuityDatabase();
+  const process = createWildzDurableSaveProcessor(database);
+  let id = 0;
+  const saver = createWildzDurablePlayStateSaver({ createWorker: () => fake.worker, createId: () => String(++id) });
+  const state = initial();
+  const makeCard = (i: number) => sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: session.actorId, encounterId: "shift:" + i, capturedAt: "2026-10-07T00:00:00.000Z"
+  });
+  const commit = async (inventory: PlayState["inventory"], added: number) => {
+    const playState = { ...state, inventory: admitLocallySealedWildsInventory(inventory) };
+    const saving = saver.save({ session, playState }, async () => { throw Error("unexpected fallback"); });
+    const request = fake.messages.at(-1)!;
+    const before = wildsCardVerificationDiagnostics().executions;
+    fake.reply(await process(request));
+    assert.deepEqual((await saving).inventory.map(card => card.id), inventory.map(card => card.id));
+    assert.equal(wildsCardVerificationDiagnostics().executions - before, added);
+    if (request.inventoryDelta) assert.equal(request.inventoryDelta.changes.length, added);
+  };
+  const held = [...state.inventory, ...Array.from({ length: 100 }, (_, i) => makeCard(i))];
+  await commit(held, 101);
+  const next = [...held, makeCard(100)];
+  await commit(next, 1);
+  const shifted = next.filter((_, i) => i !== 1);
+  await commit(shifted, 0);
+  const prior = database.dump();
+  for (const moves of [[{ index: 1, from: 999 }], [{ index: 1, from: 2 }], [{ index: 1, from: 1 }, { index: 1, from: 2 }]]) {
+    await assert.rejects(process({ ...message("bad", { ...state, inventory: [] }), baseInventoryVersion: "3",
+      inventoryDelta: { length: shifted.length, changes: [], moves } }), /delta_invalid/);
+  }
+  assert.deepEqual(database.dump(), prior);
+  await commit([shifted[0]!, makeCard(101), ...shifted.slice(1)], 1);
+  saver.close();
+});
+
+test("mixed import checks only the unfamiliar body on each side of the worker boundary", async () => {
+  const fake = fakeWorker(), database = createMemoryWildzContinuityDatabase();
+  const process = createWildzDurableSaveProcessor(database);
+  const saver = createWildzDurablePlayStateSaver({ createWorker: () => fake.worker });
+  const state = initial();
+  const save = (inventory: PlayState["inventory"]) => saver.save({ session, playState: { ...state, inventory } }, async () => { throw Error("unexpected fallback"); });
+  const first = save(state.inventory);
+  fake.reply(await process(fake.messages[0]!)); await first;
+  const imported = structuredClone(sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: session.actorId, encounterId: "mixed", capturedAt: "2026-10-07T00:00:00.000Z"
+  }));
+  const saving = save([...state.inventory, imported]);
+  const request = fake.messages[1]!;
+  assert.equal(request.inventoryDelta?.changes.length, 1);
+  const before = wildsCardVerificationDiagnostics().executions;
+  const reply = await process(request);
+  assert.equal(wildsCardVerificationDiagnostics().executions - before, 1);
+  fake.reply(reply);
+  const saved = await saving;
+  assert.equal(wildsCardVerificationDiagnostics().executions - before, 2);
+  assert.equal(saved.inventory[0], state.inventory[0]);
+  assert.notEqual(saved.inventory.at(-1), imported);
+  const again = save(saved.inventory);
+  assert.equal(fake.messages[2]?.reuseInventory, true);
+  fake.reply(await process(fake.messages[2]!)); await again;
+  assert.equal(wildsCardVerificationDiagnostics().executions - before, 2);
+  saver.close();
+  // The cold reader upgrades the legacy fixture to its living descendant.
+  const reopened = await loadWildzRestoredOwnerState({ database, session });
+  assert.deepEqual(reopened?.playState.inventory, [...state.inventory, admitLegacyCard(imported, imported.manifest.capturedAt)]);
 });

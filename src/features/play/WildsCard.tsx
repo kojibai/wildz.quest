@@ -8,7 +8,7 @@ import styles from "./WildsCardMilestones.module.css";
 import { cardOrigin, oddsLabel } from "./wilds-rarity";
 import { cardStock, cardSurface, wildsCardFoil } from "./wilds-card-foil";
 import { projectWildsCardFinish } from "./wilds-collectible-art";
-import { wildsCardArtwork } from "./wilds-card-artwork";
+import { wildsCardArtwork, wildsCardArtworkForDisplay } from "./wilds-card-artwork";
 import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
 import { cardDeathRecord } from "./card-death-record";
@@ -19,12 +19,21 @@ import { creatureConsciousnessMotion } from "./creature-consciousness";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "./creature-capability-identity";
 import { projectLivingCardStory } from "./living-card-dossier";
 
+// A still preview uses the same generated layers as the interactive card.
+// Decode them as images like the Vault, outside the page's SVG/style tree.
+function PreviewLayer({ svg }: { svg: string }) {
+  const src = useMemo(() => `data:image/svg+xml,${encodeURIComponent(svg)}`, [svg]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img alt="" decoding="async" draggable={false} src={src} />;
+}
+
 export const WildsCard = memo(function WildsCard({ asset, previousPortrait, replay = 0, compact = false, condition, speaking = false, interactive = true }: { asset: PortableCardAsset; previousPortrait?: PortableCardAsset; replay?: number; compact?: boolean; condition?: AdventureCardCondition | null; speaking?: boolean; interactive?: boolean }) {
   const card = useRef<HTMLElement>(null);
   const form = creatureForm(asset.manifest.formId);
   const variant = asset.manifest.variant.traits;
-  const creatureSvg = useMemo(() => wildsCardArtwork(asset), [asset]);
-  const story = useMemo(() => projectLivingCardStory(asset), [asset]);
+  const preview = compact && !interactive && !previousPortrait;
+  const creatureSvg = useMemo(() => wildsCardArtworkForDisplay(asset, !preview), [asset, preview]);
+  const story = useMemo(() => compact ? null : projectLivingCardStory(asset), [asset, compact]);
   const death = cardDeathRecord(asset, condition);
   const fusionBorn = isLivingCardAsset(asset) && asset.manifest.birth.kind === "fusion";
   const livedAppearance = useMemo(() => projectWildsCardFinish(asset), [asset]);
@@ -33,6 +42,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
   const showMilestones = interactive && !death;
   const visibleRevision = useRef<{ id: string; digest: string } | null>(null);
   useEffect(() => {
+    if (!interactive) return;
     const node = card.current;
     const chapter = showMilestones ? wildsCardMilestones(asset) : null;
     const before = visibleRevision.current;
@@ -41,7 +51,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
     if (!node || !chapter?.moment || before?.id !== asset.id || before.digest !== chapter.previous) return;
     node.dataset.moment = chapter.moment;
     return () => { delete node.dataset.moment; };
-  }, [asset, showMilestones]);
+  }, [asset, interactive, showMilestones]);
   const sheen = useRef<HTMLDivElement>(null);
   const bounds = useRef<DOMRect | null>(null);
   const light = (event: React.PointerEvent<HTMLElement>) => {
@@ -116,12 +126,14 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
         ...creatureConsciousnessMotion(asset, condition?.fatigue ?? 0)
       } as React.CSSProperties}
     >
-      <div className="wilds-card-foil" ref={sheen} aria-hidden="true" dangerouslySetInnerHTML={{ __html: foil }} />
+      {preview ? <div className="wilds-card-foil" aria-hidden="true"><PreviewLayer svg={foil} /></div>
+        : <div className="wilds-card-foil" ref={sheen} aria-hidden="true" dangerouslySetInnerHTML={{ __html: foil }} />}
       <header>
         <div><strong>{asset.manifest.name}</strong><span>{form.species}</span></div>
         <div>{fusionBorn ? <span aria-label="Hatched from a lineage egg" className="wilds-card-hatched-mark"><i /><i /></span> : null}<b>Lv. {level} · STAGE {form.stage}</b><small>{form.cardNumber} <em className={styles.edition} title="In the whole universe, there’s only one me!" aria-label="One of one">1/1</em></small></div>
       </header>
-      {previousPortrait ? <div className={`wilds-card-art heartbound-card-art ${styles.change}`} aria-label={`${asset.manifest.name} transformed`}>
+      {preview ? <div className="wilds-card-art heartbound-card-art"><PreviewLayer svg={creatureSvg} /></div>
+      : previousPortrait ? <div className={`wilds-card-art heartbound-card-art ${styles.change}`} aria-label={`${asset.manifest.name} transformed`}>
         <div className="heartbound-card-art" dangerouslySetInnerHTML={{__html: creatureSvg}} />
         <div key={replay} className={styles.before} aria-hidden="true"
           dangerouslySetInnerHTML={{__html: wildsCardArtwork(previousPortrait)}} />
@@ -134,7 +146,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
         <small title="Current odds for this tier per eligible find or evolution opportunity">{odds}</small>
         <b>{origin} · {form.foil === "eternal" ? "Holo" : form.foil}</b>
       </div>
-      {!compact ? <p className="wilds-card-front-story" title={story.full}>{story.excerpt}</p> : null}
+      {story ? <p className="wilds-card-front-story" title={story.full}>{story.excerpt}</p> : null}
       <dl className="wilds-card-stats">
         {stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>

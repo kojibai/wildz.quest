@@ -11,7 +11,7 @@ import styles from "./WildzMarketSheet.module.css";
 export function CardValue({ card, onChart, onVisible, compact = false, href, period }: {
   period?: string;
   card: WildzMarketOwnedCard | Pick<WildzMarketOwnedCard,"assetId"|"title"|"proofDigest"|"value"|"valueUnavailable">;
-  onChart?(): void;
+  onChart?(origin: HTMLElement): void;
   onVisible?(assetId: string): void;
   compact?: boolean;
   href?: string;
@@ -37,6 +37,6 @@ export function CardValue({ card, onChart, onVisible, compact = false, href, per
   </div></>;
   const props = { ref: setBadge, className: styles.tileValue, "data-market-value-asset": card.assetId, title: card.valueUnavailable };
   return href
-    ? <a {...props} href={href} aria-label={onChart ? `View value chart · ${card.title}` : `Open ${card.title} standalone card · proof value`} onClick={onChart ? event => { event.preventDefault(); onChart(); } : undefined}>{content}</a>
-    : <button {...props} type="button" aria-label={`View value chart · ${card.title}`} onClick={onChart}>{content}</button>;
+    ? <a {...props} href={href} aria-label={onChart ? `View value chart · ${card.title}` : `Open ${card.title} standalone card · proof value`} onClick={onChart ? event => { event.preventDefault(); onChart(event.currentTarget); } : undefined}>{content}</a>
+    : <button {...props} type="button" aria-label={`View value chart · ${card.title}`} onClick={event => onChart?.(event.currentTarget)}>{content}</button>;
 }

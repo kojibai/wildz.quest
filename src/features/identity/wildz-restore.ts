@@ -448,10 +448,14 @@ export async function saveWildzRestoredPlayState(input: {
   playState: PlayState;
   player?: WildzPlayerContinuity | WildsPlayerVaultPayload | null;
   character?: WildzCharacterGenesis | null;
-}) {
+}, committedInventory?: PlayState["inventory"]) {
   const scope = wildzOwnerScope(input.session.keyId, input.session.actorId);
   const saved = await input.database.transaction(["ownerStates", "meta"], "readwrite", async (tx) => {
-    const current = storedOwnerState(await tx.get<unknown>("ownerStates", scope), input.session, input.playState.inventory);
+    // A delta describes the next inventory. The database still contains its
+    // predecessor. Reuse that admitted source only if the transaction reads
+    // the exact same owner and ordered pins. A concurrent change still goes
+    // through storedOwnerState's normal validation and ledger comparison.
+    const current = storedOwnerState(await tx.get<unknown>("ownerStates", scope), input.session, committedInventory ?? input.playState.inventory);
     const atlas = normalizeWildsExplorationAtlas(input.playState.explorationAtlas, input.playState.player);
     const incoming = atlas === input.playState.explorationAtlas ? input.playState : { ...input.playState, explorationAtlas: atlas };
     if (current && hasLaterWildsPlayerLedger(current.playState, incoming)) {

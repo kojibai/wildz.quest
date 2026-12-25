@@ -108,12 +108,23 @@ async page => {
       if(name==="profile"){
         const grid=p.locator(".wildz-profile-card-grid:visible");
         await grid.waitFor();
-        if(await grid.locator("article").count()>24) throw Error("unbounded first gallery");
+        // Each loaded preview contains another article. Count the actual
+        // gallery entries so artwork timing cannot change the target.
+        const tiles=grid.locator(".wildz-profile-card-entry");
+        if(await tiles.count()>24) throw Error("unbounded first gallery");
         if(i===1){
-          await grid.locator("article").nth(11).scrollIntoViewIfNeeded();
-          await grid.locator("article").nth(13).waitFor({state:"attached"});
-          await grid.locator("article").nth(13).scrollIntoViewIfNeeded();
+          await tiles.nth(11).scrollIntoViewIfNeeded();
+          await tiles.nth(13).waitFor({state:"attached"});
+          await tiles.nth(13).scrollIntoViewIfNeeded();
           await p.waitForFunction(()=>document.querySelectorAll(".wildz-profile-card-entry")[13]?.querySelector("[data-market-value-asset]")?.textContent.includes("$"));
+          const sheet=p.locator(".wildz-profile-sheet:visible");
+          await sheet.evaluate(node=>{node.scrollTop=node.scrollHeight});
+          await p.waitForFunction(()=> {
+            const last=document.querySelector(".wildz-profile-card-grid:not([hidden]) > .wildz-profile-card-entry:last-child");
+            return last && last.getAttribute("aria-posinset")===last.getAttribute("aria-setsize")
+              && last.querySelector("[data-market-value-asset]")?.textContent.includes("$");
+          });
+          if(await tiles.count()>24) throw Error("unbounded last gallery");
         }
       }
       if(name==="market"){

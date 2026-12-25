@@ -4,6 +4,24 @@ import { isAdmittedWildsCard, retainAdmittedWildsInventory, verifyAndAdmitWildsC
 import { wildzGameplayBackground } from "./wildz-gameplay-background";
 import { wildzInventoryPinsMatch, type WildzDurableSaveInput, type WildzDurableSaveMessage, type WildzDurableSaveReply } from "./wildz-durable-save-projection";
 
+function inventoryChanges(previous: PlayState["inventory"], next: PlayState["inventory"]) {
+  const changes: Array<{ index: number; card: PlayState["inventory"][number] }> = [];
+  const moves: Array<{ index: number; from: number }> = [];
+  let positions: Map<PlayState["inventory"][number], number> | undefined;
+  next.forEach((card, index) => {
+    if (card === previous[index]) return;
+    // A removal or insertion can shift every later card. Only the very
+    // same immutable object can refer back to a committed worker slot.
+    if (!positions && previous[index] && previous[index].id !== card.id) {
+      positions = new Map(previous.map((held, i) => [held, i]));
+    }
+    const from = positions?.get(card);
+    if (from === undefined) changes.push({ index, card });
+    else moves.push({ index, from });
+  });
+  return { length: next.length, changes, ...(moves.length ? { moves } : {}) };
+}
+
 type DurableSaveWorker = {
   onmessage: ((event: MessageEvent<WildzDurableSaveReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
@@ -57,17 +75,23 @@ export function createWildzDurablePlayStateSaver(options: {
         try {
           if (!reply.playState || !Array.isArray(reply.inventoryPins) || !Array.isArray(reply.playState.inventory)) throw Error("wildz_durable_save_reply_invalid");
           const incoming = request.input.playState.inventory;
-          const exactInventory = incoming.every(isAdmittedWildsCard) && wildzInventoryPinsMatch(reply.inventoryPins, incoming);
+          const exactInventory = wildzInventoryPinsMatch(reply.inventoryPins, incoming);
           let inventory: PlayState["inventory"];
-          if (exactInventory) inventory = incoming;
+          if (exactInventory && incoming.every(isAdmittedWildsCard)) inventory = incoming;
           else {
             if (!reply.includesInventory || !wildzInventoryPinsMatch(reply.inventoryPins, reply.playState.inventory)) throw Error("wildz_durable_save_reply_inventory_invalid");
             inventory = reply.playState.inventory;
-            for (const card of inventory) if (!verifyAndAdmitWildsCard(card)) throw Error("wildz_durable_save_reply_card_invalid");
+            // A mixed import can include already held cards. Keep those exact
+            // objects and admit only the returned bodies we actually adopt.
+            for (let i = 0; i < inventory.length; i++) {
+              const held = incoming[i];
+              if (exactInventory && held && isAdmittedWildsCard(held)) inventory[i] = held;
+              else if (!verifyAndAdmitWildsCard(inventory[i]!)) throw Error("wildz_durable_save_reply_card_invalid");
+            }
             inventory = retainAdmittedWildsInventory(inventory);
           }
           if (exactInventory && reply.inventoryVersion === request.id) {
-            lastInventory = incoming.slice(); lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
+            lastInventory = inventory.slice(); lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
           } else resetInventory();
           request.resolve({ ...reply.playState, inventory });
         } catch (cause) { resetInventory(); request.reject(cause instanceof Error ? cause : Error("wildz_durable_save_reply_invalid")); }
@@ -84,7 +108,7 @@ export function createWildzDurablePlayStateSaver(options: {
       const inventory = input.playState.inventory, scope = `${encodeURIComponent(input.session.keyId)}:${encodeURIComponent(input.session.actorId)}`;
       const admitted = inventory.every(isAdmittedWildsCard), sameScope = lastScope === scope;
       const reuseInventory = admitted && sameScope && lastInventory && inventory.length === lastInventory.length && inventory.every((card, index) => card === lastInventory![index]);
-      const inventoryDelta = !reuseInventory && admitted && sameScope && lastInventory ? { length: inventory.length, changes: inventory.flatMap((card, index) => card === lastInventory![index] ? [] : [{ index, card }]) } : undefined;
+      const inventoryDelta = !reuseInventory && sameScope && lastInventory ? inventoryChanges(lastInventory, inventory) : undefined;
       return new Promise<PlayState>((resolve, reject) => {
         const timer = setTimeout(() => { if (pending?.id === id) { unavailable = true; close(); } }, Math.max(100, Math.min(60_000, options.timeoutMs ?? 30_000)));
         pending = { id, input, fallback, resolve, reject, timer };

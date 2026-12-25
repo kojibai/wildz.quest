@@ -4845,7 +4845,8 @@ export function PlayCampaign({
     nearbyEcology ? `${nearbyEcology.site.name} is changing this region.` : null,
     livingWorld.snapshot?.defeatedBossIds.length ? `${livingWorld.snapshot.defeatedBossIds.length} shared victory ${livingWorld.snapshot.defeatedBossIds.length === 1 ? "monument stands" : "monuments stand"} in the world.` : null
   ].filter((message): message is string => Boolean(message));
-  const commandModel = projectWildsCommandCenter({
+  // Only the open Command Center needs the priority list and its causal digest.
+  const commandModel = () => projectWildsCommandCenter({
     moment: kaiMoment,
     connected: livingWorld.mode === "receiz_live",
     worldRevision: livingWorld.snapshot?.revision ?? 0,
@@ -5217,9 +5218,9 @@ export function PlayCampaign({
       key: "commandCenter",
       label: "Living Command Center",
       icon: <Icons.pulse size={21} />,
-      status: `${kaiMoment.latticeCoordinate} · ${kaiMoment.chakra} · ${commandModel.connection}`,
+      status: `${kaiMoment.latticeCoordinate} · ${kaiMoment.chakra} · ${livingWorld.mode === "receiz_live" ? "online" : "offline"}`,
       dockVisible: false,
-      renderContent: () => <WildsCommandCenter model={commandModel} onAction={executeCommandAction} />
+      renderContent: () => <WildsCommandCenter model={commandModel()} onAction={executeCommandAction} />
     },
     {
       key: "mission",
