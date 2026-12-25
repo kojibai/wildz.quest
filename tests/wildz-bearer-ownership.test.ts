@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReceizOpenedArtifact, ReceizSealedArtifact } from "@receiz/sdk";
+import { ReceizArtifactError, type ReceizOpenedArtifact, type ReceizSealedArtifact } from "@receiz/sdk";
 import { claimWildzBearerArtifact } from "../src/lib/receiz/wildz-bearer-ownership";
 
 const payload = new TextEncoder().encode("owned-payload");
@@ -101,6 +101,25 @@ async function opened(value: ReceizSealedArtifact): Promise<ReceizOpenedArtifact
     legacyCompatibility: "current-native"
   } as unknown as ReceizOpenedArtifact;
 }
+
+test("a stale native claim cannot fall back to the original card when Receiz reports a custody conflict", async () => {
+  const original = await sealed(originalBytes, "former.receiz.id");
+  let attempts = 0;
+  await assert.rejects(claimWildzBearerArtifact(original.artifact, original.filename, {
+    artifacts: {
+      async verifyAndOpen() { return opened(original); },
+      async download() { assert.fail("a stale claim has no successor to download"); }
+    },
+    ownership: {
+      async claimBearerAsset({ artifact }) {
+        attempts++;
+        assert.equal(artifact, original);
+        throw new ReceizArtifactError("artifact_custody_conflict");
+      }
+    }
+  }), /wildz_bearer_claim_stale_ownership/);
+  assert.equal(attempts, 1);
+});
 
 test("bearer ownership submits only the SDK-opened sealed artifact and reopens the claimed result", async () => {
   const original = await sealed(originalBytes, "former.receiz.id");

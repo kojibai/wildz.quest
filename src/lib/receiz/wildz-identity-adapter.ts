@@ -731,7 +731,7 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
   verifySeal: (artifactBytes: Uint8Array, payloadBytes: Uint8Array) => Promise<Awaited<ReturnType<typeof openWildzSealedCard>> | void>;
   openSeal?: typeof openWildzSealedCard;
 }) {
-  const preparedOwnedCards = createWildzPreparedCardCache<WildzPreparedIdentityOwnedCard>();
+  const preparedOwnedCards = createWildzPreparedCardCache<WildzPreparedIdentityOwnedCard>(8, { retryEnrollment: true });
   return async function prepareWildzIdentityOwnedCard(
     session: WildzIdentitySession,
     asset: PortableCardAsset,

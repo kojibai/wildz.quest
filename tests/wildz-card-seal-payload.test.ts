@@ -8,6 +8,7 @@ import { withWildzPngPayloadChunk, readWildzPngPayloadChunks, embedPortableVault
 import { createWildzIdentityBoundPlayerVault } from "../src/lib/receiz/wildz-identity-vault-binding";
 import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
 import { initialPlayState } from "../src/features/play/game-state";
+import { embedReceizProofObjectInPng, readReceizProofObjectFromPng } from "../src/features/play/portable-vault-png";
 import { openWildzSealedCard } from "../src/lib/receiz/wildz-sealed-card";
 import { hasWildzCanonicalPngProof, extractWildzSealedPngBasis } from "../src/lib/receiz/wildz-png-envelope";
 
@@ -24,6 +25,25 @@ test("looking up proof metadata and extracting the basis do not copy the full PN
   sealed[sealed.length - 1]! ^= 1;
   assert.throws(() => hasWildzCanonicalPngProof(sealed), /png_crc_invalid:IEND/);
   assert.throws(() => extractWildzSealedPngBasis(sealed), /png_crc_invalid:IEND/);
+});
+
+test("legacy proof reads skip unrelated chunk copies and detach only the returned proof", () => {
+  const proof = Uint8Array.of(9, 8, 7);
+  const large = withWildzPngPayloadChunk(png, "wildz.payload", "x".repeat(1_000_000));
+  const source = embedReceizProofObjectInPng(large, proof);
+  const slice = source.slice.bind(source);
+  source.slice = (start, end) => {
+    const copy = slice(start, end);
+    assert.ok(copy.length <= 4);
+    return copy;
+  };
+  const buffer = Buffer.from(source);
+  const fromArray = readReceizProofObjectFromPng(source);
+  const fromBuffer = readReceizProofObjectFromPng(buffer);
+  source.fill(0);
+  buffer.fill(0);
+  assert.deepEqual(fromArray.artifactBytes, proof);
+  assert.deepEqual(fromBuffer.artifactBytes, proof);
 });
 
 test("seal payload preserves the complete signed envelope and unknown PNG namespaces byte-for-byte", async () => {
@@ -78,4 +98,63 @@ test("synchronous save metadata reads borrow the PNG body and return independent
   source.fill(0);
   assert.deepEqual(readWildzPngPayloadChunks(written, "fixture"), ["one"]);
   assert.equal(readWildzPngPayloadChunks(written, "other.application")[0]?.length, 1024 * 1024);
+});
+
+test("a packed save opens once, validates its inner identity, then retains the admitted file", async () => {
+  const { createMemoryWildzContinuityDatabase } = await import("./support/memory-wildz-continuity-database");
+  const { createWildzIdentityRepository } = await import("../src/lib/receiz/wildz-identity-repository");
+  const { createWildzArtifactCodec } = await import("../src/lib/receiz/wildz-artifact-codec");
+  const { signedLocalCardFixture } = await import("./support/local-seal-fixture");
+  const signed = await signedLocalCardFixture();
+  const payload = await packWildzCardSealPayload(signed);
+  const bytes = withWildzPngPayloadChunk(payload, "receiz.proof_bundle", "transport marker");
+  const events: string[] = [];
+  let rejectDocument = false;
+  let inner = payload;
+  // Exercise routing separately from SDK verification. The real store's
+  // verifier must reject this marker, as checked below.
+  const database = createMemoryWildzContinuityDatabase();
+  const repository = createWildzIdentityRepository({ database });
+  const codec = createWildzArtifactCodec({
+    identityRepository: { prepare: file => { events.push("identity"); return repository.prepare(file); } },
+    commerceVaultReader: { inspect: async () => null },
+    artifactOpener: { open: async () => { events.push("native"); throw Error("no native custody"); } },
+    sealedDocumentStore: {
+      retain: async () => assert.fail("unexpected second verification"),
+      openForImport: async input => {
+        events.push("open");
+        assert.deepEqual(input.bytes, bytes);
+        if (rejectDocument) throw Error("wildz_document_native_custody_required");
+        return { payloadBytes: inner, payloadFilename: input.filename, payloadMimeType: input.mimeType,
+          retain: async () => { events.push("retain"); return { artifactSha256: "a".repeat(64) }; } };
+      }
+    }
+  });
+  const inspect = () => codec.inspect({ bytes, mimeType: "image/png", name: "keeper.png" });
+  assert.equal((await inspect()).kind, "card-vault");
+  assert.deepEqual(events.splice(0), ["open", "identity", "retain"]);
+  const { appendWildzIdentityBindingTrailer, readWildzIdentityBindingFromEnvelope } = await import("../src/lib/receiz/wildz-identity-binding");
+  const { splitWildzPngEnvelope } = await import("../src/lib/receiz/wildz-png-envelope");
+  const binding = readWildzIdentityBindingFromEnvelope(signed);
+  const { pngBasis } = splitWildzPngEnvelope(signed);
+  for (const change of [
+    { signatureB64Url: (binding.signatureB64Url[0] === "A" ? "B" : "A") + binding.signatureB64Url.slice(1) },
+    { vaultDigest: "sha256:" + "0".repeat(64) },
+    { playerPayloadDigest: "sha256:" + "0".repeat(64) }
+  ]) {
+    inner = await packWildzCardSealPayload(appendWildzIdentityBindingTrailer(pngBasis, { ...binding, ...change }));
+    assert.equal((await inspect()).kind, "invalid");
+    assert.deepEqual(events.splice(0), ["open", "identity"]);
+  }
+  inner = withWildzPngPayloadChunk(payload, "other.application", "modified");
+  assert.equal((await inspect()).kind, "invalid");
+  assert.deepEqual(events.splice(0), ["open"]);
+  rejectDocument = true;
+  assert.equal((await inspect()).kind, "invalid");
+  assert.deepEqual(events, ["open", "native"]);
+  const { createWildzSealedDocumentStore } = await import("../src/lib/receiz/wildz-sealed-document-store");
+  await assert.rejects(createWildzSealedDocumentStore(database).openForImport({
+    bytes, filename: "keeper.png", mimeType: "image/png"
+  }));
+  assert.deepEqual(database.dump().artifacts, []);
 });

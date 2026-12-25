@@ -56,6 +56,9 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     !cards.some((card, i) => i >= CARD_BATCH && (initialSeed?.summaries?.[card.id] || initialSeed?.values[card.id])),
   [cards, initialSeed, ownerAssets]);
   const batch = windowPublic || Boolean(ownerAssets && typeof IntersectionObserver !== "undefined");
+  // Two rows give the owner sheet its real row pitch. The measured window
+  // takes over on resize. Public pages and non-windowed lists keep their batch.
+  const openingCount = ownerAssets && batch && cards.length > 24 && typeof ResizeObserver !== "undefined" ? 4 : CARD_BATCH;
   const originRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<{ node: HTMLElement; top: number }[]>([]);
   const ownerAssetsById = useMemo(() => ownerProfileVaultAssets(cards, ownerAssets ?? []), [cards, ownerAssets]);
@@ -79,7 +82,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
   };
   const initialValues = useMemo(() => {
     const at = availableWildzKai()?.uPulse.toString();
-    const first = batch ? cards.slice(0, CARD_BATCH) : cards;
+    const first = batch ? cards.slice(0, openingCount) : cards;
     return new Map(first.flatMap(card => {
       const projection = exactValue(card, initialSeed?.values[card.id]);
       if (projection) return [[card.id, summary(card.proofDigest, projection)] as const];
@@ -88,7 +91,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       const value = carried?.assetId === card.id && carried.proofDigest === card.proofDigest ? carried : asset && at ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at }) : null;
       return value ? [[card.id, { digest: card.proofDigest, value }] as const] : [];
     }));
-  }, [active, batch, cards, collection, initialSeed]);
+  }, [active, batch, cards, collection, initialSeed, openingCount]);
   const [delivery, setDelivery] = useState<{source: WildzProfilePageSeed; assets: Map<string, PortableCardAsset>}>();
   const recovered = useRef(new Map<string, PortableCardAsset>());
   const projections = useRef(new Map<string, WildzMarketValueRead>());
@@ -127,7 +130,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       return retained;
     });
   }, [cards, first, end]);
-  const hasMore = !range && batch && limit < cards.length;
+  const batchLimit = openingCount < CARD_BATCH && limit === CARD_BATCH ? openingCount : limit;
+  const hasMore = !range && batch && batchLimit < cards.length;
   useEffect(() => {
     // Only closing the sheet ends the browsing session. Card detail and
     // chart returns keep the exact scroll position within the open gallery.
@@ -391,7 +395,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     <header className="wildz-profile-vault-heading" hidden={showingDetail}><span>Companion Vault</span><strong>{cards.length} verified card{cards.length === 1 ? "" : "s"}</strong></header>
     <div ref={grid} className="wildz-profile-card-grid" hidden={showingDetail} inert={showingDetail ? true : undefined}
       style={range ? { paddingBlockStart: range.before, paddingBlockEnd: range.after, overflowAnchor: "none" } : undefined}>
-      {renderTiles(range ? cards.slice(range.first, range.end) : batch ? cards.slice(0, active ? limit : CARD_BATCH) : cards)}
+      {renderTiles(range ? cards.slice(range.first, range.end) : batch ? cards.slice(0, active ? batchLimit : openingCount) : cards)}
       {hasMore && <button ref={moreRef} type="button" className="wildz-profile-more" onClick={() => setLimit(limit + CARD_BATCH)}>More companions</button>}
     </div>
     {!cards.length ? <p className="wildz-sheet-empty">No companion cards yet.</p> : null}

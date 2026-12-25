@@ -3,13 +3,16 @@ import { createWildzExportCoordinator } from "./wildz-export-coordinator";
 /** Settled artifacts are bounded independently of exact in-flight preparations.
  * One serial lane retains at most one waiting speculative target. Explicit Saves
  * join/promote their exact target and are never displaced by background work. */
-export function createWildzPreparedCardCache<T>(limit = 8) {
+export function createWildzPreparedCardCache<T>(limit = 8, options: { retryEnrollment?: boolean } = {}) {
   const settled = new Map<string, T>();
   const inFlight = new Map<string, { scheduled: Promise<T>; pending: Promise<T> }>();
   const coordinator = createWildzExportCoordinator<{ key: string; prepare?: () => Promise<T> }, T>({
     sameSnapshot: (left, right) => left.key === right.key,
-    // Save can join a running warmup before its local-only check returns.
-    retryWithPrompt: error => error instanceof Error && error.message === "offline_seal_enrollment_required",
+    // Only single-card warmups have a local-only enrollment check. Vault
+    // callers share the same pending promise even when Save joins a warmup.
+    retryWithPrompt: options.retryEnrollment
+      ? error => error instanceof Error && error.message === "offline_seal_enrollment_required"
+      : undefined,
     build: snapshot => {
       const prepare = snapshot.prepare!;
       // The coordinator retains its settled key/artifact, not captured player input.

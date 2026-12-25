@@ -26,7 +26,7 @@ export async function openWildzSealedDocument(input: { bytes: Uint8Array; mimeTy
   if (!input.bytes.byteLength || (input.bytes.byteLength > MAX_BYTES && !isSegmentedWildzVault(input.bytes))) throw new Error("wildz_restore_artifact_too_large");
   if (input.bytes.byteLength > 16 * 1024 * 1024 && isWildzPng(input.bytes))
     return openWildzLargeSealedPngDocument(input);
-  const bytes = input.bytes.slice();
+  const bytes = new Uint8Array(input.bytes);
   const verification = await verifyReceizArtifact(bytes);
   if (verification.status !== "verified-artifact") {
     const reason = verification.status === "denied" ? verification.code

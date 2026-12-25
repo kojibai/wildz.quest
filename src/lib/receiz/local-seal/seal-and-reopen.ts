@@ -13,9 +13,12 @@ export async function sealAndReopen(payload: Uint8Array, filename: string, seale
   const expectedDigest = await sha256ReceizBytes(packed);
   const result = await sealer.seal({ bytes: packed, filename, mimeType: "image/png" });
   const opened = await openWildzSealedCard({ bytes: result.artifactBytes, mimeType: result.mimeType });
-  if (opened.payloadSha256 !== expectedDigest || opened.payloadBytes.length !== payload.length
-    || !opened.payloadBytes.every((byte, index) => byte === payload[index]))
+  if (opened.payloadSha256 !== expectedDigest || opened.payloadBytes.length !== payload.length)
     throw new Error("wildz_card_payload_binding_invalid");
+  // Keep the exact comparison without invoking a callback per byte of a Vault.
+  for (let i = 0; i < payload.length; i++) {
+    if (opened.payloadBytes[i] !== payload[i]) throw new Error("wildz_card_payload_binding_invalid");
+  }
   const bytes = result.artifactBytes.buffer instanceof ArrayBuffer
     ? new Uint8Array(result.artifactBytes.buffer, result.artifactBytes.byteOffset, result.artifactBytes.byteLength)
     : new Uint8Array(result.artifactBytes);

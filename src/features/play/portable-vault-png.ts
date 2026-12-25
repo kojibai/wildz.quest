@@ -90,12 +90,13 @@ export type EmbeddedReceizProofObject = {
 
 /** Extracts the opaque legacy carrier. Only the v120 SDK may open these bytes. */
 export function readReceizProofObjectFromPng(source: Uint8Array): EmbeddedReceizProofObject {
-  const chunks = parsePng(source);
+  // The opaque proof below is the only chunk that escapes this synchronous read.
+  const chunks = parsePng(source, true);
   const proofChunks = chunks.filter((chunk) => chunk.type === PROOF_OBJECT_CHUNK_TYPE);
   if (proofChunks.length !== 1) {
     throw new Error(proofChunks.length ? "wildz_png_proof_object_duplicate" : "wildz_png_proof_object_missing");
   }
-  const artifactBytes = proofChunks[0]!.data.slice();
+  const artifactBytes = new Uint8Array(proofChunks[0]!.data);
   return { artifactBytes };
 }
 

@@ -401,3 +401,23 @@ test("a failed badge read cannot mask an exact value delivered later", async con
   assert.doesNotMatch(view.text(), /Value unavailable/);
   assert.match(view.text(), /\$[\d,.]+/);
 });
+
+test("a windowed owner Profile starts with two measurable rows and keeps its whole collection", () => {
+  const io = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+  const ro = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+  try {
+    const cards = Array.from({ length: 1000 }, (_, i) => ({ ...card, id: `wilds:${i.toString(16).padStart(24, "0")}` }));
+    Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, value: class {} });
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: class {} });
+    const html = renderToStaticMarkup(<WildzProfileVaultGallery cards={cards} ownerAssets={[]} profileHandle="@trailkeeper" />);
+    assert.match(html, /1000 verified cards/);
+    assert.equal((html.match(/class="wildz-profile-card-entry"/g) ?? []).length, 4);
+    assert.match(html, /aria-setsize="1000"/);
+    assert.match(html, /More companions/);
+  } finally {
+    for (const [name, original] of [["IntersectionObserver", io], ["ResizeObserver", ro]] as const) {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

@@ -37,6 +37,8 @@ export type WildzCrossPlatformCardExtraction = {
   unrelatedDomainSchemas: string[];
   player: WildsPlayerVaultPayload | null;
   playerSource: "png" | "portable-snapshot" | "restored-file" | "proof-object" | null;
+  /** Only the primary PNG's unique, verified player append can bind its identity. */
+  primaryPlayerVaultDigest?: string;
 };
 
 export type WildzPortableProofObjectPayload = {
@@ -126,6 +128,7 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
   const primaryPngAssetIds = new Set<string>();
   let player: WildsPlayerVaultPayload | null = null;
   let playerSource: WildzCrossPlatformCardExtraction["playerSource"] = null;
+  let primaryPlayerVaultDigest: string | undefined;
 
   const rememberSchema = (schema: string | null) => {
     if (!schema) return;
@@ -317,6 +320,7 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
             throw new Error("wildz_restore_card_proof_invalid");
           }
           yield* rememberPlayerAppend(append.player, basesById);
+          if (primary && sections.appends.length === 1) primaryPlayerVaultDigest = vaultDigest;
           continue;
         }
         if (basesById.get(append.base.assetId) !== append.base.proofDigest) {
@@ -420,6 +424,7 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
     sourceSchemas: [...sourceSchemas].sort(),
     unrelatedDomainSchemas: [...unrelatedDomainSchemas].sort(),
     player,
-    playerSource
+    playerSource,
+    ...(primaryPlayerVaultDigest && { primaryPlayerVaultDigest })
   };
 }

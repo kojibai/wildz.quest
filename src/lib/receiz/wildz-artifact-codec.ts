@@ -36,10 +36,11 @@ import {
   type WildzCrossPlatformCardExtraction
 } from "./wildz-cross-platform-cards";
 import { isWildzPng, splitWildzPngEnvelope } from "./wildz-png-envelope";
-import { requireWildzIdentityBindingFromEnvelope } from "./wildz-identity-binding";
+import { readWildzIdentityBindingFromEnvelope, requireWildzIdentityBindingFromEnvelope, requireWildzPlayerBinding } from "./wildz-identity-binding";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import { readWildzArtifactCardPayload, wildzOwnershipWitnessFromOpened, type WildzOwnershipWitness, type WildzAdmittedArtifact } from "./wildz-artifact-custody";
 import { openWildzSealedDocument } from "./wildz-sealed-document";
+import type { createWildzSealedDocumentStore } from "./wildz-sealed-document-store";
 
 /** Operational custody is issued only while inspecting an opened native source. */
 export type WildzCrewCustody = Readonly<{ owner: string }>;
@@ -545,7 +546,10 @@ export function createWildzArtifactCodec(input: {
   commerceVaultReader: ReceizCommerceVaultReader;
   artifactOpener?: WildzArtifactOpener;
   documentOpener?: typeof openWildzSealedDocument;
-  sealedDocumentStore?: { retain(input: { bytes: Uint8Array; filename: string; mimeType: string }): Promise<unknown> };
+  sealedDocumentStore?: {
+    retain(input: { bytes: Uint8Array; filename: string; mimeType: string }): Promise<unknown>;
+    openForImport?: ReturnType<typeof createWildzSealedDocumentStore>["openForImport"];
+  };
   retirementAuthorityVerifier?: CreatureRetirementAuthorityVerifier;
 }): WildzArtifactCodec {
   return createWildzArtifactCodecAtDepth(input, 0);
@@ -602,9 +606,33 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           }
         }
       }
-      if (pngBasis && !legacyIdentityDocument && (hasWildzCardSealPayload(pngBasis) || hasWildzCanonicalPngProof(pngBasis))) proofObjectArtifactBytes = bytes;
+      const packed = pngBasis && !legacyIdentityDocument && hasWildzCardSealPayload(pngBasis);
+      if (pngBasis && !legacyIdentityDocument && (packed || hasWildzCanonicalPngProof(pngBasis))) proofObjectArtifactBytes = bytes;
       const proofObjectCandidate = proofObjectArtifactBytes !== null;
       if (proofObjectArtifactBytes !== null) {
+        const inspectDocument = async (document: Pick<Awaited<ReturnType<typeof openWildzSealedDocument>>,
+          "payloadBytes" | "payloadMimeType" | "payloadFilename">, retain: () => Promise<unknown>) => {
+          if (!isWildzPng(document.payloadBytes)) throw Error("wildz_card_png_required");
+          const restored = await createWildzArtifactCodecAtDepth(input, depth + 1).inspect({
+            bytes: await unpackWildzCardSealPayload(document.payloadBytes),
+            mimeType: document.payloadMimeType, name: document.payloadFilename
+          });
+          if (restored.kind !== "invalid" && restored.kind !== "unsupported") await retain();
+          return restored;
+        };
+        // The envelope only chooses reader order. The SDK must admit a plain
+        // document with no native custody. Native objects still go through
+        // the ownership reader and its history append below.
+        let documentFailure: unknown;
+        if (packed && depth < 4 && !input.documentOpener && input.sealedDocumentStore?.openForImport) {
+          const document = await input.sealedDocumentStore.openForImport({
+            bytes, filename: artifact.name ?? "wildz.receizbundle", mimeType: artifact.mimeType
+          }).catch(error => { documentFailure = error; return null; });
+          if (document) {
+            try { return await inspectDocument(document, document.retain); }
+            catch (error) { return invalid(normalizedError(error)); }
+          }
+        }
         try {
           if (!input.artifactOpener) throw new Error("wildz_artifact_opener_required");
           const admitted = await input.artifactOpener.open({
@@ -637,16 +665,13 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           // and signed Identity binding through the unchanged inner pipeline.
           try {
             if (depth >= 4) throw new Error("wildz_restore_schema_unsupported");
+            if (documentFailure) throw documentFailure;
             const document = await (input.documentOpener ?? openWildzSealedDocument)({ bytes: proofObjectArtifactBytes,
               mimeType: artifact.mimeType, name: artifact.name });
             if (!isWildzPng(document.payloadBytes)) throw error;
-            const restored = await createWildzArtifactCodecAtDepth(input, depth + 1).inspect({ bytes: await unpackWildzCardSealPayload(document.payloadBytes),
-              mimeType: document.payloadMimeType, name: document.payloadFilename });
-            if (restored.kind !== "invalid" && restored.kind !== "unsupported") {
-              await input.sealedDocumentStore?.retain({ bytes: document.exactSealedArtifactBytes,
-                filename: artifact.name ?? "wildz.receizbundle", mimeType: artifact.mimeType });
-            }
-            return restored;
+            return await inspectDocument(document, async () => input.sealedDocumentStore?.retain({
+              bytes: document.exactSealedArtifactBytes, filename: artifact.name ?? "wildz.receizbundle", mimeType: artifact.mimeType
+            }));
           } catch (documentError) { return invalid(normalizedError(documentError)); }
         }
       }
@@ -759,7 +784,17 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           playerBinding = "identity-portable-state";
         } else {
           try {
-            await requireWildzIdentityBindingFromEnvelope(proofObjectPayload?.bytes ?? bytes);
+            // The private unpacked document has just passed the same Vault
+            // proof, append and player checks. Verify its signature against
+            // those sections without opening the entire inventory a second time.
+            if (depth > 0 && !proofObjectPayload && !commerce && extraction.playerSource === "png"
+              && extraction.primaryPlayerVaultDigest) {
+              await requireWildzPlayerBinding(await readReceizIdentityArtifact(bytes),
+                { vaultDigest: extraction.primaryPlayerVaultDigest, player: extraction.player },
+                readWildzIdentityBindingFromEnvelope(bytes));
+            } else {
+              await requireWildzIdentityBindingFromEnvelope(proofObjectPayload?.bytes ?? bytes);
+            }
             playerBinding = "identity-v3-binding";
           } catch (error) {
             return invalid(normalizedError(error));
