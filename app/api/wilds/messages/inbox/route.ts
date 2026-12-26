@@ -2,7 +2,7 @@ import { messagePushPeers } from "@/lib/receiz/wilds-message-push";
 import { NextRequest, NextResponse } from "next/server";
 import { wildsConversationSummary } from "@/features/play/wilds-messenger-core";
 import { hydrateWildsConversation, hydrateWildsMessengerInbox } from "@/lib/receiz/wilds-messenger-server";
-import { hydrateWildzPrivateTrades } from "@/lib/receiz/wilds-private-trade-messenger";
+import { hydrateWildzPrivateTrades, readWildzPrivateGiftPage } from "@/lib/receiz/wilds-private-trade-messenger";
 import { getWildsConversationsForActor } from "@/features/play/wilds-messenger-ledger";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
 
@@ -20,6 +20,10 @@ function parsePeers(value: string | null) {
 
 export async function GET(request: NextRequest) {
   try {
+    if (request.headers.get("x-wildz-gift-history") === "1") {
+      const result = await readWildzPrivateGiftPage(request);
+      return NextResponse.json(result, {headers:{"cache-control":"private, no-store"}});
+    }
     const actor = await resolveWildsMultiplayerActor(request, request.nextUrl.searchParams.get("guestId"));
     const peers = parsePeers(request.nextUrl.searchParams.get("peers"));
     const seen = new Set([actor.playerId]);

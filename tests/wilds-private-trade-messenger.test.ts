@@ -142,3 +142,114 @@ test("two separate players reopen the same private Trade offer and counteroffer 
   assert.equal(retained.messages.length, 2, "only the public projection is filtered");
 
 });
+
+test("restore follows older private pages, fetching only matching gift originals without populating the live inbox", async t => {
+  const {readPrivateGiftHistory} = await import("../src/features/identity/wildz-private-gift-history");
+  const {GET} = await import("../app/api/wilds/messages/inbox/route");
+  const {createWildsWalletGiftAgreement} = await import("../src/features/play/wallet/wilds-wallet-trade");
+  const {createWildsWalletStagedTradePlan} = await import("../src/features/play/wallet/wilds-wallet-staged-trade-types");
+  const {wildsWalletStagedTradeMessageId} = await import("../src/features/play/wallet/wilds-wallet-staged-trade-messaging");
+  const previous = { ...process.env };
+  process.env.RECEIZ_OAUTH_STATE_SECRET = secret;
+  process.env.RECEIZ_BASE_URL = origin;
+  freshLedger();
+  t.after(()=>{
+    freshLedger();
+    for (const key of ["RECEIZ_OAUTH_STATE_SECRET","RECEIZ_BASE_URL"]) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key]=previous[key];
+    }
+  });
+  const seller = conversation.members[0]!, buyer = conversation.members[1]!;
+  const owner=seller.username+".receiz.id", recipientHandle=buyer.username+".receiz.id", keyId="1".repeat(64);
+  const proof=createWildzReceizIdProofSession({keyId,username:seller.username,displayName:null},secret);
+  const chat=retainWildzReceizChatSession({baseUrl:origin,userId:seller.userId,keyId,profileHandle:owner,
+    response:new Response(null,{headers:{"set-cookie":"receiz_session=history-user; Secure; HttpOnly"}})},secret);
+  const cookie=WILDZ_PROOF_SESSION_COOKIE+"="+packWildzProofSession(proof,secret)+"; "+WILDZ_RECEIZ_CHAT_SESSION_COOKIE+"="+chat;
+  const assetId="wilds:"+"a".repeat(24);
+  const plan=createWildsWalletStagedTradePlan(createWildsWalletGiftAgreement(owner,{
+    attemptId:"gift:history-restore",recipientHandle,asset:{kind:"creature",assetId}
+  }));
+  const {legId}=plan.legs[0]!;
+  const carrier=(byte:string)=>({schema:"receiz.sealed-artifact-bytes.v124",artifactSha256:byte.repeat(64),
+    exactBytesB64u:"YQ",filename:"gift.receized",mimeType:"application/octet-stream",payloadSha256:"b".repeat(64)});
+  const makeRow=(outgoing:boolean,context:Record<string,unknown>,clientMessageId:string,n:number)=>{
+    const senderUserId=outgoing?seller.userId:buyer.userId;
+    const messageId="33333333-3333-4333-8333-33333333333"+n;
+    const receipt={kind:"message",scopeId:messageId,receizedBy:senderUserId,digest:"a".repeat(64),payloadDigest:"b".repeat(64),originDigest:"c".repeat(64)};
+    return {thread:conversation,receipt,original:{version:1,primitive:"receiz.chat.message.original.v1",messageId,
+      conversationId:conversation.id,senderKind:"user",senderUserId,createdAt:"2026-11-26T20:00:0"+n+".000Z",body:"Creature gift",
+      walletTransfer:{kind:"wildz_trade_message",recipientUserId:outgoing?buyer.userId:seller.userId,clientMessageId,context},
+      receiptDigest:receipt.digest,payloadDigest:receipt.payloadDigest,originDigest:receipt.originDigest}};
+  };
+  const approval=(outgoing:boolean,n:number)=>{
+    const context={kind:"trade-staged-approval",plan,approval:{ownerHandle:outgoing?owner:recipientHandle,keyId}};
+    return makeRow(outgoing,context,wildsWalletStagedTradeMessageId(context as never),n);
+  };
+  const common={tradeId:plan.tradeId,legId};
+  const rows=[
+    makeRow(false,{...common,kind:"trade-bearer-accepted",sourceArtifactSha256:carrier("a").artifactSha256,original:carrier("d")},
+      "trade-bearer-accepted:"+legId+":"+carrier("d").artifactSha256,4),
+    makeRow(true,{...common,kind:"trade-bearer-source",original:carrier("a"),projectionOriginal:carrier("c"),originProof:{}},
+      "trade-bearer-source:"+legId+":"+carrier("a").artifactSha256,3),
+    approval(false,2),approval(true,1)
+  ];
+  const reads:string[]=[];
+  t.mock.method(globalThis,"fetch",async (url:URL,init:RequestInit)=>{
+    const params=new URL(url).searchParams;
+    assert.equal(new Headers(init.headers).get("cookie"),"receiz_session=history-user");
+    assert.equal(params.has("after"),false);
+    const id=params.get("clientMessageId");
+    const n=Number(params.get("before")??0);
+    if (id) assert.equal(params.get("conversationId"),conversation.id);
+    reads.push(id??"page"+n);
+    return Response.json({ok:true,viewerId:seller.userId,results:id?rows.filter(row=>row.original.walletTransfer.clientMessageId===id):[rows[n]],
+      nextCursor:id||n===3?null:String(n+1)});
+  });
+  const fetcher:typeof fetch=async (url,init)=>{
+    const headers=new Headers(init?.headers);
+    headers.set("cookie",cookie);
+    const response=await GET(new NextRequest("https://wildz.quest"+url,{headers}));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    return response;
+  };
+  let opens=0;
+  const input={owner,keyId,ids:new Set([assetId]),current:()=>true,signal:new AbortController().signal};
+  await readPrivateGiftHistory({...input,open:async (id,messages)=>{
+    opens++;
+    assert.equal(id,assetId);
+    assert.deepEqual(messages.map(message=>message.context?.kind),["trade-staged-approval","trade-staged-approval","trade-bearer-source","trade-bearer-accepted"]);
+  }},fetcher);
+  assert.equal(opens,1);
+  assert.deepEqual(reads.slice(0,4),["page0","page1","page2","page3"]);
+  assert.equal(reads.length,8);
+  assert.equal(getWildsConversationsForActor(owner).flatMap(c=>c.messages).length,0);
+  const skip=async()=>{assert.fail("wrong owner or unrelated card");};
+  await readPrivateGiftHistory({...input,ids:new Set(["other"]),open:skip},fetcher);
+  assert.equal(reads.length,12);
+  await readPrivateGiftHistory({...input,keyId:"2".repeat(64),open:skip},fetcher);
+  assert.equal(reads.length,13);
+  await readPrivateGiftHistory({...input,current:()=>false,open:skip},fetcher);
+  assert.equal(reads.length,13);
+  await readPrivateGiftHistory({...input,needed:async (id,sha)=>{
+    assert.equal(id,assetId);
+    assert.equal(sha,carrier("a").artifactSha256);
+    return false;
+  },open:skip},fetcher);
+  assert.equal(reads.length,17,"a known transfer skips all four original downloads");
+  const controller = new AbortController();
+  await readPrivateGiftHistory({...input,signal:controller.signal,open:skip},async (url,init)=>{
+    const page=await fetcher(url,init);
+    controller.abort();
+    return page;
+  });
+  assert.equal(reads.length,18,"an account switch during the first request stops pagination");
+  rows.reverse();
+  for (const row of rows) row.original.createdAt = rows[0]!.original.createdAt;
+  await readPrivateGiftHistory({...input,open:async (id,messages)=>{
+    assert.equal(id,assetId);
+    assert.equal(messages.length,4);
+    opens++;
+  }},fetcher);
+  assert.equal(opens,2,"a tied timestamp can put acceptance on the final page");
+});

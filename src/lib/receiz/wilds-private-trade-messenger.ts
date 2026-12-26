@@ -97,6 +97,43 @@ async function nativeMessages(port: ConversationConnection, query = "") {
   };
 }
 
+// A restore can be older than the current 40-message / byte-limited inbox.
+// Read its private originals independently of the live notification cursor.
+// Do not put historical payloads back in the hot conversation list.
+export async function readWildzPrivateGiftPage(request: NextRequest) {
+  const port = connection(request);
+  const {profileHandle:owner,keyId} = port.session;
+  const params = request.nextUrl.searchParams;
+  const conversationId = params.get("conversationId"), clientMessageId = params.get("clientMessageId");
+  if (conversationId || clientMessageId) {
+    if (!conversationId || !uuid.test(conversationId) || !clientMessageId ||
+      !/^(?:wilds:trade-stage:|trade-bearer-(?:source|accepted):)[A-Za-z0-9:._-]{1,600}$/.test(clientMessageId)) return unavailable();
+    const page = await nativeMessages(port,"&"+new URLSearchParams({conversationId,clientMessageId}));
+    const match = page.results.find(row=>row.nativeThread.conversationId===conversationId && row.clientMessageId===clientMessageId);
+    if (!match || !["trade-staged-approval","trade-bearer-source","trade-bearer-accepted"].includes(match.context?.kind ?? "")) return unavailable();
+    const {message} = appendWildsDirectMessage({...match,preview:true});
+    return {owner,keyId,message};
+  }
+  const before = params.get("before");
+  if (before && before.length>100) return unavailable();
+  const page = await nativeMessages(port,before ? "&before="+encodeURIComponent(before) : "");
+  const locations: import("../../features/identity/wildz-private-gift-history").GiftLocation[] = [];
+  for (const row of page.results) {
+    const context = row.context;
+    const address = {conversationId:row.nativeThread.conversationId,clientMessageId:row.clientMessageId};
+    const outgoing = sameWildzPlayerCoordinate(row.sender.handle,owner);
+    if (context?.kind==="trade-staged-approval" && Array.isArray(context.plan?.legs)) {
+      for (const leg of context.plan.legs) {
+        if (leg?.kind!=="asset" || leg.request?.asset?.kind!=="creature" || leg.senderHandle!==owner) continue;
+        locations.push({...address,role:outgoing?"sender":"recipient",legId:leg.legId,assetId:leg.request.asset.assetId});
+      }
+    } else if ((context?.kind==="trade-bearer-source" && outgoing) || (context?.kind==="trade-bearer-accepted" && !outgoing)) {
+      locations.push({...address,role:outgoing?"source":"accepted",legId:context.legId});
+    }
+  }
+  return {owner,keyId,locations,before:page.cursor};
+}
+
 function originalOfferId(context: WildsDirectMessage["context"]) {
   if (context?.kind === "trade-package" && context.stage === "counteroffer" && context.inReplyTo) {
     return wildsWalletTradeMessageId(context.inReplyTo.senderHandle, { kind: "trade-package", stage: "offer", draft: context.inReplyTo.draft });

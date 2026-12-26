@@ -1617,7 +1617,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         const inventory=continuityRef.current?.playState?.inventory;
         if (current() && inventory?.length) {
           const {recoverWildzLoginGallery}=await import("../identity/wildz-gallery-recovery");
-          await recoverWildzLoginGallery(defaultContinuityDatabase,source.session,inventory,signal,current);
+          await recoverWildzLoginGallery(defaultContinuityDatabase,source.session,inventory,signal,current,
+            ()=>continuityRef.current,identityActivationRevision > 0);
         }
       } catch { /* Offline play and verified local history remain available. */ }
       finally { running=false; }

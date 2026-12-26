@@ -1,19 +1,54 @@
 import { WILDZ_OWNERSHIP_RECONCILE_MAX_ASSETS } from "../../lib/receiz/wildz-ownership-reconcile";
-import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
+import type { WildzContinuitySnapshot } from "../../lib/receiz/wildz-identity-adapter";
+import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { retainVerifiedWildzUploadOwnershipClaims, verifyWildzPublishedOwnershipClaims, wildzUploadCardRootDigest } from "../../lib/receiz/wildz-upload-ownership";
 import { createWildzTransferReader, recoverSentWildzCard } from "../../lib/receiz/wilds-card-transfer-projection";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 import type { PlayState } from "../play/game-state";
 import { WILDZ_OWNERSHIP_REFRESH_EVENT } from "./wildz-live-ownership";
 
-export function recoverWildzLoginGallery(database: WildzContinuityDatabase, session: {keyId:string;actorId:string},
-  inventory: PlayState["inventory"], signal: AbortSignal, current: () => boolean) {
+export async function recoverWildzLoginGallery(database: WildzContinuityDatabase, session: {keyId:string;actorId:string},
+  inventory: PlayState["inventory"], signal: AbortSignal, current: () => boolean,
+  snapshot: () => WildzContinuitySnapshot | null, restored: boolean) {
   const read = createWildzTransferReader(signal,current,async () => {
     const {authorizeWildsWalletReadWithIdentity} = await import("../play/wallet/wilds-wallet-read-authorization");
     return !signal.aborted && current() && authorizeWildsWalletReadWithIdentity(session.keyId);
   });
-  return recoverWildzGalleryContinuity(database,session.actorId,inventory,signal,current,globalThis.fetch,
-    (db,owner,card,live)=>recoverSentWildzCard(db,owner,card,live,read));
+  const unresolved = new Set<string>();
+  const gallery = recoverWildzGalleryContinuity(database,session.actorId,inventory,signal,current,globalThis.fetch,
+    async (db,owner,card,live)=>{
+      const found = await recoverSentWildzCard(db,owner,card,live,read).catch(()=>false);
+      if (!found && live()) unresolved.add(card.id);
+      return found;
+    });
+  const owner = parseWildzPlayerCoordinate(session.actorId)?.profileHandle;
+  const recover = async (ids: Set<string>) => {
+    if (!owner || !current() || !ids.size) return;
+    const {readPrivateGiftHistory} = await import("./wildz-private-gift-history");
+    const card = (id:string) => snapshot()?.playState?.inventory.find(item=>item.id===id);
+    await readPrivateGiftHistory({owner,keyId:session.keyId,ids,signal,current,async needed(id,sourceSha) {
+      const item = card(id);
+      if (!item || !current()) return false;
+      const {readTransferMemory} = await import("./wildz-transfer-memory");
+      const held = (await readTransferMemory(database,[item])).heads.get(id);
+      return current() && (!held || (held.source==="native" && held.artifact===sourceSha));
+    },async open(id,messages) {
+      const {recoverDeliveredWildsGifts} = await import("../play/wallet/wilds-wallet-gift-restore");
+      await recoverDeliveredWildsGifts({
+        database, owner, keyId:session.keyId, messages, current,
+        custody:()=>snapshot()?.crewCustody ?? null,
+        card:assetId=>id===assetId ? card(id) : undefined,
+        release:()=>window.dispatchEvent(new Event(WILDZ_OWNERSHIP_REFRESH_EVENT))
+      });
+    }});
+  };
+  // Restoring an identity must work even if no one has published a gallery.
+  // On ordinary reopen only pursue unresolved overlapping public entries.
+  if (restored) await Promise.allSettled([gallery,recover(new Set(inventory.map(card=>card.id)))]);
+  else {
+    await gallery;
+    await recover(unresolved);
+  }
 }
 
 // Post-paint, once per login. Never feed a public owner, card list or
