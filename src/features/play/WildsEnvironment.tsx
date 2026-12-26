@@ -12,9 +12,10 @@ import { createWildsWaterSurface } from "./wilds-water-surface";
 import { createWildsTerrainPatchStream, visibleTerrainCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsFlowerGeometry, createWildsGrassGeometry } from "./wilds-botanical-geometry";
-import { useWildsNaturalTexture } from "./wilds-natural-material";
+import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
 import { kaiCanopyDay, canopySeason } from "./wilds-kai-season";
 import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import { createWildsRootShade } from "./wilds-root-shade";
 import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture, weatherWildsStone } from "./wilds-rock-material";
@@ -273,6 +274,8 @@ export function WildsEnvironment({
   const readability = useWildsReadability();
   const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse,
     centerX * WILDS_TILE_SIZE, centerZ * WILDS_TILE_SIZE, outer, terrainElevation);
+  const rootShade = useMemo(createWildsRootShade, []);
+  useEffect(() => () => rootShade.map.dispose(), [rootShade]);
   const sceneryClearance = siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
   const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ,player.origin)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance,player.origin]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
@@ -290,8 +293,8 @@ export function WildsEnvironment({
     trail: WildsBiomeTile["trail"];
   } | null>(null);
   const patch = outer ? {
-    ground: {centerX,centerZ,foliageBreeze,sceneryClearance,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads},
-    ecology: {centerX,centerZ,foliageBreeze,kaiUPulse,bushes,flowers,palette:tiles[12]?.canopy,player,qualityProfile,rocks,
+    ground: {centerX,centerZ,rootShade,foliageBreeze,sceneryClearance,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads},
+    ecology: {centerX,centerZ,rootShade,foliageBreeze,kaiUPulse,bushes,flowers,palette:tiles[12]?.canopy,player,qualityProfile,rocks,
       siteRuntime,siteSpaceId:siteSpace.spaceId,terrainElevation,trees},
     trail: tiles[12]?.trail ?? {base:"#cbb778",edge:"#9b8b56"}
   } : doorway.current;
@@ -527,14 +530,15 @@ function WorldWatercourses({ player, qualityProfile, terrainElevation, paused }:
   </group>;
 }
 
-function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainElevation, terrainPads, paused, foliageBreeze, sceneryClearance }: {
+function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainElevation, terrainPads, paused, rootShade, foliageBreeze, sceneryClearance }: {
+  rootShade: ReturnType<typeof createWildsRootShade>;
   foliageBreeze: ReturnType<typeof useWildsFoliageBreeze>;
   sceneryClearance: readonly WildsBuildSceneryFootprint[];
   paused?:boolean; centerX: number; centerZ: number; color: string; player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number; terrainPads: readonly WildsConstructionTerrainPad[] }) {
   const readability = useWildsReadability();
   const terrainRadius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
   const buildWildsTerrainPatchProjection = useMemo(createWildsTerrainPatchStream, []);
-  const geometry = useMemo(() => {
+  const { geometry, visibleLoam } = useMemo(() => {
     const segments = qualityProfile.tier === "low" ? 4 : qualityProfile.tier === "medium" ? 6 : 8;
     const projection = player.origin
       ? buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads, player.origin)
@@ -546,8 +550,13 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     next.setAttribute("color", new THREE.BufferAttribute(projection.colors, 3));
     next.setIndex(new THREE.BufferAttribute(projection.indices, 1));
     next.computeBoundingSphere();
-    return next;
+    return { geometry: next, visibleLoam: projection.visibleLoam };
   }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads, player.origin]);
+  useLayoutEffect(() => {
+    if (paused) return;
+    foliageBreeze.field.visibleLoam = visibleLoam;
+    return () => { foliageBreeze.field.visibleLoam = undefined; };
+  }, [foliageBreeze, visibleLoam, paused]);
   const cover = useRef<THREE.InstancedMesh>(null);
   const blades = useMemo(createWildsGrassGeometry, []);
   const grassMap = useWildsNaturalTexture("grass");
@@ -556,7 +565,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     if (cover.current) placeMeadowCover(cover.current,geometry,centerX,centerZ,terrainRadius,sceneryClearance);
   }, [centerX,centerZ,geometry,terrainRadius,sceneryClearance]);
   const terrainMap = useWildsGroundTexture();
-  const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES), []);
+  const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES, rootShade), [rootShade]);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
   const terrainTint = useMemo(() => {
     const biome = new THREE.Color(color).convertLinearToSRGB();
@@ -679,7 +688,7 @@ function waterLayerGeometry(layer: WildsTerrainWaterLayer) {
 }
 
 function EcologyInstances({
-  foliageBreeze, paused,
+  rootShade, foliageBreeze, paused,
   centerX, centerZ,
   kaiUPulse,
   bushes,
@@ -693,6 +702,7 @@ function EcologyInstances({
   terrainElevation,
   trees
 }: {
+  rootShade: ReturnType<typeof createWildsRootShade>;
   foliageBreeze: ReturnType<typeof useWildsFoliageBreeze>;
   paused?: boolean;
   centerX: number;
@@ -781,10 +791,15 @@ function EcologyInstances({
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId, undefined, false, meadowGround);
   useInstances(grassMesh, flowers, instanceAnchor, 0, -GROUND_CLEARANCE - .025, grassScale, .8, siteRuntime, siteSpaceId, undefined, false, meadowGround);
 
+  useLayoutEffect(() => {
+    const radius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
+    rootShade.place(radius, trunks.current!, lowerCrowns.current!, shrubMesh.current!, rockMesh.current!, grassMesh.current!);
+  }, [rootShade, instanceAnchor, trees, bushes, rocks, flowers, siteRuntime, siteSpaceId, qualityProfile.tier]);
+
   return (
     <group position={[anchorX - player.x, -terrainElevation, anchorZ - player.z]}>
       <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.trunk} name="ecology-trunk" ref={trunks}>
-        <meshStandardMaterial vertexColors map={barkTexture} color="#aa835b" roughness={0.94} />
+        <meshStandardMaterial vertexColors map={barkTexture} onBeforeCompile={wildsBarkRelief} color="#aa835b" roughness={0.94} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.deep} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
@@ -837,12 +852,12 @@ const HearttreeSanctum = memo(function HearttreeSanctum() {
       {[-1, -0.5, 0, 0.5, 1].map((side) => (
         <mesh key={side} position={[side * 0.7, 0.18, 0]} rotation={[0.1, side * 0.22, side * -0.72]}>
           <capsuleGeometry args={[0.16, 1.15 - Math.abs(side) * 0.25, 6, 10]} />
-          <meshStandardMaterial map={bark} color="#946b4a" roughness={0.95} />
+          <meshStandardMaterial map={bark} onBeforeCompile={wildsBarkRelief} color="#946b4a" roughness={0.95} />
         </mesh>
       ))}
       <mesh position={[0, 1.72, 0]}>
         <cylinderGeometry args={[0.46, 0.78, 3.1, 10]} />
-        <meshStandardMaterial map={bark} color="#9a7954" roughness={0.93} />
+        <meshStandardMaterial map={bark} onBeforeCompile={wildsBarkRelief} color="#9a7954" roughness={0.93} />
       </mesh>
       <mesh position={[0, 1.38, 0.43]} scale={[0.54, 0.8, 0.24]}>
         <torusGeometry args={[0.42, 0.15, 10, 28]} />
@@ -1068,7 +1083,7 @@ const RootArch = memo(function RootArch() {
   useEffect(() => () => wood.dispose(), [wood]);
   return <group name="root-arch">
     <mesh geometry={wood}>
-      <meshStandardMaterial map={bark} color="#91775a" roughness={.94} />
+      <meshStandardMaterial map={bark} onBeforeCompile={wildsBarkRelief} color="#91775a" roughness={.94} />
     </mesh>
     {[-1, 1].map((side) => <mesh key={side} position={[side * 1.25, .82, .18]}>
       <dodecahedronGeometry args={[.28, 0]} />

@@ -9,6 +9,7 @@ const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
  * explorer, regardless of how many other players or animals are in view. */
 export function createWildsEnvironmentResponse() {
   return {
+    visibleLoam: undefined as undefined | ((x: number, z: number) => number),
     weather: createWildsKaiWeatherSample(), visualPulse: 0, visualSeconds: 0, gust: 0,
     lift:{x:0,y:0,z:0,groundedAt:-Infinity,started:-Infinity}, flying:false, radioEnergy:0,
     passages:[emptyPassage(),emptyPassage(),emptyPassage()], frameMs:0,

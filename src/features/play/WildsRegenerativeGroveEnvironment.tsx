@@ -1,7 +1,7 @@
 "use client";
 
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
-import { useWildsNaturalTexture } from "./wilds-natural-material";
+import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ComponentProps } from "react";
@@ -25,8 +25,10 @@ function createGroveGeometry() {
 
 function createGroveMaterials(bark: THREE.Texture, leaves: THREE.Texture) {
   const foliage = {map:leaves,side:THREE.DoubleSide,alphaTest:.42,vertexColors:true};
+  const trunk = new THREE.MeshStandardMaterial({ map:bark,vertexColors:true,color: "#a58062", roughness: .9 });
+  trunk.onBeforeCompile = wildsBarkRelief;
   return {
-    trunk: new THREE.MeshStandardMaterial({ map:bark,vertexColors:true,color: "#a58062", roughness: .9 }),
+    trunk,
     leaf: new THREE.MeshStandardMaterial({ ...foliage,color: "#429961", roughness: .72 }),
     youngLeaf: new THREE.MeshStandardMaterial({ ...foliage,color: "#78d872", emissive: "#1d6336", emissiveIntensity: .18, roughness: .68 }),
     flower: new THREE.MeshStandardMaterial({ color: "#d7a5ff", emissive: "#633c8f", emissiveIntensity: .24, roughness: .48 }),

@@ -79,3 +79,43 @@ test('the fin morph deforms the distal blade and keeps the boot pocket fixed', (
   assert.ok(blade > 20 && socket > 20);
   geometry.dispose();
 });
+
+test("the pull alternates, bends the elbow on recovery and turns the palm independently of the flutter",()=>{
+  for (const fps of [30,60,120]) {
+    const pose=createWildsExplorerSwimPose();
+    const left=pose.leftArm,right=pose.rightArm;
+    let reach=0,pull=0,fold=0,open=0,palm=0;
+    for(let frame=0;frame<fps*4;frame++){
+      writeWildsExplorerSwimPose(pose,-2,.22,30,0,1,1/fps);
+      if(frame<fps)continue;
+      reach=Math.max(reach,left.shoulder-right.shoulder);
+      pull=Math.max(pull,right.shoulder-left.shoulder);
+      fold=Math.max(fold,left.elbow);
+      open=Math.max(open,right.sweep);
+      palm=Math.max(palm,Math.abs(left.palm-right.palm));
+      assert.ok(left.elbow>0 && left.elbow<1.7 && left.shoulder<3);
+      assert.equal(left.reach,-right.reach);
+    }
+    assert.ok(reach>2.4 && pull>2.4 && fold>1.5 && open>.9 && palm>.8);
+    assert.equal(left,pose.leftArm);
+    assert.equal(right,pose.rightArm);
+  }
+});
+
+test("hovering hands scull, reduced motion keeps a steady pose and the stroke releases on land",()=>{
+  const pose=createWildsExplorerSwimPose();
+  const angles=new Set<number>();
+  for(let i=0;i<90;i++){
+    writeWildsExplorerSwimPose(pose,-3,0,Infinity,0,1,1/60);
+    angles.add(pose.leftArm.sweep);
+  }
+  assert.ok(angles.size>50);
+  for(let i=0;i<90;i++){
+    writeWildsExplorerSwimPose(pose,-3,.22,0,0,0,1/60);
+    assert.equal(pose.leftArm.shoulder,.91);
+    assert.equal(pose.rightArm.elbow,.66);
+    assert.equal(pose.rightArm.palm,.48);
+  }
+  for(let i=0;i<60;i++)writeWildsExplorerSwimPose(pose,undefined,0,Infinity,0,1,1/60);
+  assert.equal(pose.blend,0);
+});

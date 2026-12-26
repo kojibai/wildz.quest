@@ -27,7 +27,7 @@ import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
-import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "./wilds-explorer-footing";
+import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop } from "./wilds-explorer-footing";
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from './wilds-explorer-trousers';
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds-explorer-swim-pose";
@@ -328,6 +328,7 @@ export function WildsExplorer({
   onBootPlant,
   sceneFloorY = 0,
   remote = false,
+  opensInWater = false,
   detailed = !remote,
   remoteTravel,
   running = false,
@@ -355,9 +356,10 @@ export function WildsExplorer({
   style: ExplorerStyle;
   worldPosition: PlayState["player"];
   onBootPlant?: (x: number, z: number) => void;
-  groundSurfaceAt?: (x: number, z: number) => number;
+  groundSurfaceAt?: (x: number, z: number, loamOnly?: boolean) => number;
   sceneFloorY?: number;
   remote?: boolean;
+  opensInWater?: boolean;
   detailed?: boolean;
   remoteTravel?: MutableRefObject<{moving:boolean}>;
   running?: boolean;
@@ -479,6 +481,14 @@ export function WildsExplorer({
   const swimPivot = useMemo(() => new THREE.Vector3(), []);
   const finGeometry = useMemo(() => remote ? null : createWildsExplorerFin(), [remote]);
   const finFrame = useMemo(() => finGeometry ? { inverse: new THREE.Matrix4(), matrix: new THREE.Matrix4(), flex: new THREE.Mesh(finGeometry) } : null, [finGeometry]);
+  // Establish the instanced morph layout before shader preparation. A
+  // swimmer can enter directly on a cold restore, before the first kick.
+  useLayoutEffect(() => {
+    const mesh = fins.current;
+    if (!mesh || !finFrame) return;
+    mesh.setMorphAt(0, finFrame.flex);
+    mesh.setMorphAt(1, finFrame.flex);
+  }, [finFrame]);
   useEffect(() => () => finGeometry?.dispose(), [finGeometry]);
   const satchel = useRef<THREE.Group>(null);
   const scarf = useRef<THREE.Mesh>(null);
@@ -492,7 +502,7 @@ export function WildsExplorer({
   const groundGait = useMemo(createWildsExplorerGait, []);
   const gaitPose = useRef({ stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
   const bodyLoad = useRef({ flight: 0, rest: 0, plant: 0, slope: 0, drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
-  const footing = useRef({ sample: groundSurfaceAt, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
+  const footing = useRef({ sample: groundSurfaceAt, loam: undefined as ((x:number,z:number)=>number) | undefined, surface: undefined as ((x:number,z:number)=>number) | undefined, reach: NaN, grade: 0, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const stopPose = useRef({ active: false, elapsed: 0, lead: 0, impulse: 0, stagger: 0, lift: 0, sink: 0 });
   const footPose = useRef({ grade: NaN, leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
   const turnStep = useRef({phase:1, turn:0, lead:0});
@@ -708,10 +718,10 @@ export function WildsExplorer({
       spine.current.scale.y = sleeping || ledgePose ? 1 : 1 + breath;
       spine.current.scale.z = sleeping ? 1 + breath * .4 : 1;
     }
-    if (leftShoulder.current) leftShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? swing + looseArm : airborne ? -.42 : 0, swim.shoulder, wet);
-    if (rightShoulder.current) rightShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? -swing - looseArm * .71 : airborne ? -.42 : 0, swim.shoulder, wet);
-    if (leftElbow.current) leftElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest + Math.max(0, forearmSwing) * .67 : .08, swim.elbow, wet), 0, 0);
-    if (rightElbow.current) rightElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest + Math.max(0, -forearmSwing) * .67 : .08, swim.elbow, wet), 0, 0);
+    if (leftShoulder.current) leftShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? swing + looseArm : airborne ? -.42 : 0, swim.leftArm.shoulder, wet);
+    if (rightShoulder.current) rightShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? -swing - looseArm * .71 : airborne ? -.42 : 0, swim.rightArm.shoulder, wet);
+    if (leftElbow.current) leftElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest + Math.max(0, forearmSwing) * .67 : .08, swim.leftArm.elbow, wet), 0, 0);
+    if (rightElbow.current) rightElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest + Math.max(0, -forearmSwing) * .67 : .08, swim.rightArm.elbow, wet), 0, 0);
     if (jumping) {
       const progress = THREE.MathUtils.clamp((WILDS_JUMP_SPEED - jumpVelocity) / (2 * WILDS_JUMP_SPEED), 0, 1);
       writeWildsExplorerJumpArms(jumpArms, progress, swing, motion);
@@ -751,20 +761,23 @@ export function WildsExplorer({
         const { x, z } = worldPosition;
         const heading = facing.current;
         const floor = verticalTraversalRef?.current.worldY ?? 0;
-        if (contact.x !== x || contact.z !== z || contact.heading !== heading || contact.floor !== floor || contact.sample !== groundSurfaceAt) {
-          const width = WILDS_EXPLORER_HIP_HALF_WIDTH * scale;
-          const dx = width * Math.cos(heading), dz = -width * Math.sin(heading);
+        const loam = groundSurfaceAt && wildsFieldForScene(scene)?.visibleLoam;
+        if (contact.loam !== loam || contact.x !== x || contact.z !== z || contact.heading !== heading || contact.floor !== floor || contact.sample !== groundSurfaceAt) {
           const distance = Math.hypot(x - contact.x, z - contact.z);
           if (distance > .001 && distance <= 2.2 && Math.abs(floor - contact.floor) < .55) {
             contact.slope = THREE.MathUtils.clamp((floor - contact.floor) / distance, -.45, .45);
           } else if (!Number.isFinite(distance) || distance > 2.2 || contact.floor !== floor) contact.slope = 0;
           contact.x = x; contact.z = z; contact.heading = heading; contact.floor = floor; contact.sample = groundSurfaceAt;
           contact.left = contact.right = 0;
-          if (groundSurfaceAt && Math.abs(groundSurfaceAt(x, z) - floor) < .06) {
-            // Follow the admitted terrain under each foot. Elevated supports
-            // already supply a separate floor through vertical traversal.
-            contact.left = THREE.MathUtils.clamp((groundSurfaceAt(x - dx, z - dz) - floor) / scale, -.065, .13);
-            contact.right = THREE.MathUtils.clamp((groundSurfaceAt(x + dx, z + dz) - floor) / scale, -.065, .13);
+          contact.loam = loam;
+          contact.surface = undefined;
+          contact.reach = NaN;
+          const sampled = groundSurfaceAt?.(x,z,true) ?? NaN;
+          if (groundSurfaceAt && Math.abs((Number.isFinite(sampled) ? sampled : groundSurfaceAt(x,z)) - floor) < .0001) {
+            // Mountains and raised sites have their own surface above the
+            // terrain patch. Never pull a boot down through that support.
+            contact.surface = Number.isFinite(sampled) && loam && Math.abs(loam(x,z) - floor) < .145
+              ? loam : groundSurfaceAt;
           }
         }
         const hipY = hips.current.position.y - .06 + root.current.position.y / scale;
@@ -783,15 +796,41 @@ export function WildsExplorer({
             load.plant = side;
           }
         }
-        // Existing support heights establish the cross-slope. Use the
-        // already-observed grade for fore/aft placement without extra queries.
-        const grade = incline * motion;
-        const leftDrop = wildsSlopingAnkleDrop(hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - contact.left
-          - wildsWalkingFootLift(sway, -1, clearance) - (stop.lead > 0 ? stop.lift : 0), -reach, grade);
-        const rightDrop = wildsSlopingAnkleDrop(hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - contact.right
-          - wildsWalkingFootLift(sway, 1, clearance) - (stop.lead < 0 ? stop.lift : 0), reach, grade);
+        // Sample the two ankle targets on the displayed ground rather than
+        // estimating their heights from the previous walking direction.
+        let grade = incline * motion;
+        let left = contact.left - grade*reach, right = contact.right + grade*reach;
+        const surface = contact.surface;
+        if (surface) {
+          if (contact.reach !== reach) {
+            const cos = Math.cos(heading), sin = Math.sin(heading);
+            const dx = scale * (WILDS_EXPLORER_HIP_HALF_WIDTH*cos - reach*sin);
+            const dz = scale * (-WILDS_EXPLORER_HIP_HALF_WIDTH*sin - reach*cos);
+            const l = surface(x-dx,z-dz), r = surface(x+dx,z+dz);
+            const front = surface(x-.1*sin,z-.1*cos), back = surface(x+.1*sin,z+.1*cos);
+            if (Number.isFinite(l+r+front+back)) {
+              contact.reach = reach;
+              contact.left = THREE.MathUtils.clamp((l-floor)/scale,-.21,.21);
+              contact.right = THREE.MathUtils.clamp((r-floor)/scale,-.21,.21);
+              contact.grade = THREE.MathUtils.clamp((front-back)*5,-.58,.58);
+            }
+          }
+          if (contact.reach === reach) {
+            left = contact.left;
+            right = contact.right;
+            grade = contact.grade;
+          }
+        }
+        const leftTarget = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - left
+          - wildsWalkingFootLift(sway, -1, clearance) - (stop.lead > 0 ? stop.lift : 0);
+        const rightTarget = hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - right
+          - wildsWalkingFootLift(sway, 1, clearance) - (stop.lead < 0 ? stop.lift : 0);
+        const settle = wildsPelvisDrop(leftTarget, rightTarget, reach);
+        hips.current.position.y -= settle;
+        if (spine.current) spine.current.position.y -= settle;
+        const leftDrop = leftTarget - settle, rightDrop = rightTarget - settle;
         const strideChanged = pose.reach !== reach || pose.sway !== sway || pose.running !== running || pose.grade !== grade;
-        const soleAngle = grade ? Math.atan(grade) * .72 : 0;
+        const soleAngle = grade ? Math.atan(grade) : 0;
         if (pose.leftDrop !== leftDrop || strideChanged) {
           writeWildsRollingFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, leftDrop, -reach, -sway, running);
           leftBoot.current.rotation.x += soleAngle * (1 - Math.max(0, -sway));
@@ -866,11 +905,17 @@ export function WildsExplorer({
     const shoulderTravel = grounded && !aiming ? (1 - wet) * (1 - slide) : 0;
     if (leftShoulder.current) {
       writeWildsWalkingShoulder(leftShoulder.current.position, -1, swing, counter, shoulderTravel * (1 - leftPose.weight));
-      leftShoulder.current.rotation.y = grounded ? (.04 + swing * .13) * (1 - leftPose.weight) : 0;
+      leftShoulder.current.rotation.y = grounded ? (.04 + swing * .13) * (1 - leftPose.weight) : -swim.leftArm.yaw * wet * (1 - leftPose.weight);
     }
     if (rightShoulder.current) {
       writeWildsWalkingShoulder(rightShoulder.current.position, 1, swing, counter, shoulderTravel * (1 - rightPose.weight));
-      rightShoulder.current.rotation.y = grounded ? (-.04 + swing * .13) * (1 - rightPose.weight) : 0;
+      rightShoulder.current.rotation.y = grounded ? (-.04 + swing * .13) * (1 - rightPose.weight) : swim.rightArm.yaw * wet * (1 - rightPose.weight);
+    }
+    if (wet && !aiming) {
+      // Reach along the pitched torso without rotating the camera or the
+      // traversal frame. A hand action can take either arm independently.
+      if (leftShoulder.current) leftShoulder.current.position.y += .052*wet*swim.leftArm.reach*(1-leftPose.weight);
+      if (rightShoulder.current) rightShoulder.current.position.y += .052*wet*swim.rightArm.reach*(1-rightPose.weight);
     }
     if (sleeping) {
       if (leftShoulder.current) leftShoulder.current.rotation.set(.03, 0, -.15);
@@ -879,8 +924,8 @@ export function WildsExplorer({
       if (rightElbow.current) rightElbow.current.rotation.x = .14;
     } else {
       const relaxedSpread = grounded ? .076 + Math.abs(swing) * .045 : jumping ? jumpArms.spread : 0;
-      if (leftShoulder.current) leftShoulder.current.rotation.z = -(relaxedSpread + swing * .08 * shoulderTravel + swim.sweep * wet + .57 * slide) * (1 - leftPose.weight);
-      if (rightShoulder.current) rightShoulder.current.rotation.z = (relaxedSpread - swing * .08 * shoulderTravel + swim.sweep * wet + .46 * slide) * (1 - rightPose.weight);
+      if (leftShoulder.current) leftShoulder.current.rotation.z = -(relaxedSpread + swing * .08 * shoulderTravel + swim.leftArm.sweep * wet + .57 * slide) * (1 - leftPose.weight);
+      if (rightShoulder.current) rightShoulder.current.rotation.z = (relaxedSpread - swing * .08 * shoulderTravel + swim.rightArm.sweep * wet + .46 * slide) * (1 - rightPose.weight);
     }
     const torso = spine.current;
     if (!aiming && !sleeping && torso && (leftAction?.target && leftPose.weight || rightAction?.target && rightPose.weight)) {
@@ -946,6 +991,18 @@ export function WildsExplorer({
     if(leftWrist.current)leftWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY + swing * .17 * (1 - leftPose.weight),0);
     if (calling && rightWrist.current) rightWrist.current.rotation.set(.74*reach.current,0,0);
     else if(rightWrist.current)rightWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY + swing * .17 * (1 - rightPose.weight),0);
+    if (wet && !aiming) {
+      if (leftWrist.current) {
+        const free = wet * (1 - leftPose.weight);
+        leftWrist.current.rotation.x = swim.leftArm.wrist * free;
+        leftWrist.current.rotation.y -= swim.leftArm.palm * free;
+      }
+      if (rightWrist.current) {
+        const free = wet * (1 - rightPose.weight);
+        rightWrist.current.rotation.x = swim.rightArm.wrist * free;
+        rightWrist.current.rotation.y += swim.rightArm.palm * free;
+      }
+    }
     writeExplorerFruitGrip(leftWrist.current, leftFruit.current, leftAction?.gather, leftPose.weight);
     writeExplorerFruitGrip(rightWrist.current, rightFruit.current, rightAction?.gather, rightPose.weight);
     if (ledge && ledgePose && torso) {
@@ -1083,7 +1140,7 @@ export function WildsExplorer({
         <span aria-hidden="true" className="wilds-sleep-cue" data-still={readability.motionScale === 0}><i>z</i><i>z</i></span>
       </Html> : null}
       {!remote ? <ExplorerScubaKit accent={appearance.outfitPrimary} kitRef={scubaKit} /> : null}
-      {finGeometry ? <instancedMesh name="wilds-scuba-fins" ref={fins} args={[finGeometry, undefined, 2]} frustumCulled={false} visible={false}>
+      {finGeometry ? <instancedMesh name="wilds-scuba-fins" ref={fins} args={[finGeometry, undefined, 2]} frustumCulled={false} visible={opensInWater}>
         <meshStandardMaterial vertexColors roughness={.51} metalness={.05} />
       </instancedMesh> : null}
     </group>

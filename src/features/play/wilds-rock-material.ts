@@ -93,7 +93,13 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       // the same height field and fade out at subpixel scale.
       float vein = smoothstep(.92,.995,cos(shelf-1.04)) * (1. - smoothstep(.27,1.65,fwidth(shelf)));
       diffuseColor.rgb *= (1.16 - fissure*.44 + vein*.69) * mix(vec3(1.),vec3(.61,1.29,.47),lichen);
-      diffuseColor.rgb += vec3(.031,.061,.012)*lichen;
+      // Darken fissures beneath lichen, leaving a pale rim on the mineral.
+      float lichenRim = 4. * lichen * (1. - lichen);
+      diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
+      diffuseColor.rgb *= 1. - .38*lichen*fissure;
+    `).replace("#include <roughnessmap_fragment>", `
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen));
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

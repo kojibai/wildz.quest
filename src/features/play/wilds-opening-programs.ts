@@ -3,6 +3,7 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { createWildsAmbientFishMaterial } from "./wilds-ambient-fish";
 import { createWildsAmbientBirdMaterial } from "./wilds-ambient-birds";
+import { wildsBarkRelief } from "./wilds-natural-material";
 import { weatherWildsStone } from "./wilds-rock-material";
 import { createWildsWaterSurface } from "./wilds-water-surface";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
@@ -53,7 +54,7 @@ function outdoorPrograms(coat: Compile) {
   add(standard({ map, vertexColors: true, side }));
   add(createWildsMonumentStoneMaterial(map));
   add(createWildsFlowMaterial(time));
-  add(standard({ map, vertexColors: true }), "instances");
+  add(standard({ map, vertexColors: true }), "instances", wildsBarkRelief);
   add(standard({ map, vertexColors: true }), "instances", weatherWildsStone);
   add(standard({ map, vertexColors: true, side, alphaTest: .42 }), "instances", breeze.canopy);
   const flowers = standard({ side, vertexColors: true }), grass = standard({ map, side, vertexColors: true, alphaTest: .36 });
@@ -126,4 +127,21 @@ export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, c
   }
   void submit().catch(stop);
   return stop;
+}
+
+// These two material variants come and go as small landmarks stream.
+// Keep their program references across boundaries. Nothing is added to the
+// scene or uploaded as geometry. The normal idle queue submits one at a time.
+export function createWildsTravelPrograms() {
+  const geometry = new THREE.BufferGeometry(), map = new THREE.Texture();
+  const wood = new THREE.MeshStandardMaterial({ map });
+  wood.onBeforeCompile = wildsBarkRelief;
+  const pool = new THREE.MeshPhysicalMaterial({ clearcoat: .8 });
+  const meshes = [new THREE.Mesh(geometry, wood), new THREE.Mesh(geometry, pool)];
+  return { meshes, dispose() {
+    wood.dispose();
+    pool.dispose();
+    map.dispose();
+    geometry.dispose();
+  }};
 }

@@ -31,7 +31,7 @@ type Route = { points: readonly { x: number; z: number }[] };
 // A 9 x 4 strip covers even the widest streamed patch (108 m * .008).
 // Samples snap to the weather field, never to the camera. Both axes
 // interpolate in the existing terrain vertex pass, including patch seams.
-export function createGroundWeather(routes: readonly Route[] = []) {
+export function createGroundWeather(routes: readonly Route[] = [], shade?: { map: THREE.DataTexture; transform: THREE.Vector2 }) {
   // Project the atlas routes into the existing ground pass. Upload just
   // segments touching this patch so distant meadows skip the loop.
   const paths = routes.flatMap(({ points }) => points.slice(1).map((b, i) => ({ a: points[i]!, b })));
@@ -107,7 +107,9 @@ export function createGroundWeather(routes: readonly Route[] = []) {
     for (let i = first * 4; i < until * 4; ++i) snow.value[i] = depths[i]!;
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
-    Object.assign(shader.uniforms, { seabedTime: tide, wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
+    Object.assign(shader.uniforms, {
+      rootShade: { value: shade?.map ?? null }, shadeTransform: { value: shade?.transform ?? null },
+      seabedTime: tide, wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
       groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
     shader.vertexShader = `
       uniform vec4 groundDamp[9];
@@ -140,6 +142,8 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       varying float soilDamp;
       varying vec3 vSoil;
       uniform vec2 wildsPatch;
+      uniform sampler2D rootShade;
+      uniform vec2 shadeTransform;
       uniform vec4 wildsPaths[${Math.max(1, paths.length)}];
       uniform int wildsPathCount;
       uniform float wildsPathLight, seabedTime;
@@ -168,6 +172,10 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       diffuseColor.rgb += vec3(.074,.053,.022) * (.44 + grain) * (1. - meadow);
       #ifdef USE_MAP
         diffuseColor.rgb += vec3(.065,.155,.029) * meadow * moss * (.46 + grain);
+        // Warm exposed grass and cool pockets of moss share the two
+        // world-locked loam octaves. Let the underlying soil show through.
+        float turf = smoothstep(.12,.86,moss + .57*patchiness);
+        diffuseColor.rgb *= mix(vec3(1.),mix(vec3(1.36,1.03,.71),vec3(.77,1.28,1.19),turf),meadow);
       #endif
       float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
@@ -184,7 +192,8 @@ export function createGroundWeather(routes: readonly Route[] = []) {
         float bend = sin(dot(p,vec2(55.,-34.)) + seabedTime * .43);
         float a = sin(dot(p,vec2(89.,144.)) + bend + seabedTime * .31);
         float b = sin(dot(p,vec2(-144.,55.)) + a - seabedTime * .53);
-        float caustic = 1. - smoothstep(.0,.24,abs(a + b + .36*bend));
+        float focus = abs(a + b + .36*bend);
+        float caustic = (1. - smoothstep(.0,.17,focus)) * (1. - smoothstep(.22,.9,fwidth(focus)));
         vec3 bed = mix(vec3(.34,.38,.26),vec3(.043,.127,.15),smoothstep(.06,.72,patchiness));
         bed *= .65 + grain + .08*ripple + caustic * .68 * (1.-smoothstep(1.,8.,-vSoil.z));
         diffuseColor.rgb = mix(diffuseColor.rgb,bed,smoothstep(.0,.62,-vSoil.z));
@@ -205,6 +214,10 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
+      // Broad sky occlusion and tight contact at the foot of a plant or stone.
+      // The directional shadow and illuminated trail stay independent.
+      float shelter = texture2D(rootShade, vSoil.xy * shadeTransform.x + shadeTransform.y).r;
+      diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
       normal = wildsRelief(normal, -vViewPosition, grain * .016 * (1. - .76 * cover));

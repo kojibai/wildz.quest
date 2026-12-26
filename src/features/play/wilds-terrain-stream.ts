@@ -1,3 +1,4 @@
+import { GROUND_CLEARANCE } from "./wilds-natural-form";
 import type { WildsWorldAddress } from "./wilds-world-address";
 import { originKey, sameOrigin } from "./wilds-world-frame";
 import { wildsConstructionGradingPads, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from "./wilds-construction-terrain";
@@ -73,7 +74,9 @@ export function createWildsTerrainPatchStream() {
     const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
     const uvs = new Float32Array(count * 2), colors = new Float32Array(count * 3);
     const indices = count > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
-    let base = 0, cursor = 0;
+    const width = radius * 2 + 1;
+    const starts = new Uint32Array(tiles.size + 1);
+    let base = 0, cursor = 0, slot = 0;
     for (const tile of tiles.values()) {
       const src = tile.positions;
       for (let i = 0, j = base * 3; i < src.length; i += 3, j += 3) {
@@ -86,9 +89,27 @@ export function createWildsTerrainPatchStream() {
       uvs.set(tile.uvs, base * 2);
       for (let i = 0; i < tile.indices.length; i++) indices[cursor++] = base + tile.indices[i];
       base += tile.count;
+      starts[++slot] = base;
     }
     previous = tiles;
     lastGrade = grade;
-    return { positions, normals, colors, uvs, indices, reused };
+    // Render-only contact sampler. Index the actual displayed triangle,
+    // including finer foundation grids, without raycasting or resampling
+    // terrain. Supports and traversal continue to own physical elevation.
+    function visibleLoam(x: number, z: number) {
+      const tx = (x - ox) / SIZE, tz = (z - oz) / SIZE;
+      if (!(tx >= 0 && tz >= 0 && tx < width && tz < width)) return NaN;
+      const ix = Math.floor(tx), iz = Math.floor(tz), tile = iz * width + ix;
+      const stride = Math.sqrt(starts[tile+1] - starts[tile]);
+      const u = (tx-ix)*(stride-1), v = (tz-iz)*(stride-1);
+      const col = Math.floor(u), row = Math.floor(v);
+      const a = (starts[tile] + row*stride + col)*3 + 1;
+      const du = u-col, dv = v-row;
+      const sw = positions[a+3*stride], ne = positions[a+3];
+      return (du+dv <= 1
+        ? positions[a]*(1-du-dv) + sw*dv + ne*du
+        : positions[a+3*stride+3]*(du+dv-1) + sw*(1-du) + ne*(1-dv)) - GROUND_CLEARANCE;
+    }
+    return { positions, normals, colors, uvs, indices, reused, visibleLoam };
   };
 }

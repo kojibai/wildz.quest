@@ -31,7 +31,7 @@ function bubbleMap() {
 }
 
 export function WildsUnderwaterAtmosphere({
-  vertical, surfaceY, flow, player, floor, companion,
+  vertical, surfaceY, flow, player, floor, companion, opensInWater = false,
   cameraSubmergedRef,
   qualityProfile,
   surfaceFog,
@@ -42,6 +42,7 @@ export function WildsUnderwaterAtmosphere({
   player: {x:number;z:number};
   floor: number;
   companion?: import("./wilds-presence-motion").WildsPresenceMotion["companion"];
+  opensInWater?: boolean;
   vertical: MutableRefObject<WildsVerticalTraversalState>;
   surfaceY: number;
   flow: ReturnType<typeof localWaterFlow>;
@@ -91,10 +92,16 @@ export function WildsUnderwaterAtmosphere({
     const swimmer = vertical.current;
     const weather = wildsFieldForScene(scene)?.weather;
     const storm = surfaceFogNear > 2 ? stormStrength(weather) : 0;
-    if (!target && dry.current && swimmer.layer !== "water" && !storm) return;
+    // Match the same altitude band and rain-dependent base as the cloud
+    // shader. Mist softens the slope in front of the denser cloud volume.
+    const eyeY = floor + camera.position.y;
+    const cloud = surfaceFogNear > 2
+      ? THREE.MathUtils.smoothstep(eyeY, 10 - 3 * (weather?.precipitation ?? 0), 15)
+        * (1 - THREE.MathUtils.smoothstep(eyeY, 19, 26)) : 0;
+    if (!target && dry.current && swimmer.layer !== "water" && !storm && !cloud) return;
     mix.current = THREE.MathUtils.damp(mix.current, target, 32, delta);
     if (Math.abs(mix.current - target) < .001) mix.current = target;
-    dry.current = mix.current === 0 && !storm;
+    dry.current = mix.current === 0 && !storm && !cloud;
     if (swimmer.layer === "water") {
       writeDiveSample(dive, swimmer, surfaceY, flow, weather,
         !!target && !qualityProfile.reducedMotion);
@@ -113,8 +120,8 @@ export function WildsUnderwaterAtmosphere({
     if (scene.background instanceof THREE.Color) scene.background.copy(blendedSky);
     if (scene.fog instanceof THREE.Fog) {
       scene.fog.color.copy(blendedFog);
-      scene.fog.near = THREE.MathUtils.lerp(surfaceFogNear * (1 - .65 * storm), UNDERWATER_FOG_NEAR, amount);
-      scene.fog.far = THREE.MathUtils.lerp(surfaceFogFar * (1 - .42 * storm), UNDERWATER_FOG_FAR - 4 * depth, amount);
+      scene.fog.near = THREE.MathUtils.lerp(surfaceFogNear * (1 - .65 * Math.max(storm, cloud)), UNDERWATER_FOG_NEAR, amount);
+      scene.fog.far = THREE.MathUtils.lerp(surfaceFogFar * (1 - .42 * Math.max(storm, cloud)), UNDERWATER_FOG_FAR - 4 * depth, amount);
     }
     gl.toneMappingExposure = THREE.MathUtils.lerp(1.08, 0.76, amount);
     if (fill.current) {
@@ -146,7 +153,7 @@ export function WildsUnderwaterAtmosphere({
 
   return <group name="wilds-underwater-atmosphere">
     <ambientLight color="#72d8ce" intensity={0} ref={fill} />
-    <points frustumCulled={false} ref={particles} visible={false}>
+    <points frustumCulled={false} ref={particles} visible={opensInWater}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>

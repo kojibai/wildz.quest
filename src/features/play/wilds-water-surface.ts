@@ -134,11 +134,14 @@ export function createWildsWaterSurface(river = false) {
             diffuseColor.rgb *= mix(vec3(.23,.64,.86),vec3(1.12,1.19,1.13),through);
             diffuseColor.a *= 1. - .29*through.g;
             if (depth < .48) {
+              // A receding wash leaves a ragged second line over shallow sand.
               float wash = depth - .12 - .056*crest - .035*chop - .023*facets;
+              float bubbles = smoothstep(.18,.92,.54*capillary + .46*ripple + .32*fleck);
+              float fringe = (1. - smoothstep(.008,.086,abs(wash+.064))) * bubbles;
               float lace = (1. - smoothstep(.006,.055,abs(wash))) * smoothstep(-.39,.57,facets+.21*chop);
-              float foam = lace * smoothstep(.0,.055,depth) * detail;
+              float foam = (.88*lace+.66*fringe) * smoothstep(.0,.055,depth) * detail;
               diffuseColor.a = max(diffuseColor.a,foam*.84);
-              wildsFoam += .62*foam;
+              wildsFoam += .83*foam;
             }
           }
           // Break up reflected highlights using the same local wave normals.
@@ -200,7 +203,11 @@ export function createWildsWaterSurface(river = false) {
           }
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
           // Facets reflect the sky more strongly on their leeward faces.
-          float fresnel = .038 + .92 * grazing * grazing * (.65 + .35*grazing);
+          float fresnel = .035 + .94 * grazing * grazing * (.42 + .58*grazing);
+          // Small facets catch the bright sky between the larger reflected
+          // waves. Use their existing normals, without a second mirror pass.
+          float glancing = smoothstep(.51,.91,grazing);
+          skyLight *= vec3(.81,.94,1.04) + .20 * glancing;
           outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           outgoingLight += wildsFoam * skyLight;

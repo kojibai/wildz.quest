@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import * as THREE from "three";
+import { wildsReliefGLSL } from "./wilds-natural-form";
 import { branchAtlas, grassAtlas } from "./wilds-plant-atlas";
 type Role="bark"|"leaf"|"skin"|"canopy"|"grass"|"trunk";
 const textures=new Map<Role,THREE.DataTexture>();
@@ -24,9 +25,10 @@ export function createWildsNaturalTextureData(role: Role) {
         const phase = (x+drift+dx*knot)*Math.PI/64;
         const fold = Math.sin(phase*11 + Math.sin(phase*4) + .36*noise);
         const split = Math.max(0,fold);
-        const grain = .71 + .17*noise + .082*Math.sin(phase*37)
+        const scales = Math.sin(phase*23 + Math.sin(y*.26+fold) + .47*noise);
+        const grain = .72 + .17*noise + .082*Math.sin(phase*37) + .075*scales
           - .38*split*split*split*split - .22*knot;
-        const moss = Math.max(0,.93 - y*.034 + .22*fold);
+        const moss = Math.max(0,.98 - y*.035 + .21*fold + .33*scales);
         const i = (y*size+x)*4;
         data[i] = Math.max(0,grain-.29*moss)*255;
         data[i+1] = Math.min(1,grain+.12*moss)*255;
@@ -67,3 +69,14 @@ export function useWildsNaturalTexture(role:Role) {
     textures.set(role,texture);return texture;
   },[role]);
 }
+
+// The red channel follows the deep splits between the plates of bark.
+// Tilt the lighting normal using the existing sample, keeping the silhouette
+// and the tree's physical radius independent of the grain.
+export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = shader => {
+  shader.fragmentShader = wildsReliefGLSL + shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+    #include <normal_fragment_maps>
+    #ifdef USE_MAP
+      normal = wildsRelief(normal, -vViewPosition, .022 * sampledDiffuseColor.r);
+    #endif`);
+};

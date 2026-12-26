@@ -74,7 +74,7 @@ void main() {
   vec3 shade = mix(uZenith, uMist, .52) * (.67 - .24 * uRain);
   vec3 lit = mix(uMist, vec3(1.), .5 * (1. - uNight)) + uGlow * (.64 + towardSun * .68);
   vec4 sum = vec4(0.);
-  float first = end;
+  float depthMoment = 0.;
   for (int i=0; i<CLOUD_STEPS; ++i) {
     float t = start + (float(i) + .5) * stepSize;
     vec3 p = eye + t * ray;
@@ -82,7 +82,7 @@ void main() {
     if (density <= .0) continue;
     float extinction = density * smoothstep(uClearance, uClearance + 7., t) * (1. - smoothstep(34., 51., t));
     float a = (1. - exp(-extinction * stepSize * 1.34)) * (1. - sum.a);
-    if (a > .025) first = min(first, t);
+    depthMoment += t * a;
     if (a <= .0) continue;
     float rim = clamp(.46 + 2.7 * (density - cloud(p + uLight * 2.3)) + (p.y - 17.) * .046, 0., 1.);
     vec3 color = mix(shade, lit, rim) + uGlow * towardSun * (1. - smoothstep(.0,.12,density)) * .46;
@@ -90,8 +90,13 @@ void main() {
     if (sum.a > .975) break;
   }
   if (sum.a < .004) discard;
-  // Keep nearer peaks, foliage and the explorer in front of the bank.
-  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (ray * first), 1.);
+  // Place the blended bank at its opacity-weighted depth. A single
+  // wisp in front of a tree must not paint the entire bank over it.
+  // When surrounded by cloud, the distance fog covers the near part.
+  // Put the opaque core behind the misted ridgeline to avoid a hard cut.
+  float immersed = smoothstep(10. - 3. * uRain, 15., eye.y) * (1. - smoothstep(19., 26., eye.y));
+  float bankDepth = mix(depthMoment / sum.a, end, immersed * smoothstep(.20, .92, sum.a));
+  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (ray * bankDepth), 1.);
   gl_FragDepth = .5 * clip.z / clip.w + .5;
   gl_FragColor = vec4(sum.rgb / sum.a, sum.a);
   #include <tonemapping_fragment>

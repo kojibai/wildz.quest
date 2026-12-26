@@ -119,7 +119,9 @@ export function WildsCelestialSky({
     const weather = wildsFieldForScene(scene)?.weather;
     if (clouds.current) {
       clouds.current.uniforms.uRain!.value = weather?.precipitation ?? 0;
-      clouds.current.uniforms.uClearance!.value = combat ? camera.position.length() + 2.2 : 2;
+      // At summit height the camera can sit inside a cloud. Leave the
+      // character and nearby vegetation in clear air as the camera orbits.
+      clouds.current.uniforms.uClearance!.value = combat ? camera.position.length() + 2.2 : THREE.MathUtils.clamp(camera.position.length() + 1.5, 2, 9);
     }
     if (weather && !qualityProfile.reducedMotion) {
       const dt = Math.min(delta, .05) * .21;
@@ -161,7 +163,9 @@ export function WildsCelestialSky({
           vertexShader={SKY_VERTEX_SHADER}
         />
       </mesh>
-      <mesh name="mountain-cloud-banks" renderOrder={-898} frustumCulled={false} raycast={() => null}>
+      {/* The foothill blend writes depth at -2. Composite mist over the
+          ridge and its trees together, before the water and other effects. */}
+      <mesh name="mountain-cloud-banks" renderOrder={-1} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 16, 8]} />
         <shaderMaterial ref={clouds} transparent depthWrite={false} side={THREE.BackSide}
           defines={steps} uniforms={cloudUniforms} vertexShader={CLOUD_VERTEX} fragmentShader={CLOUD_FRAGMENT} />

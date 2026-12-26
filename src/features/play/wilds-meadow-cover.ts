@@ -33,7 +33,12 @@ export function placeMeadowCover(mesh: THREE.InstancedMesh, ground: THREE.Buffer
     const angle = (seed >>> 24) * .02454;
     const sin = Math.sin(angle)*size, cos = Math.cos(angle)*size;
     const height = size*(.41 + ((seed >>> 4) & 255)*.00099);
-    matrix.set(cos,0,sin,px, 0,height,0,y-GROUND_CLEARANCE-.022, -sin,0,cos,pz, 0,0,0,1);
+    // Shear the roots onto the supporting triangle while keeping growth
+    // vertical. Wide fans no longer hang over the downhill edge.
+    const dx = (u+v <= 1 ? positions[c+1]-positions[a+1] : positions[d+1]-positions[b+1]) / step;
+    const dz = (u+v <= 1 ? positions[b+1]-positions[a+1] : positions[d+1]-positions[c+1]) / step;
+    matrix.set(cos,0,sin,px, dx*cos-dz*sin,height,dx*sin+dz*cos,y-GROUND_CLEARANCE-.022,
+      -sin,0,cos,pz, 0,0,0,1);
     mesh.setMatrixAt(count++,matrix);
   }
   mesh.count = count;

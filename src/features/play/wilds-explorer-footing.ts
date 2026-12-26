@@ -30,8 +30,17 @@ export function writeWildsRollingFoot(
 ) {
   const travel = Math.min(1, Math.max(-1, forward / (running ? .22 : .2)));
   const roll = travel * travel * (travel > 0 ? .14 : -.24) - .14 * Math.max(0, swing);
-  const pivot = roll > 0 ? .065 : -.18;
-  const lift = pivot * Math.sin(roll) + WILDS_EXPLORER_BOOT_SOLE * (Math.cos(roll) - 1);
+  // Project the curved sole onto the contact plane. During a roll the
+  // load moves between the lower latitude rings of wildsExplorerBootGeometry.
+  // A fixed pivot at the toe or heel leaves daylight beneath the boot.
+  const sin = Math.sin(roll), cos = Math.cos(roll);
+  const along = .17 * Math.abs(sin);
+  const lift = Math.max(0, Math.max(
+    WILDS_EXPLORER_BOOT_SOLE * cos,
+    .0455 * .92387953 * cos + along * .38268343,
+    (.0455 * cos + along) * Math.SQRT1_2,
+    .0455 * .38268343 * cos + along * .92387953
+  ) - .055 * sin - WILDS_EXPLORER_BOOT_SOLE);
   writeWildsExplorerFoot(thigh, shin, boot, drop - lift, forward);
   boot.x += roll;
 }
@@ -91,4 +100,13 @@ export function writeWildsStopPose(
   pose.lift = arc * (running ? .047 : .032) * Math.min(1, 3 * Math.abs(pose.lead));
   pose.sink = arc * (1 - t) * (running ? .047 : .027);
   if (t === 1) pose.active = false;
+}
+
+/** Lower the pelvis only by the amount needed for the more extended ankle.
+ * The other knee absorbs the shift. Do not lengthen the leg or move the
+ * player's physical root, camera or collision surface. */
+export function wildsPelvisDrop(left: number, right: number, reach: number) {
+  const length = WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN - .001;
+  const available = Math.sqrt(Math.max(0, length * length - reach * reach));
+  return Math.max(0, Math.max(left, right) - available);
 }

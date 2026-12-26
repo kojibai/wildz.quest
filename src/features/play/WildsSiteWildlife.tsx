@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createGathering, createVisitor, maxVisitors, sightingHabitat, writeGathering, writeVisitor } from "./wilds-sightings";
@@ -43,6 +43,9 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
     visitor:createVisitor(),group:createGathering(),body:new THREE.Object3D(),
     tint:new THREE.Color(),point:new THREE.Vector3(),alarm:0,site:"",caption:""
   }),[]);
+  // A hidden pool must already have the instance color layout when the
+  // background compiler sees it, before the first visitor enters range.
+  useLayoutEffect(() => { mesh.current?.setColorAt(0,work.tint); },[work]);
   useFrame(({scene},dt)=>{
     const batch=mesh.current;
     if(!batch)return;

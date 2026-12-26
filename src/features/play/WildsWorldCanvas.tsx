@@ -741,16 +741,21 @@ function WildsScene({
   const wingBonusPercent=useMemo(()=>wings?craftsmanship(wings).flightBonusPercent:0,[wings]);
   const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
   const swimming = aquaticPresentation.scubaVisible && aerialCapabilities.includes("swim");
+  // Before the traversal frame has run, the admitted aquatic presentation
+  // already identifies a water start. Expose just those materials to the
+  // opening compile. Frame subscribers own visibility from the first draw.
+  const [opensInWater] = useState(swimming);
   const sleepingBed = useMemo(() => {
     const marker = state.playerBedRest;
     if (!livingWorld || !marker || state.playerBreaths?.mode !== "bed" || swimming) return null;
     const bed = resolveWildsConstructionFunction(livingWorld, marker.componentId, "bed");
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
-  const outdoorSurfaceAt = useCallback((x: number, z: number) => {
+  const outdoorSurfaceAt = useCallback((x: number, z: number, loamOnly = false) => {
     const terrainY = frameHeight(x, z, state.player.origin);
     const ground = Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
-    return arenaFloorY(siteSpace.spaceId, x, z, ground);
+    const floor = arenaFloorY(siteSpace.spaceId, x, z, ground);
+    return loamOnly && terrainY !== floor ? NaN : floor;
   }, [siteRuntime, siteSpace.spaceId, state.player.origin]);
   const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
   const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,
@@ -882,7 +887,7 @@ function WildsScene({
       {(!interior || hasSky.current) && <WildsCelestialSky paused={interior} expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
-      <WildsUnderwaterAtmosphere player={state.player} floor={activeFloorY}
+      <WildsUnderwaterAtmosphere opensInWater={opensInWater} player={state.player} floor={activeFloorY}
         companion={swimming && !suspended && !state.battle ? presenceMotion?.companion : undefined}
         vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
@@ -971,7 +976,7 @@ function WildsScene({
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer opensInWater={opensInWater} onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={activeAppearance?.palette}
           aerialStateRef={aerialStateRef}
           verticalTraversalRef={verticalTraversalRef}

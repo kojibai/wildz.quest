@@ -87,11 +87,14 @@ export function createWildsGrassGeometry() {
     const angle = blade * GOLDEN_ANGLE;
     const age = Math.sqrt((blade + .5) / 6);
     const x = Math.cos(angle), z = Math.sin(angle);
-    const width = .57 - age*.12;
+    const width = .62 - age*.115;
     for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] as const) {
-      const radius = age*.46 + v*age*age*.47;
+      const radius = age*.59 + v*age*age*.54;
       const side = (u*2-1)*width*(.83+.26*v);
-      positions.push(x*radius-z*side,v*(1.33-age*.69),z*radius+x*side);
+      // Peripheral fans form small satellite clumps instead of a uniform
+      // ring. Their roots stay on the original contact plane.
+      const drift = blade % 2 ? age*.28 : -age*.16;
+      positions.push(x*radius-z*side+drift,v*(1.33-age*.69),z*radius+x*side);
       const light = v ? 1.34-.23*age : .42;
       colors.push(light*(.83+.18*x),light,light*.69);
       uvs.push(u,v);

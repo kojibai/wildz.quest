@@ -1,4 +1,5 @@
 import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { prepareWildsShadowPrograms } from "./wilds-shadow-programs";
 import { releaseOpeningPrograms } from "./wilds-opening-programs";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 
@@ -24,7 +25,7 @@ export function scheduleFirstDrawWork(runtime: Pick<Window, "queueMicrotask" | "
  * completion without reflecting uniforms or reading mutable material state.
  * The normal renderer still owns the first full draw and world readiness. */
 export function prepareWildsFirstDraw(
-  renderer: Pick<WebGLRenderer, "extensions" | "compile" | "getContext" | "info">,
+  renderer: Pick<WebGLRenderer, "extensions" | "compile" | "getContext" | "info" | "shadowMap" | "getRenderTarget" | "setRenderTarget">,
   scene: Scene,
   camera: Camera,
   schedule: (task: () => void) => () => void,
@@ -35,14 +36,18 @@ export function prepareWildsFirstDraw(
   let cancelled = false, finished = false;
   let cancelScheduled: (() => void) | undefined;
   let pending: WebGLProgram[] = [];
+  let releaseShadows: (() => void) | undefined;
   const finish = (linked = false) => {
     if (cancelled || finished) return;
     finished = true;
     releaseOpeningPrograms(renderer);
     pending = [];
-    onPrepared(linked);
+    // The first draw is queued by onPrepared. Keep these references alive
+    // until the real depth materials can acquire the linked programs.
+    try { onPrepared(linked); }
+    finally { if (releaseShadows) queueMicrotask(releaseShadows); }
   };
-  const stop = () => { cancelled = true; cancelScheduled?.(); pending = []; };
+  const stop = () => { cancelled = true; cancelScheduled?.(); pending = []; releaseShadows?.(); };
   try {
     if (!renderer.extensions.has("KHR_parallel_shader_compile")) { finish(); return stop; }
     const extension = renderer.extensions.get("KHR_parallel_shader_compile") as KHR_parallel_shader_compile | null;
@@ -94,6 +99,7 @@ export function prepareWildsFirstDraw(
           renderer.compile(scene, camera);
         }
         releaseOpeningPrograms(renderer);
+        releaseShadows = prepareWildsShadowPrograms(renderer, scene, camera);
         pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram).filter(Boolean);
         // No draw is scheduled while the GPU is preparing. Submit now
         // instead of relying on the browser to flush on another frame.
@@ -154,7 +160,8 @@ export function prewarmWildsSceneShadersCooperatively(
   signal: AbortSignal,
   schedule: (task: () => void) => () => void,
   onComplete: () => void,
-  transmission: boolean | "auto" = true
+  transmission: boolean | "auto" = true,
+  travel: readonly Object3D[] = []
 ): () => void {
   let cancelled = false, finished = false, index = 0;
   let cancelScheduled: (() => void) | undefined;
@@ -187,6 +194,9 @@ export function prewarmWildsSceneShadersCooperatively(
       const renderable = object as Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
       if (renderable.isMesh || renderable.isPoints || renderable.isLine || renderable.isSprite) objects.push(object);
     });
+    // Attach no placeholders to the playable scene. These owned scratch
+    // materials outlive this batch and release with the world canvas.
+    objects.unshift(...travel);
     // compile(source, camera, scene) retains the actual world's lights, fog,
     // environment, and object flags without moving or cloning scene children.
     const source = new Object3D();
@@ -206,7 +216,7 @@ export function prewarmWildsSceneShadersCooperatively(
           const candidate = objects[index++]!;
           let root = candidate;
           while (root.parent) root = root.parent;
-          if (root === scene) { object = candidate; break; }
+          if (root === scene || travel.includes(candidate)) { object = candidate; break; }
         }
         if (!object) { finish(); return; }
         source.traverse = visit => { visit(object!); };

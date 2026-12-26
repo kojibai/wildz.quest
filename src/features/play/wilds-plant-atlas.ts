@@ -41,14 +41,17 @@ export function branchAtlas() {
   for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
     const i = (y*size+x)*4;
     const d = Math.abs(x-63.5);
-    const lateral = y - d*.69 - (x<64 ? 2 : 0);
+    const lateral = y - d*.69 - (x<64 ? 5 : 0) + 3*Math.sin(d*.09+y*.06);
     const pair = Math.floor(lateral/16);
-    const span = (pair>=0 && pair<7) ? 61 - 3*(pair-2)**2 : 0;
+    const span = (pair>=0 && pair<7) ? 63 - 3*(pair-2)**2 - 7*noise(pair+(x<64?13:0)) : 0;
     const u = Math.min(1,d/Math.max(1,span));
     const mid = lateral - 16*pair - 7 + 3*u*u;
     const edge = 7.6 * Math.sqrt(Math.max(0,4*u*(1-u))) - Math.abs(mid) - .65*noise(i);
     const alpha = Math.max(4-d,edge);
-    const light = 162 + y*.44 + u*21 + 18*noise(i) + (mid>0 ? 9 : -9)
+    // Secondary veins curve away from each leaflet's central ridge.
+    const vein = (d - Math.abs(mid)*.81 + 8) % 6 < 1.1;
+    const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 16 : -13)
+      + (vein ? 16 : 0) + 23*(noise(pair+31)-.5)
       + (Math.abs(mid)<.85 ? 22 : 0) - (d<3 ? 32 : 0);
     pixels[i] = byte(light*(d<3 ? 1.07 : .97));
     pixels[i+1] = byte(light);
