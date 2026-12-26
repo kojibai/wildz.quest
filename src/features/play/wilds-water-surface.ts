@@ -277,7 +277,11 @@ export function createWildsWaterSurface(river = false) {
           outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           // Foam scatters skylight even in the shadow of the reflected bank.
-          outgoingLight += wildsFoam * mix(skyLight, wildsMist, .42);
+          // Foam crests are bright and aerated, with a cool translucent
+          // skirt. Let the same ripples break up the wash and swim wake.
+          float froth = smoothstep(.06,.54,wildsFoam + .18*wildsFacet);
+          vec3 foamLight = mix(skyLight, wildsMist, .42);
+          outgoingLight += wildsFoam * foamLight * mix(vec3(.62,.88,.94),vec3(1.26,1.24,1.16),froth);
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
             // The narrow sun image and its halo share a lobe. Repeated

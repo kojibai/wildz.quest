@@ -93,6 +93,11 @@ export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = shader => {
       float groove = 1. - smoothstep(.037,.29,bark);
       diffuseColor.rgb *= 1. - .21*groove;
       roughnessFactor = mix(roughnessFactor,.67,groove);
-      normal = wildsRelief(normal, -vViewPosition, .022 * bark - .004 * groove);
+      // The green excess in the bark atlas is moss at the root collar.
+      // Give its raised cushions a softer, diffuse response than bare bark.
+      float cushion = smoothstep(.08,.46,sampledDiffuseColor.g-bark);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.061,.125,.021)*(.56 + bark), .71*cushion);
+      roughnessFactor = mix(roughnessFactor,.96,cushion);
+      normal = wildsRelief(normal, -vViewPosition, .022 * bark - .004 * groove + .008*cushion);
     #endif`);
 };

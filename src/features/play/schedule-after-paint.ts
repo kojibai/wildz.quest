@@ -1,10 +1,12 @@
-/** Queue nonvisual preparation outside the frame that reveals an overlay. */
-export function scheduleAfterPaint(task: () => void, runtime: {
+type PaintRuntime = {
   requestAnimationFrame(callback: FrameRequestCallback): number;
   cancelAnimationFrame(handle: number): void;
   setTimeout(callback: () => void, delay: number): number;
   clearTimeout(handle: number): void;
-} = window, delay = 0): () => void {
+};
+
+/** Queue nonvisual preparation outside the frame that reveals an overlay. */
+export function scheduleAfterPaint(task: () => void, runtime: PaintRuntime = window, delay = 0): () => void {
   let cancelled = false;
   let timer: number | undefined;
   const frame = runtime.requestAnimationFrame(() => {
@@ -15,5 +17,23 @@ export function scheduleAfterPaint(task: () => void, runtime: {
     cancelled = true;
     runtime.cancelAnimationFrame(frame);
     if (timer !== undefined) runtime.clearTimeout(timer);
+  };
+}
+
+/** Sample the latest positions after paint. Keep only one outstanding
+ * callback even when a frame takes longer than an entire sample period. */
+export function sampleAfterPaint(sample: () => void, period: number,
+  runtime: PaintRuntime & Pick<Window, "setInterval" | "clearInterval"> = window) {
+  let cancelPaint: (() => void) | undefined;
+  const timer = runtime.setInterval(() => {
+    if (cancelPaint) return;
+    cancelPaint = scheduleAfterPaint(() => {
+      cancelPaint = undefined;
+      sample();
+    }, runtime);
+  }, period);
+  return () => {
+    runtime.clearInterval(timer);
+    cancelPaint?.();
   };
 }

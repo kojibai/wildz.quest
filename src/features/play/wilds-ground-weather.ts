@@ -256,6 +256,10 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       // Fine gravel collects where the packed trail meets grass.
       float shoulder = 4.*path*(1.-path) * smoothstep(.08,.34,grain);
       diffuseColor.rgb += shoulder * vec3(.089,.068,.044);
+      // Pale aggregate protrudes from darker earth at eroded trail
+      // edges and exposed banks. Reuse the loam grain for the relief.
+      float gravel = smoothstep(.16,.73,grit) * max(shoulder, strand*(1.-wetSand));
+      diffuseColor.rgb += gravel * vec3(.116,.104,.081);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
       // Granular snow at the thaw line. Raised grains stay cool while
@@ -293,7 +297,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb *= 1. - vec3(1.,.95,.83)*occlusion;
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal, -vViewPosition, ((grain * .016 + .004 * grit * path + .009*shoulder - .013 * rut)
+      normal = wildsRelief(normal, -vViewPosition, ((grain * .016 + .004 * grit * path + .009*shoulder + .008*gravel - .013 * rut)
         * (1. - .76 * cover) - .004*hollow + .007*salt) * (1. - .56*film));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { scheduleAfterPaint } from "../src/features/play/schedule-after-paint";
+import { sampleAfterPaint, scheduleAfterPaint } from "../src/features/play/schedule-after-paint";
 
 function clock() {
   let frame: FrameRequestCallback | undefined;
@@ -37,4 +37,22 @@ test("closing or changing selection cancels preparation before and after the fra
     runtime.task();
     assert.equal(calls, 0);
   }
+});
+
+test("ambient sampling coalesces late ticks and cancelling on hide drops callbacks even after paint", () => {
+  let tick: TimerHandler | undefined, samples = 0;
+  const runtime = {
+    ...clock(),
+    setInterval(callback: TimerHandler, period?: number) { assert.equal(period, 125); tick = callback; return 3; },
+    clearInterval(id?: number) { assert.equal(id, 3); tick = undefined; }
+  };
+  const stop = sampleAfterPaint(() => samples++, 125, runtime);
+  assert.ok(typeof tick === "function");
+  tick(); tick(); runtime.frame(); tick();
+  assert.equal(samples, 0);
+  runtime.task(); runtime.frame(); runtime.task();
+  assert.equal(samples, 1);
+  tick(); runtime.frame(); stop(); runtime.task();
+  assert.equal(tick, undefined);
+  assert.equal(samples, 1);
 });

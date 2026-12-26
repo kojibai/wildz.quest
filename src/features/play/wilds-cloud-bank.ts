@@ -115,7 +115,11 @@ void main() {
   float bankDepth = mix(depthMoment / sum.a, end, immersed * smoothstep(.20, .92, sum.a));
   vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (ray * bankDepth), 1.);
   gl_FragDepth = .5 * clip.z / clip.w + .5;
-  gl_FragColor = vec4(sum.rgb / sum.a, sum.a);
+  // Diffuse sky fill through the thinner sides of a bank. Keep
+  // storm cores dense and the warm solar rim independent of sky fill.
+  float veil = 4. * sum.a * (1. - sum.a) * (1. - towardSun);
+  vec3 bankLight = sum.rgb / sum.a + skylight * veil * vec3(.47,.68,.94);
+  gl_FragColor = vec4(bankLight, sum.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

@@ -22,7 +22,7 @@ import { createWildsEmbodiedAudioPlanner, WILDS_EMBODIED_AUDIO_ASSETS, type Wild
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
 import { WILDZ_BEFORE_UPDATE_RELOAD } from "../pwa/pwa-events";
 import { consumeUpdateAudio, rememberUpdateAudio } from "./wilds-update-audio";
-import { scheduleAfterPaint } from "./schedule-after-paint";
+import { sampleAfterPaint, scheduleAfterPaint } from "./schedule-after-paint";
 import { quietMix } from "./wildz-soundtrack";
 
 function restoreAudioSettings(initial?: unknown) {
@@ -317,21 +317,31 @@ export function useWildsPresentation({
     const runtime = runtimeRef.current;
     if (!runtime) return;
     const preload = runtime.preload;
-    let active = true, timer: ReturnType<typeof setInterval> | undefined;
+    let active = true, cancelSample: (() => void) | undefined;
     let preloadIndex = 0, preloading = false;
     const planner = createWildsEmbodiedAudioPlanner();
-    const pause = () => { clearInterval(timer); timer = undefined; planner.reset(); runtime.stopEmbodied(); };
+    const pause = () => {
+      cancelSample?.();
+      cancelSample = undefined;
+      planner.reset();
+      runtime.stopEmbodied();
+    };
     const start = () => {
-      pause();
-      if (document.hidden || !active) return;
-      void loadSamples();
-      timer = setInterval(() => {
-        const snapshot = embodiedSnapshotRef.current?.();
-        if (snapshot) {
-          for (const sound of planner.sample(snapshot, performance.now())) runtime.playEmbodied(sound);
-          runtime.setEmbodiedAirflow(planner.airflow());
-        } else runtime.setEmbodiedAirflow(null);
-      }, 125);
+      if (document.hidden || !active) { pause(); return; }
+      if (cancelSample) return;
+      // Allow the retained scene and input to paint before restarting
+      // optional sample decodes and the nearby-source scan.
+      cancelSample = scheduleAfterPaint(() => {
+        if (document.hidden || !active) return;
+        void loadSamples();
+        cancelSample = sampleAfterPaint(() => {
+          const snapshot = embodiedSnapshotRef.current?.();
+          if (snapshot) {
+            for (const sound of planner.sample(snapshot, performance.now())) runtime.playEmbodied(sound);
+            runtime.setEmbodiedAirflow(planner.airflow());
+          } else runtime.setEmbodiedAirflow(null);
+        }, 125);
+      });
     };
     document.addEventListener("visibilitychange", start);
     const reconnect = () => { preloadIndex = 0; void loadSamples(); };

@@ -41,13 +41,21 @@ export function createWildsFoliageBreeze() {
       #if NUM_DIR_LIGHTS > 0
         vec3 sun = directionalLights[0].direction;
         float back = max(0., -dot(normal, sun));
-        float through = max(0., -dot(normalize(vViewPosition), sun));
+        vec3 leafEye = normalize(vViewPosition);
+        float through = max(0., -dot(leafEye, sun));
         float thin = ${meadow ? (blade ? "smoothstep(.36,1.2,vColor.g)" : "smoothstep(.3,.92,vColor.r)") : "smoothstep(.021,.22,abs(vMapUv.x-.5))"};
         vec3 transmitted = diffuseColor.rgb * vec3(1.12,1.,.67);
         // Pale rims come from the same cutout sample as the leaf or blade.
         #ifdef USE_MAP
           float edge = 1. - smoothstep(.43,.93,sampledDiffuseColor.a);
-          transmitted *= 1. + .67 * edge;
+          // Let the pale cuticle reflect the sky as the blade turns.
+          // Dark ribs and stems stay matte. Use the filtered atlas so the
+          // highlight broadens along with the needles at a distance.
+          float wax = thin * smoothstep(.16,.76,sampledDiffuseColor.g);
+          float grazingLeaf = 1. - min(1.,abs(dot(leafEye, normal)));
+          float sheen = grazingLeaf * grazingLeaf * wax * max(0.,dot(normal,sun));
+          outgoingLight += directionalLights[0].color * vec3(.047,.062,.046) * sheen;
+          transmitted *= 1. + .67 * edge + .31 * wax;
           outgoingLight += transmitted * thin * edge * .11;
         #endif
         outgoingLight += transmitted * directionalLights[0].color * thin * back * (.14 + .32 * through * through);

@@ -15,6 +15,7 @@ export function WildsShaderPrewarm() {
   useEffect(() => {
     if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
     const controller = new AbortController();
+    const prepared = new WeakMap();
     const travel = createWildsTravelPrograms();
     const target = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     let signature: string | null = null;
@@ -31,11 +32,11 @@ export function WildsShaderPrewarm() {
       const run = () => {
         idle = null;
         if (controller.signal.aborted || document.hidden) return;
-        const next = `${camera.layers.mask}|${wildsSceneShaderSignature(scene)}`;
+        const next = `${gl.outputColorSpace}|${gl.toneMapping}|${camera.layers.mask}|${wildsSceneShaderSignature(scene)}`;
         if (next === signature) { schedule(); return; }
         signature = next;
         cancelPreparation = prewarmWildsSceneShadersCooperatively(gl, scene, camera, target,
-          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes);
+          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes, prepared);
       };
       if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 1_000 });
       else timer = window.setTimeout(run, 0);

@@ -167,6 +167,24 @@ function alreadyDrawn(renderer: Partial<Pick<WebGLRenderer, "properties" | "outp
     && state.skinning === !!(object as import("three").SkinnedMesh).isSkinnedMesh;
 }
 
+// compile() sets currentProgram but only a real draw writes __version.
+// Keep this record local to the mounted renderer. Never mark a material
+// drawn in Three or hold a streamed mesh alive for a later sweep.
+export type WildsPreparedDisplay = WeakMap<Object3D, {
+  program: unknown; version: number; variant: string;
+}>;
+
+function objectFlags(object: Object3D) {
+  const mesh = object as import("three").InstancedMesh;
+  return +!!mesh.isInstancedMesh | (+!!(object as import("three").SkinnedMesh).isSkinnedMesh << 1)
+    | (+!!mesh.instanceColor << 7) | (+!!mesh.morphTexture << 8);
+}
+
+function displayVariant(mesh: import("three").Mesh, material: import("three").Material, lights: string) {
+  const surface = material as import("three").MeshPhysicalMaterial;
+  return `${lights}|${mesh.geometry.id}|${objectFlags(mesh)}|${material.uuid}|${material.side}|${material.transparent}|${material.alphaTest}|${surface.map?.id}|${surface.normalMap?.id}|${surface.alphaMap?.id}|${+material.depthWrite}|${+material.toneMapped}|${surface.clearcoat > 0}`;
+}
+
 /** Submit one renderable between paints, then let its asynchronous GPU work
  * complete before submitting more. Background priority alone cannot prevent a
  * whole-scene compile from starving the compositor after the HUD appears. */
@@ -179,7 +197,8 @@ export function prewarmWildsSceneShadersCooperatively(
   schedule: (task: () => void) => () => void,
   onComplete: () => void,
   transmission: boolean | "auto" = true,
-  travel: readonly Object3D[] = []
+  travel: readonly Object3D[] = [],
+  prepared: WildsPreparedDisplay = new WeakMap()
 ): () => void {
   let cancelled = false, finished = false, index = 0;
   let cancelScheduled: (() => void) | undefined;
@@ -212,6 +231,7 @@ export function prewarmWildsSceneShadersCooperatively(
       const renderable = object as Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
       if (renderable.isMesh || renderable.isPoints || renderable.isLine || renderable.isSprite) objects.push(object);
     });
+    const lighting = `${camera.layers.mask}|${renderer.toneMapping}|${renderer.outputColorSpace}|${wildsLightingSignature(scene)}`;
     // Attach no placeholders to the playable scene. These owned scratch
     // materials outlive this batch and release with the world canvas.
     objects.unshift(...travel);
@@ -235,7 +255,19 @@ export function prewarmWildsSceneShadersCooperatively(
           const candidate = objects[index++]!;
           // Most of the scene has already rendered by this idle turn.
           // Skip redundant full light traversals and per-object frame jobs.
-          if (!includeTransmission && alreadyDrawn(renderer, candidate)) continue;
+          const mesh = candidate as import("three").Mesh;
+          const material = mesh.material;
+          // A hidden object can become visible on the next step. Only
+          // omit materials explicitly excluded from rendering (hit proxies).
+          if (material && !Array.isArray(material) && !material.visible) continue;
+          if (!includeTransmission) {
+            if (alreadyDrawn(renderer, candidate)) continue;
+            const prior = prepared.get(candidate);
+            if (prior && material && !Array.isArray(material) && prior.version === material.version
+              && renderer.properties?.has(material)
+              && (renderer.properties.get(material) as { currentProgram?: unknown }).currentProgram === prior.program
+              && prior.variant === displayVariant(mesh, material, lighting)) continue;
+          }
           let root = candidate;
           while (root.parent) root = root.parent;
           if (root === scene || travel.includes(candidate)) { object = candidate; break; }
@@ -250,6 +282,15 @@ export function prewarmWildsSceneShadersCooperatively(
         for (const entry of renderer.info.programs ?? []) {
           const program = entry.program as WebGLProgram;
           if (program && !previous.has(program)) pending.push(program);
+        }
+        // Only remember hits on an existing program. New links must
+        // still go through the cooperative completion probe above.
+        const mesh = object as import("three").Mesh;
+        const material = mesh.material;
+        if (!includeTransmission && !pending.length && material && !Array.isArray(material)
+          && renderer.properties?.has(material)) {
+          const program = (renderer.properties.get(material) as { currentProgram?: unknown }).currentProgram;
+          if (program) prepared.set(object, { program, version: material.version, variant: displayVariant(mesh, material, lighting) });
         }
         cancelScheduled = schedule(run);
       } catch { finish(); }
@@ -276,6 +317,7 @@ export function wildsSceneShaderSignature(scene: Scene): string {
     for (let index = 0; index < value.length; index++) word(value.charCodeAt(index));
   };
   const materialEntry = (material: import("three").Material, objectFlags: number) => {
+    if (!material.visible) return;
     const surface = material as import("three").MeshPhysicalMaterial;
     count++;
     word(1);
@@ -296,23 +338,21 @@ export function wildsSceneShaderSignature(scene: Scene): string {
   scene.traverse(object => {
     const mesh = object as typeof object & {
       material?: import("three").Material | import("three").Material[];
-      isInstancedMesh?: boolean;
-      isSkinnedMesh?: boolean;
     };
     if (!mesh.material) return;
-    const objectFlags = +!!mesh.isInstancedMesh | (+!!mesh.isSkinnedMesh << 1);
+    const flags = objectFlags(mesh);
     if (Array.isArray(mesh.material)) {
-      for (const material of mesh.material) materialEntry(material, objectFlags);
-    } else materialEntry(mesh.material, objectFlags);
+      for (const material of mesh.material) materialEntry(material, flags);
+    } else materialEntry(mesh.material, flags);
   });
+  return `${first >>> 0}:${second >>> 0}:${count}|${wildsLightingSignature(scene)}`;
+}
+
+function wildsLightingSignature(scene: Scene) {
+  let key = `${scene.environment?.id}|${scene.fog?.constructor.name}`;
   scene.traverseVisible(object => {
     const light = object as import("three").Light;
-    if (!light.isLight) return;
-    count++;
-    word(2);
-    text(light.type);
-    word(+light.castShadow);
-    word(light.layers.mask);
+    if (light.isLight) key += `|${light.type}:${+light.castShadow}:${light.layers.mask}`;
   });
-  return `${first >>> 0}:${second >>> 0}:${count}`;
+  return key;
 }

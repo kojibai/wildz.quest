@@ -115,6 +115,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float crust = up * smoothstep(.24,.64,mineral) * (1. - lichen) * (1. - fissure);
       diffuseColor.rgb *= 1. - .31*pocket;
       diffuseColor.rgb += vec3(.126,.109,.085) * crust;
+      // Crystals break through exposed bedding. Mask out the filtered
+      // edge of the vein so the highlights do not sparkle in the distance.
+      float quartz = smoothstep(.21,.83,lip) * (1. - oxide) * (1. - seep);
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.59,.52),.43*quartz);
       float lichenRim = 4. * lichen * (1. - lichen);
       // Oxide stains collect just below the exposed lip of each stratum.
       float stain = oxide * (1. - lichen) * (1. - up) * (fissure + .45*lip);
@@ -125,12 +129,13 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen)) - .12*lip;
+      roughnessFactor = mix(roughnessFactor,.27,quartz);
       roughnessFactor = mix(roughnessFactor,.39,seep);
       roughnessFactor = mix(roughnessFactor,.94,crust);
       roughnessFactor = mix(roughnessFactor,.87,lichenRim);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip - .009 * flake);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip + .006 * quartz - .009 * flake);
     `);
 };

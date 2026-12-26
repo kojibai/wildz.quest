@@ -4,7 +4,7 @@ import { ACESFilmicToneMapping, Camera, Mesh, MeshPhysicalMaterial, MeshStandard
 import * as shaders from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget,
-  signal: AbortSignal, schedule: (task: () => void) => () => void, done: () => void, transmission?: "auto") => () => void;
+  signal: AbortSignal, schedule: (task: () => void) => () => void, done: () => void, transmission?: "auto", travel?: Object3D[], prepared?: shaders.WildsPreparedDisplay) => () => void;
 
 function fixture() {
   const scene = new Scene(), camera = new Camera(), target = new WebGLRenderTarget(1, 1);
@@ -42,11 +42,12 @@ function fixture() {
   };
   const next = () => { const task = tasks.shift(); assert.ok(task); if (!task.cancelled) task.run(); };
   const completeGPU = () => { for (const { program } of programs) ready.add(program); };
+  const prepared: shaders.WildsPreparedDisplay = new WeakMap();
   const start = (transmission?: "auto") => {
     const prepare = (shaders as unknown as Record<string, unknown>).prewarmWildsSceneShadersCooperatively;
     assert.equal(typeof prepare, "function", "post-HUD shader work must yield between GPU submissions");
     return (prepare as Prepare)(renderer as unknown as WebGLRenderer, scene, camera, target,
-      controller.signal, schedule, () => { completed++; }, transmission);
+      controller.signal, schedule, () => { completed++; }, transmission, [], prepared);
   };
   return { scene, parent, child, renderer, programs, target, tasks, submitted, controller, next, completeGPU, start,
     completed: () => completed, loseContext: () => { contextLost = true; } };
@@ -127,4 +128,33 @@ test("display programs already drawn skip background resubmission and a changed 
   assert.deepEqual(f.submitted.map(s=>s.object), [f.child]);
   f.completeGPU(); f.next();
   assert.equal(f.completed(), 1);
+});
+
+test("repeated sweeps reuse a live offscreen display program but never skip new variants or restoration", () => {
+  const f = fixture();
+  f.parent.visible = false;
+  f.child.material.visible = false;
+  const state = { currentProgram: {} };
+  const properties = new Map([[f.parent.material, state]]);
+  Object.assign(f.renderer, { properties });
+  const compile = f.renderer.compile;
+  f.renderer.compile = (...args) => { compile(...args); f.programs.pop(); };
+  const sweep = () => {
+    f.start("auto");
+    while (f.tasks.length) f.next();
+    return f.submitted.splice(0).map(s => s.object);
+  };
+  assert.deepEqual(sweep(), [f.parent]);
+  assert.deepEqual(sweep(), []);
+  f.parent.material.needsUpdate = true;
+  assert.deepEqual(sweep(), [f.parent]);
+  f.parent.geometry = f.child.geometry;
+  assert.deepEqual(sweep(), [f.parent]);
+  f.scene.add(new PointLight());
+  assert.deepEqual(sweep(), [f.parent]);
+  state.currentProgram = {};
+  assert.deepEqual(sweep(), [f.parent]);
+  properties.clear();
+  f.child.material.visible = true;
+  assert.deepEqual(sweep(), [f.parent, f.child]);
 });
