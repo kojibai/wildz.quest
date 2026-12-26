@@ -224,6 +224,45 @@ it("SDK appends remove every sent card, survive cold replay and permit a real re
   await retainClaimedCard(recipientDb, first.admission);
   const sent = (await resolveCardTransfers(db,sender.profileHandle,messages,()=>true,open))(start);
   assert.ok(!sent.inventory.some(asset=>ids.includes(asset.id)));
+  // An independent installation first opens a pre-transfer Identity Record.
+  // The receipt is delivered separately, never via a shared sender/recipient cache.
+  const { createReceizIdentityKeyFile } = await import("@receiz/sdk");
+  const { createWildzIdentityRepository } = await import("../src/lib/receiz/wildz-identity-repository");
+  const { createWildzArtifactCodec } = await import("../src/lib/receiz/wildz-artifact-codec");
+  const { createWildzIdentityBoundPlayerVault } = await import("../src/lib/receiz/wildz-identity-vault-binding");
+  const { createWildsPlayerVault } = await import("../src/features/play/wilds-player-vault");
+  const { embedPortableVaultInPng, embedPortableCardInPng } = await import("../src/features/play/card-export");
+  const { restoreWildzArtifactForSurface, loadWildzRestoredOwnerState } = await import("../src/features/identity/wildz-restore");
+  const independent = createMemoryWildzContinuityDatabase();
+  const repository = createWildzIdentityRepository({ database: independent });
+  const codec = createWildzArtifactCodec({ identityRepository: repository, commerceVaultReader: { inspect: async () => null } });
+  const { keyFile } = await createReceizIdentityKeyFile({
+    owner: { username: sender.actorId, uid: "sender_uid", displayName: "Sender" }, portableState: null
+  });
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  const oldSave = createWildsPlayerVault({
+    playerId: sender.actorId, exportedAt: "2026-08-23T20:00:02.000Z", playState: start,
+    settings: { avatarStyle: "female", movementMode: "walk", audio: {}, cardOrder: "rarity" },
+    personalEvents: [], receipts: [], canonicalCursor: { worldId: "wilds:global:v3", revision: 0, eventId: null }
+  });
+  const oldRecord = await createWildzIdentityBoundPlayerVault({
+    keyFile, vaultBytes: embedPortableVaultInPng(png, start.inventory, oldSave)
+  });
+  const restore = (bytes: Uint8Array, login: boolean) => restoreWildzArtifactForSurface({
+    bytes, mimeType: "image/png", database: independent, repository, codec, confirmCardOnly: true,
+    surface: login ? "genesis" : "card-vault", carryCurrentVault: login, preserveActiveIdentity: !login
+  });
+  const beforeDelivery = await restore(oldRecord, true);
+  const project = await resolveCardTransfers(independent, sender.actorId, messages, () => true, open);
+  assert.deepEqual(project(beforeDelivery.playState).inventory, []);
+  await assert.rejects(restore(embedPortableCardInPng(png, second), false), /wildz_restore_card_transferred/);
+  const replay = await restore(oldRecord, true);
+  assert.equal(replay.session.actorId, sender.actorId);
+  assert.deepEqual(replay.playState.inventory, []);
+  assert.deepEqual(replay.playState.discoveredCardIds, start.discoveredCardIds);
+  const reopened = await loadWildzRestoredOwnerState({ database: independent, session: replay.session });
+  assert.deepEqual(reopened?.playState.inventory, []);
+  assert.deepEqual(profileFor(replay.playState).vault, []);
   assert.deepEqual(new Set(await releasedWildzCardIds(db,sender.actorId,ids)),new Set(ids));
   await publish(sent);
   assert.deepEqual(visible.vault,[]);
