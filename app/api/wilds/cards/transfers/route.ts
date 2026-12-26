@@ -1,10 +1,10 @@
-import { decodeReceizSubjectNamespaceBytes, verifyReceizSubjectArtifactV1 } from "@receiz/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import type { PortableCardAsset } from "@/features/play/portable-card";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
 import {
   claimWildsCardTransfer,
   issueWildsCardTransfer,
+  openWildsCardTransfer,
   WildsCardTransferZeroWriteError,
   type WildsCardTransferOffer
 } from "@/lib/receiz/wilds-card-transfer";
@@ -37,23 +37,9 @@ export async function POST(request: NextRequest) {
       profileHandle: actor.handle
     });
     const rail = createReceizCommerceAdapter({ accessToken: authority.accessToken });
-    if (body.action === "open") {
-      // Messages locate the append. Only the participants can open the
-      // original, and it never enters the public conversation projection.
-      const transferId = String(body.transferId);
-      if (!/^[a-f0-9]{64}$/.test(transferId)) throw Error("wilds_card_transfer_invalid");
-      const status = await rail.bearerTransferStatus(transferId);
-      if (status.transferId !== transferId || status.status !== "claimed" || !status.receiptId
-        || status.receiptId !== body.receiptId || status.subjectId !== body.subjectId) throw Error("wilds_card_transfer_invalid");
-      const artifact = await rail.resolveWorldSubject(status.subjectId);
-      if (!verifyReceizSubjectArtifactV1(artifact) || artifact.subject.subjectId !== status.subjectId)
-        throw Error("wilds_card_transfer_subject_invalid");
-      const change = decodeReceizSubjectNamespaceBytes<{transferId:string;priorOwnerReceizId:string;ownerReceizId:string}>(
-        artifact.subject.namespaces.canonicalState);
-      if (change.transferId !== transferId || change.ownerReceizId !== artifact.subject.currentOwnerReceizId
-        || (authority.ownerReceizId !== change.priorOwnerReceizId && authority.ownerReceizId !== change.ownerReceizId))
-        throw Error("wilds_card_transfer_recipient_invalid");
-      return NextResponse.json({ok:true, artifact, viewer: authority.ownerReceizId}, {headers: {"cache-control":"private, no-store"}});
+    if (body.action === "open" || body.action === "recover-offer") {
+      const original = await openWildsCardTransfer(rail, authority, body);
+      return NextResponse.json({ok:true, ...original}, {headers: {"cache-control":"private, no-store"}});
     }
     if (body.action === "issue") {
       nativeMutationStarted = true;

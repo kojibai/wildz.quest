@@ -2,7 +2,7 @@ import {decodeReceizSubjectNamespaceBytes, verifyReceizSubjectArtifactV1, type R
 import type {WildzContinuityDatabase} from "../storage/wildz-indexed-db";
 import {sameWildzPlayerCoordinate} from "./wildz-player-coordinate";
 import {projectWildsCreatureSubjectAdmissionV122} from "./wilds-v122-subjects";
-import type {WildsCardTransferAdmission} from "./wilds-card-transfer";
+import type {WildsCardTransferAdmission, WildsCardTransferOffer} from "./wilds-card-transfer";
 import type {WildsDirectMessage} from "../../features/play/wilds-messenger-core";
 import {verifyAnyWildsCard} from "../../features/play/portable-card";
 import {applyWildsInput, type PlayState} from "../../features/play/game-state";
@@ -12,12 +12,19 @@ import {readTransferMemory, retainTransferredCard} from "../../features/identity
 type Transfer = Extract<WildsDirectMessage["context"], {kind:"card-transfer"}>;
 type Original = {artifact: ReceizSubjectArtifactV1; viewer: string};
 
-async function open(context: Transfer): Promise<Original> {
-  const {transferId, subjectId, receiptId} = context;
+async function requestOriginal(body: object): Promise<Original & {receiptId:string}> {
   const response = await fetch("/api/wilds/cards/transfers", {method:"POST", credentials:"same-origin",
-    headers: {"content-type":"application/json"}, body:JSON.stringify({action:"open", transferId, subjectId, receiptId})});
+    headers: {"content-type":"application/json"}, body:JSON.stringify(body)});
   if (!response.ok) throw Error("wilds_card_transfer_source_unavailable");
   return response.json();
+}
+
+function open({transferId, subjectId, receiptId}: Transfer): Promise<Original> {
+  return requestOriginal({action:"open", transferId, subjectId, receiptId});
+}
+
+function recoverOffer({instrument, subjectId}: WildsCardTransferOffer) {
+  return requestOriginal({action:"recover-offer", transferId:instrument.plan.transferId, subjectId, instrument});
 }
 
 // A message is a locator. Bind the exact card to the SDK subject and the
@@ -49,7 +56,7 @@ export async function retainClaimedCard(database: WildzContinuityDatabase, admis
 }
 
 export async function resolveCardTransfers(database: WildzContinuityDatabase, owner: string, messages: readonly WildsDirectMessage[],
-  current: () => boolean, read = open) {
+  current: () => boolean, read = open, recover = recoverOffer) {
   const changes = new Map<string, Transfer>();
   for (const message of messages) {
     const c = message.context;
@@ -71,6 +78,37 @@ export async function resolveCardTransfers(database: WildzContinuityDatabase, ow
         || (await projectWildsCreatureSubjectAdmissionV122(c.card, c.priorOwnerReceizId)).subjectId !== c.subjectId) continue;
       changes.set(c.card.id, c);
     } catch { /* An unresolved message cannot change a held creature. Retry on delivery. */ }
+  }
+  // A receipt may arrive after the offer, or be missing on a new device.
+  // Prefer a delivered receipt and never attempt to claim on the sender's behalf.
+  const checked = new Set<string>();
+  for (const message of messages) {
+    if (!current()) break;
+    if (message.context?.kind !== "card-offer" || message.editedAt || message.deletedAt
+      || !sameWildzPlayerCoordinate(message.senderHandle, owner)) continue;
+    try {
+      const offer = message.context.offer;
+      const {card, subjectId, sourceHandle, targetHandle, instrument} = offer;
+      const plan = instrument.plan;
+      if (changes.has(card.id) || checked.has(plan.transferId) || !sameWildzPlayerCoordinate(sourceHandle, owner)
+        || !sameWildzPlayerCoordinate(targetHandle, message.recipientHandle) || sameWildzPlayerCoordinate(targetHandle, owner)
+        || plan.subjectId !== subjectId || plan.transferId !== plan.transferDigest) continue;
+      checked.add(plan.transferId);
+      const held = (await readTransferMemory(database, [card])).heads.get(card.id);
+      if (!current() || (held && (held.source !== "subject" || held.object !== subjectId
+        || held.head !== plan.expectedOwnershipHead || !sameWildzPlayerCoordinate(held.to, owner)))) continue;
+      const original = await recover(offer);
+      if (!current() || !original.receiptId || original.viewer !== plan.currentOwnerReceizId) continue;
+      const subject = original.artifact.subject;
+      if (subject.currentOwnerReceizId === original.viewer || (plan.policy.recipientReceizId !== null
+        && plan.policy.recipientReceizId !== subject.currentOwnerReceizId)) continue;
+      const transfer: Transfer = {kind:"card-transfer", status:"claimed", card, subjectId, sourceHandle, targetHandle,
+        receiptId:original.receiptId, transferId:plan.transferId, priorOwnerReceizId:original.viewer,
+        nextOwnerReceizId:subject.currentOwnerReceizId, priorOwnershipHead:plan.expectedOwnershipHead,
+        nextOwnershipHead:subject.ownershipHead};
+      await admit(database, owner, transfer, original);
+      changes.set(card.id, transfer);
+    } catch { /* Pending, unavailable or inconsistent offers preserve the held card. */ }
   }
   return (state: PlayState) => {
     let next = state;

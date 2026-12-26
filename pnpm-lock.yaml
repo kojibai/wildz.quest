@@ -73,6 +73,9 @@ importers:
       web-push:
         specifier: ^3.6.7
         version: 3.6.7
+      web-worker:
+        specifier: 1.2.0
+        version: 1.2.0
     devDependencies:
       '@eslint/eslintrc':
         specifier: ^3.3.5

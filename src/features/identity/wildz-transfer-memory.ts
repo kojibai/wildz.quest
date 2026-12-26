@@ -76,9 +76,8 @@ export async function recoverWildzTransferPredecessors(
 }
 
 // A single sparse probe on a normal large Vault. Never open unrelated cards.
-export async function readTransferMemory(database: WildzContinuityDatabase, cards: readonly PortableCardAsset[]) {
+async function readTransferHeads(database: WildzContinuityDatabase, cards: readonly PortableCardAsset[], version: number | null) {
   const heads = new Map<string, Held>();
-  const version = await database.read<number>("meta", revision);
   const ids = !version || !cards.length ? [] : await database.transaction(["meta"], "readonly", async tx => {
     const keys = await tx.getAllKeysByPrefix?.("meta", prefix, 128);
     const found = keys && keys.length < 128 ? new Set(keys) : null;
@@ -92,6 +91,23 @@ export async function readTransferMemory(database: WildzContinuityDatabase, card
       if (step.root === wildzUploadCardRootDigest(card)) heads.set(card.id, step);
     }));
   }
+  return heads;
+}
+
+// Broadcasts and localStorage can be lost independently of committed custody.
+// A revision change only asks for a read. Only authenticated heads can release.
+export async function readTransferReleases(database: WildzContinuityDatabase, owner: string,
+  cards: readonly PortableCardAsset[], observed?: number | null) {
+  const version = await database.read<number>("meta", revision);
+  if (version === observed || !version) return {version, released: [] as string[]};
+  const heads = await readTransferHeads(database, cards, version);
+  const released = await releasedWildzCardIds(database, owner, [...heads.keys()], heads);
+  return {version, released};
+}
+
+export async function readTransferMemory(database: WildzContinuityDatabase, cards: readonly PortableCardAsset[]) {
+  const version = await database.read<number>("meta", revision);
+  const heads = await readTransferHeads(database, cards, version);
   const writes = new Map<string, Awaited<ReturnType<typeof prepareWildzInventoryMemory>>>();
   return {
     heads,

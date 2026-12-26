@@ -54,16 +54,20 @@ export function recordLocalWildzOwnershipTransfer(
 export function locallyTransferredWildzAssetIds(
   storage: Pick<Storage, "getItem">,
   ownerActorId: string,
-  assetIds: readonly string[],
+  assetIds: readonly string[] | readonly {id: string}[],
   locations?:Map<string,string>
 ) {
   const transfers = readLocalTransfers(storage);
-  return assetIds.filter((assetId) => {
+  const found: string[] = [];
+  if (!Object.keys(transfers).length) return found;
+  for (const item of assetIds) {
+    const assetId = typeof item === "string" ? item : item.id;
     const transfer = transfers[assetId];
-    if(!transfer || sameWildzPlayerCoordinate(transfer.ownerActorId, ownerActorId))return false;
+    if(!transfer || sameWildzPlayerCoordinate(transfer.ownerActorId, ownerActorId))continue;
     if(transfer.artifactSha256)locations?.set(assetId,transfer.artifactSha256);
-    return true;
-  });
+    found.push(assetId);
+  }
+  return found;
 }
 
 /** Cards accepted through the local bearer fallback stay private until Receiz has reconciled custody. */

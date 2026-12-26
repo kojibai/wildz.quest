@@ -58,6 +58,9 @@ const nextConfig = {
     NEXT_PUBLIC_RECEIZ_NATIVE_APPLICATION_ID: process.env.RECEIZ_CLIENT_ID ?? process.env.RECEIZ_APPLICATION_ID ?? ""
   },
   outputFileTracingRoot: root,
+  // The Receiz verifier's Node worker starts itself via __filename.
+  // Bundling it starts a Next chunk instead, leaving verification pending.
+  serverExternalPackages: ["web-worker"],
   outputFileTracingExcludes: {
     "/*": [
       // Compiler caches are build inputs, never serverless runtime files.

@@ -1228,15 +1228,41 @@ export function PlayCampaign({
   }, [messenger, walletController.transfer, walletMessagePeer]);
   useEffect(() => {
     const transfers = messenger.conversations.flatMap(conversation =>
-      conversation.messages.filter(message => message.context?.kind === "card-transfer"));
+      conversation.messages.filter(message => message.context?.kind === "card-transfer"
+        || (message.context?.kind === "card-offer" && sameWildzPlayerCoordinate(message.senderHandle, ownerReceizId))));
     if (!transfers.length) return;
-    let active = true;
-    void import("../../lib/receiz/wilds-card-transfer-projection")
-      .then(({resolveCardTransfers}) => resolveCardTransfers(walletObservationDatabase, ownerReceizId, transfers, () => active))
-      .then(project => { if (active) setState(project); })
-      .catch(() => { /* Keep the locally held inventory on an interrupted read. */ });
-    return () => { active = false; };
-  }, [messenger.conversations, ownerReceizId]);
+    let active = true, running = false;
+    const refresh = async () => {
+      if (running || !active || document.visibilityState === "hidden") return;
+      running = true;
+      try {
+        const {resolveCardTransfers} = await import("../../lib/receiz/wilds-card-transfer-projection");
+        const receipts = transfers.filter(message => message.context?.kind === "card-transfer");
+        if (receipts.length) {
+          const project = await resolveCardTransfers(walletObservationDatabase, ownerReceizId, receipts, () => active);
+          if (active) setState(project);
+        }
+        // Apply delivered receipts first. Only check missing replies for
+        // outgoing offers whose creatures are still in this Explorer's Vault.
+        if (!active || navigator.onLine === false) return;
+        const offers = transfers.filter(({context}) => context?.kind === "card-offer"
+          && priorVaultIdsRef.current?.has(context.offer?.card?.id));
+        if (offers.length) {
+          const project = await resolveCardTransfers(walletObservationDatabase, ownerReceizId, offers, () => active);
+          if (active) setState(project);
+        }
+      } catch { /* Retain the current Vault until a private source can be opened. */ }
+      finally { running = false; }
+    };
+    void refresh();
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [messenger.conversations, ownerReceizId, walletObservationEpoch]);
   const captureRewardAssetId = state.encounter.phase === "revealed" ? state.encounter.assetId : null;
   const [captureDismissal] = useState(() => createCaptureDismissal(() => window.localStorage));
   const captureId = useMemo(() => capturePresentationId(ownerReceizId, state.encounter), [ownerReceizId, state.encounter]);

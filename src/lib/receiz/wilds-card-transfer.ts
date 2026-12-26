@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  decodeReceizSubjectNamespaceBytes,
+  verifyReceizSubjectArtifactV1,
   prepareReceizKai,
   receizKaiNow,
   type ReceizBearerInstrumentV1,
@@ -100,6 +102,43 @@ export function validateWildsCardTransferOffer(value: WildsCardTransferOffer) {
     throw new Error("wilds_card_transfer_offer_invalid");
   }
   return { card, sourceHandle, targetHandle, instrument };
+}
+
+// A cold sender may have their outgoing offer but no reply. Resolve only a
+// completed append. Neither path issues, accepts or republishes an instrument.
+export async function openWildsCardTransfer(
+  rail: Pick<ReceizCommerceAdapter, "bearerTransferStatus" | "resolveWorldSubject" | "inspectBearerTransferInstrument">,
+  authority: WildsWalletReadAuthority,
+  body: Record<string, unknown>
+) {
+  const {transferId, subjectId} = body;
+  if (typeof transferId !== "string" || !/^[a-f0-9]{64}$/.test(transferId)) throw Error("wilds_card_transfer_invalid");
+  const status = await rail.bearerTransferStatus(transferId);
+  if (status.transferId !== transferId || status.status !== "claimed" || !status.receiptId
+    || status.subjectId !== subjectId) throw Error("wilds_card_transfer_invalid");
+  const recovery = body.action === "recover-offer";
+  let recipient: string | null = null;
+  if (recovery) {
+    const instrument = body.instrument as ReceizBearerInstrumentV1;
+    if (instrument?.artifactDigest !== status.instrumentDigest || instrument.plan?.currentOwnerReceizId !== authority.ownerReceizId
+      || instrument.plan.transferId !== transferId || instrument.plan.subjectId !== subjectId)
+      throw Error("wilds_card_transfer_instrument_invalid");
+    const inspected = await rail.inspectBearerTransferInstrument(instrument);
+    if (!inspected.valid || !inspected.offlineVerified || inspected.instrument.artifactDigest !== status.instrumentDigest)
+      throw Error("wilds_card_transfer_instrument_invalid");
+    recipient = inspected.instrument.plan.policy.recipientReceizId;
+  } else if (body.action !== "open" || body.receiptId !== status.receiptId) throw Error("wilds_card_transfer_invalid");
+
+  const artifact = await rail.resolveWorldSubject(status.subjectId);
+  if (!verifyReceizSubjectArtifactV1(artifact) || artifact.subject.subjectId !== status.subjectId)
+    throw Error("wilds_card_transfer_subject_invalid");
+  const change = decodeReceizSubjectNamespaceBytes<{transferId:string;priorOwnerReceizId:string;ownerReceizId:string}>(
+    artifact.subject.namespaces.canonicalState);
+  if (change.transferId !== transferId || change.ownerReceizId !== artifact.subject.currentOwnerReceizId
+    || (recipient !== null && recipient !== change.ownerReceizId)
+    || (authority.ownerReceizId !== change.priorOwnerReceizId && (recovery || authority.ownerReceizId !== change.ownerReceizId)))
+    throw Error("wilds_card_transfer_recipient_invalid");
+  return {artifact, viewer: authority.ownerReceizId, receiptId: status.receiptId};
 }
 
 export async function issueWildsCardTransfer(input: Readonly<{

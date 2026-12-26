@@ -20,4 +20,5 @@ run("pnpm", ["receiz:conformance"]);
 run("pnpm", ["lint"]);
 run("pnpm", ["secret:scan"]);
 run("pnpm", ["build"]);
+run(process.execPath, ["scripts/check-verifier-worker.mjs"]);
 run("pnpm", [strictLive ? "receiz:doctor:strict" : "receiz:doctor"]);
