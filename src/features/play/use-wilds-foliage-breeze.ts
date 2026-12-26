@@ -125,6 +125,7 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
     // leave a wake or startle response suspended at the previous position.
     breeze.field.disturbance = breeze.field.wake = 0;
     breeze.field.nowMs = 0;
+    breeze.field.leftBoot = breeze.field.rightBoot = breeze.field.companionBase = undefined;
     const now = performance.now();
     settleWildsPassages(breeze.field, now, outer && !reducedMotion);
     for (let i=0; i<breeze.field.passages.length; i++) {

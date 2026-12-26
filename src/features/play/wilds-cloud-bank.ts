@@ -76,6 +76,10 @@ void main() {
   // Diffuse skylight lifts the shaded core in fair weather. Heavy
   // banks retain a cooler base. Calculate once per ray.
   vec3 skylight = uZenith * (.13 * (1. - uRain) * (1. - uNight));
+  // A warm, narrow forward lobe sits inside the broad silver lining.
+  // The diffuse underside remains cool away from the sun.
+  float aureole = towardSun*towardSun;
+  vec3 fringe = uGlow * (1. + .74*aureole*aureole);
   vec4 sum = vec4(0.);
   float depthMoment = 0.;
   for (int i=0; i<CLOUD_STEPS; ++i) {
@@ -93,7 +97,9 @@ void main() {
     float wisp = 1. - smoothstep(.0,.12,density);
     vec3 interior = (shade + skylight * (1.-wisp)) * mix(vec3(.79,.86,.98),vec3(1.),rim);
     float silver = towardSun * wisp * (.46 + rim * .42);
-    vec3 color = mix(interior, lit, rim) + uGlow * silver;
+    float base = (1. - rim) * (1. - wisp);
+    vec3 color = mix(interior, lit, rim) + fringe * silver;
+    color *= 1. - vec3(.14,.095,.035)*base;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;
     if (sum.a > .975) break;
   }

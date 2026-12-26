@@ -1,3 +1,4 @@
+import type { WildsEnvironmentResponse } from "./wilds-environment-response";
 import type * as THREE from "three";
 import { GROUND_CLEARANCE, INV_PHI, wildsReliefGLSL, wildsSurfaceGLSL } from "./wilds-natural-form";
 import { kaiAirTemperature, kaiTemperatureColumn, kaiPrecipitation } from "./wilds-kai-wind";
@@ -31,7 +32,30 @@ type Route = { points: readonly { x: number; z: number }[] };
 // A 9 x 4 strip covers even the widest streamed patch (108 m * .008).
 // Samples snap to the weather field, never to the camera. Both axes
 // interpolate in the existing terrain vertex pass, including patch seams.
-export function createGroundWeather(routes: readonly Route[] = [], shade?: { map: THREE.DataTexture; transform: THREE.Vector2 }) {
+export function createGroundWeather(routes: readonly Route[] = [], shade?: { map: THREE.DataTexture; transform: THREE.Vector2 },
+  field?: WildsEnvironmentResponse) {
+  // Match the displayed boot centre, not the collision point. All inputs
+  // remain relative to the explorer, even on a distant terrain rebase.
+  const feet = {value:new Float32Array(12)};
+  function boot(m: ArrayLike<number> | undefined, i: number) {
+    const a = feet.value;
+    if (!m) { a[i+3] = 0; return; }
+    a[i] = m[12] - .055*m[8];
+    a[i+1] = m[13] - .055*m[9] - .07*m[5];
+    a[i+2] = m[14] - .055*m[10];
+    a[i+3] = 1;
+  }
+  function contact() {
+    boot(field?.leftBoot,0);
+    boot(field?.rightBoot,4);
+    const companion = field?.companionBase;
+    if (companion) {
+      feet.value[8] = companion.x;
+      feet.value[9] = companion.y;
+      feet.value[10] = companion.z;
+    }
+    feet.value[11] = companion ? 1 : 0;
+  }
   // Project the atlas routes into the existing ground pass. Upload just
   // segments touching this patch so distant meadows skip the loop.
   const paths = routes.flatMap(({ points }) => points.slice(1).map((b, i) => ({ a: points[i]!, b })));
@@ -108,7 +132,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
     Object.assign(shader.uniforms, {
-      rootShade: { value: shade?.map ?? null }, shadeTransform: { value: shade?.transform ?? null },
+      groundContacts: feet, rootShade: { value: shade?.map ?? null }, shadeTransform: { value: shade?.transform ?? null },
       seabedTime: tide, wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
       groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
     shader.vertexShader = `
@@ -117,10 +141,11 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       uniform float snowOffset, seaHeat;
       varying vec3 groundClimate;
       uniform vec2 wildsPatch;
-      varying vec3 vSoil;
+      varying vec3 vSoil, vActorGround;
       varying float soilDamp;
     ` + shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
+      vActorGround = position + modelMatrix[3].xyz;
       vSoil = vec3(position.xz, position.y - ${GROUND_CLEARANCE} - (${WILDS_TERRAIN_WATER_SURFACE_ELEVATION}));
       #ifdef USE_MAP
         vMapUv = (position.xz + wildsPatch) / 3.;
@@ -140,7 +165,13 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
     `);
     shader.fragmentShader = `varying vec3 groundClimate;
       varying float soilDamp;
-      varying vec3 vSoil;
+      varying vec3 vSoil, vActorGround;
+      uniform vec4 groundContacts[3];
+      float contactShade(vec4 base, vec3 inverseRadius) {
+        vec3 gap = (vActorGround - base.xyz) * inverseRadius;
+        float falloff = max(0., 1. - dot(gap,gap));
+        return base.w * falloff * falloff;
+      }
       uniform vec2 wildsPatch;
       uniform sampler2D rootShade;
       uniform vec2 shadeTransform;
@@ -181,6 +212,11 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
         float cushion = smoothstep(.14,.38, grain + .13*turf) * meadow;
         diffuseColor.rgb += cushion * mix(vec3(.127,.076,.021),vec3(.027,.093,.035),turf);
       #endif
+      // Grazed patches of straw graduate into cooler soil in damp
+      // hollows. Use the existing pigment and the local moisture field.
+      float litter = smoothstep(.055,.32,grain) * (1. - meadow) * (1. - soilDamp);
+      diffuseColor.rgb += vec3(.082,.055,.025) * litter;
+      diffuseColor.rgb *= 1. + vec3(.05,.16,.095) * meadow * (1. - grain);
       float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
@@ -237,6 +273,17 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       // The directional shadow and illuminated trail stay independent.
       float shelter = texture2D(rootShade, vSoil.xy * shadeTransform.x + shadeTransform.y).r;
       diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
+      // A tight contact under each boot, with a broader ambient shadow
+      // under the body. Lifting the foot releases its contact naturally.
+      float occlusion = .47 * contactShade(groundContacts[2],vec3(1.39,2.55,1.39));
+      if (dot(vActorGround.xz,vActorGround.xz) < 1.44) {
+        vec4 centre = .5 * (groundContacts[0]+groundContacts[1]);
+        float body = .31 * contactShade(centre,vec3(1.26,1.74,1.26));
+        float sole = max(contactShade(groundContacts[0],vec3(3.66,6.,3.66)),
+                         contactShade(groundContacts[1],vec3(3.66,6.,3.66)));
+        occlusion = max(occlusion,body + .43*sole);
+      }
+      diffuseColor.rgb *= 1. - vec3(1.,.95,.83)*occlusion;
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
       normal = wildsRelief(normal, -vViewPosition, ((grain * .016 + .004 * grit * path + .009*shoulder - .013 * rut)
@@ -254,5 +301,5 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       roughnessFactor = mix(roughnessFactor, .91, cover);
     `);
   }
-  return { update, compile, pathLight, tide };
+  return { update, compile, pathLight, tide, contact };
 }

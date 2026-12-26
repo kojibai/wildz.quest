@@ -11,6 +11,8 @@ export function createLakeMirror() {
   const strength = { value: 0 };
   const uniforms = { lakeProjector: projector, lakeMirror: map, lakeStrength: strength };
   const candidate = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
+  const bounds = new THREE.Box3();
   let pass: ReturnType<typeof createPass> | undefined;
   let ground: THREE.BufferGeometry | undefined;
   let groundPositions: ArrayLike<number> | undefined;
@@ -43,7 +45,36 @@ export function createLakeMirror() {
     }
     strength.value = THREE.MathUtils.damp(strength.value, ground && map.value && time >= recovery ? 1 : 0, 8, dt);
   }
-  const draw: THREE.Material["onBeforeRender"] = (gl, scene, camera, _geometry, object) => {
+  // Three updates all world matrices before the scene hook, before the
+  // first opaque draw. Switching targets inside the transparent water
+  // material used to split a live tile render on mobile GPUs.
+  function attach(scene: THREE.Scene, shallow: THREE.Mesh, deep: THREE.Mesh) {
+    const before = scene.onBeforeRender;
+    const begin: THREE.Scene["onBeforeRender"] = function (gl, world, camera, ...args) {
+      before.call(scene, gl, world, camera, ...args);
+      if (world !== scene || !ground || time < due || time < recovery || time < .45) return;
+      for (let node = shallow.parent; node; node = node.parent) if (!node.visible) return;
+      if (gl.xr.isPresenting || gl.getRenderTarget()) return;
+      // Both layers are identity meshes under the same patch transform.
+      // Project in patch space so dry views never switch render targets.
+      shallow.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, shallow.matrixWorld);
+      candidate.multiplyMatrices(camera.projectionMatrix, shallow.modelViewMatrix);
+      frustum.setFromProjectionMatrix(candidate, camera.coordinateSystem, camera.reversedDepth);
+      if (visible(shallow, camera) || visible(deep, camera)) draw(gl, world, camera, shallow);
+    };
+    scene.onBeforeRender = begin;
+    return () => { if (scene.onBeforeRender === begin) scene.onBeforeRender = before; };
+  }
+  function visible(mesh: THREE.Mesh, camera: THREE.Camera) {
+    if (!mesh.visible || !mesh.layers.test(camera.layers)) return false;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    bounds.copy(mesh.geometry.boundingBox!);
+    // The largest vertex displacement is .032 * (1 + .52) metres.
+    bounds.min.y -= .05;
+    bounds.max.y += .05;
+    return frustum.intersectsBox(bounds);
+  }
+  function draw(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, object: THREE.Object3D) {
     if (!ground || time < due || time < recovery || time < .45 || gl.xr.isPresenting || gl.getRenderTarget()) return;
     const height = camera.matrixWorld.elements[13] - object.matrixWorld.elements[13] - sea;
     if (height <= 0 || height > 12) { strength.value = 0; return; }
@@ -74,8 +105,8 @@ export function createLakeMirror() {
     pass.plane.value = object.matrixWorld.elements[13] + sea;
     const alpha = gl.getClearAlpha(), reset = gl.info.autoReset;
     try {
-      // Keep the two mirror draws in the frame's diagnostics. This isolated
-      // scene owns no lights, shadows, actors, effects or recursive water.
+      // Leave reset policy to the host renderer. This isolated scene
+      // owns no lights, shadows, actors, effects or recursive water.
       gl.info.autoReset = false;
       gl.setClearAlpha(0);
       gl.setRenderTarget(pass.target);
@@ -87,7 +118,7 @@ export function createLakeMirror() {
       gl.setClearAlpha(alpha);
       gl.info.autoReset = reset;
     }
-  };
+  }
   function dispose() {
     pass?.target.dispose();
     pass?.bank.material.dispose();
@@ -97,7 +128,7 @@ export function createLakeMirror() {
     map.value = null;
     strength.value = 0;
   }
-  return { uniforms, prepare, draw, dispose };
+  return { uniforms, prepare, draw, attach, dispose };
 }
 
 function createPass() {

@@ -3,6 +3,17 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 describe("Receiz Wilds rendering contract", () => {
+  it("keeps the resource cylinder pickable without drawing its surface", async () => {
+    const environment = await readFile("src/features/play/WildsStewardEnvironment.tsx", "utf8");
+    assert.match(environment, /sourceHit: new THREE\.MeshBasicMaterial\(\{ visible: false \}\)/);
+    assert.match(environment, /name="resource-tap-proxy" geometry=\{geometry.sourceHit\} material=\{materials.sourceHit\}/);
+    const { CylinderGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3 } = await import("three");
+    const proxy = new Mesh(new CylinderGeometry(.72, .72, 3.8, 10), new MeshBasicMaterial({ visible: false }));
+    const ray = new Raycaster(new Vector3(.5, 1, 2), new Vector3(0, 0, -1));
+    assert.equal(ray.intersectObject(proxy)[0]?.object, proxy);
+    proxy.geometry.dispose();
+    proxy.material.dispose();
+  });
   it("projects and manifests canonical living hay alongside timber and stone", async () => {
     const environment = await readFile("src/features/play/WildsStewardEnvironment.tsx", "utf8");
     const campaign = await readFile("src/features/play/PlayCampaign.tsx", "utf8");
@@ -979,6 +990,7 @@ it("keeps a cold audio context off Atlas gestures without consuming the next gam
   assert.doesNotMatch(warmup, /unlockAudio\(\)/);
   const gesture = hook.slice(hook.indexOf("const unlock ="), hook.indexOf('window.addEventListener("pointerdown", notePointer'));
   assert.match(gesture, /void unlockAudio\(\);/);
+  assert.match(gesture, /movementKey \|\| event\.target\.closest\("[^"]*\.wildz-dpad"\)\) void unlockAudio\(true\)/);
   assert.doesNotMatch(gesture, /\bprepare\(\)|hasBeenActive/);
   assert.match(hook, /window\.addEventListener\("pointerup", unlock, true\);/);
   assert.match(hook, /window\.addEventListener\("keydown", unlock, true\);/);

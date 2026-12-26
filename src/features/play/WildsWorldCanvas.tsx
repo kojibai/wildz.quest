@@ -1792,6 +1792,10 @@ function ActiveCompanion({ companionLight, traffic, homeVisit, cover, asset, app
       companion.atMs = now;
     }
     workPose.current = hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious";
+    if (groundedFollow && enabled && !suspended && group.current?.visible && huntMotion.current.visible) {
+      const response = wildsFieldForScene(scene);
+      if (response) response.companionBase = group.current.position;
+    }
     const available = groundedFollow && enabled && !suspended && readability.motionScale && group.current?.visible;
     const view=lookout.current;
     if (!available || onCall || !targetFloor.current.perch || gait.current.speed>.08) {

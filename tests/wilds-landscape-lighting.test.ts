@@ -39,7 +39,7 @@ test("dry water cells cost no vertices and every visible triangle retains its or
 test("the lake shares a bounded planar capture and preserves the renderer and the borrowed terrain", () => {
   const mirror = createLakeMirror();
   const ground = new THREE.PlaneGeometry(), scene = new THREE.Scene(), lake = new THREE.Mesh();
-  const camera = new THREE.PerspectiveCamera(), group = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera();
   let target: THREE.WebGLRenderTarget | null = null, alpha = .6, draws = 0, disposed = false, fail = false;
   ground.addEventListener("dispose", () => { disposed = true; });
   const renderer = {
@@ -57,7 +57,7 @@ test("the lake shares a bounded planar capture and preserves the renderer and th
   };
   function frame(time: number, delta = .016) {
     mirror.prepare(ground,time,delta);
-    mirror.draw(renderer as unknown as THREE.WebGLRenderer,scene,camera,ground,lake,group);
+    mirror.draw(renderer as unknown as THREE.WebGLRenderer,scene,camera,lake);
   }
   frame(.01);
   frame(.6,.05);
@@ -185,4 +185,61 @@ test("canopy sprays keep solid cores, open needle gaps and a continuous midrib",
     }
     cluster.dispose();
   }
+});
+
+test("the reflection precedes the world pass only for visible water and unhooks on suspension", () => {
+  const mirror = createLakeMirror();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50,1,.1,80);
+  const shore = new THREE.Mesh(new THREE.PlaneGeometry(4,4).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial());
+  const lake = new THREE.Mesh(shore.geometry, new THREE.MeshBasicMaterial());
+  const patch = new THREE.Group();
+  patch.add(shore,lake);
+  scene.add(patch);
+  const ground = new THREE.PlaneGeometry();
+  const order:string[] = [];
+  const previous = () => {order.push("scene");};
+  scene.onBeforeRender = previous;
+  const stop = mirror.attach(scene,shore,lake);
+  let target: THREE.WebGLRenderTarget | null = null;
+  const gl = {
+    getRenderTarget: () => target, setRenderTarget: (t: typeof target) => {target=t;},
+    getClearAlpha: () => 1, setClearAlpha() {}, info:{autoReset:true}, xr:{isPresenting:false},
+    render(other: THREE.Scene) {
+      assert.notEqual(other,scene);
+      assert.ok(target);
+      order.push("reflection");
+    }
+  } as unknown as THREE.WebGLRenderer;
+  camera.position.set(0,1,0);
+  camera.updateMatrixWorld();
+  const frame = (t:number) => {
+    scene.updateMatrixWorld();
+    mirror.prepare(ground,t,.016);
+    scene.onBeforeRender(gl,scene,camera,shore.geometry,shore.material,patch);
+    assert.equal(target,null);
+    order.push("world");
+  };
+  patch.position.set(0,-1.06,8);
+  frame(1);
+  assert.deepEqual(order.splice(0),["scene","world"]);
+  patch.position.z = -8;
+  shore.visible = false;
+  frame(1.01);
+  assert.deepEqual(order.splice(0),["scene","reflection","world"]);
+  assert.ok(mirror.uniforms.lakeMirror.value);
+  patch.position.x = 1;
+  patch.visible = false;
+  frame(1.3);
+  assert.deepEqual(order.splice(0),["scene","world"]);
+  patch.visible = true;
+  shore.visible = true;
+  frame(1.5);
+  assert.deepEqual(order.splice(0),["scene","reflection","world"]);
+  stop();
+  assert.equal(scene.onBeforeRender,previous);
+  mirror.dispose();
+  ground.dispose();
+  shore.geometry.dispose();
+  shore.material.dispose();
+  lake.material.dispose();
 });

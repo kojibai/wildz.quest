@@ -109,6 +109,12 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float flake = fissure * (1. - smoothstep(.11,.38,mineral)) * (1.-lichen);
       diffuseColor.rgb *= 1. - .24*flake;
       diffuseColor.rgb += vec3(.14,.17,.19)*lip*smoothstep(.34,.73,mineral);
+      // Dark occluded pockets beneath the weathering rind and a pale
+      // sun-bleached crust on exposed upward ledges.
+      float pocket = (1. - smoothstep(.09,.42,mineral)) * (1.-up) * (1.-lichen);
+      float crust = up * smoothstep(.24,.64,mineral) * (1. - lichen) * (1. - fissure);
+      diffuseColor.rgb *= 1. - .31*pocket;
+      diffuseColor.rgb += vec3(.126,.109,.085) * crust;
       float lichenRim = 4. * lichen * (1. - lichen);
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
@@ -117,6 +123,7 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen)) - .12*lip;
       roughnessFactor = mix(roughnessFactor,.39,seep);
+      roughnessFactor = mix(roughnessFactor,.94,crust);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

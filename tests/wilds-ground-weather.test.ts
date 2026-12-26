@@ -73,3 +73,28 @@ test("summer showers leave a damp strip that dries and matches a cold reverse ap
  }
  assert.ok(persisted && dried);
 });
+
+test("contact shade reads the final boot matrices and clears absent actors without new buffers",async()=>{
+ const {createWildsEnvironmentResponse}=await import('../src/features/play/wilds-environment-response');
+ const state=createWildsEnvironmentResponse();
+ const weather=createGroundWeather([],undefined,state);
+ const shader={...THREE.ShaderLib.standard,uniforms:{}} as Parameters<typeof weather.compile>[0];
+ weather.compile(shader);
+ const feet=shader.uniforms.groundContacts!.value as Float32Array;
+ assert.equal(feet.length,12);
+ const left=new THREE.Matrix4().makeRotationY(Math.PI/2);
+ state.leftBoot=left.elements;
+ state.rightBoot=new THREE.Matrix4().makeTranslation(.22,.07,0).elements;
+ state.companionBase={x:-1,y:.125,z:2};
+ left.setPosition(-.25,.32,0);
+ weather.contact();
+ assert.ok(Math.abs(feet[0]+.305)<1e-6);
+ assert.ok(Math.abs(feet[1]-.25)<1e-6);
+ assert.equal(feet[3],1);
+ assert.ok(Math.abs(feet[6]+.055)<1e-6);
+ assert.deepEqual([...feet.slice(8)],[-1,.125,2,1]);
+ state.leftBoot=state.rightBoot=state.companionBase=undefined;
+ weather.contact();
+ assert.equal(shader.uniforms.groundContacts!.value,feet);
+ assert.deepEqual([feet[3],feet[7],feet[11]],[0,0,0]);
+});

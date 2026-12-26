@@ -243,7 +243,10 @@ export function useWildsPresentation({
       if (event instanceof PointerEvent && (event.button !== 0
         || (event.type === "pointerdown" && (event.pointerType !== "mouse" || !runtimeRef.current?.isPrepared())))) return;
       if (event instanceof KeyboardEvent && (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key === "Escape")) return;
-      if (event.target.closest(".wilds-companion-command")) void unlockAudio(true);
+      // Keep native unlock in the trusted event. Give the first movement
+      // frame priority over the campaign update and ambience preloads.
+      const movementKey = event instanceof KeyboardEvent && /^(?:[wasd]|Arrow(?:Up|Down|Left|Right))$/i.test(event.key);
+      if (movementKey || event.target.closest(".wilds-companion-command, .wildz-dpad")) void unlockAudio(true);
       else void unlockAudio();
     };
     window.addEventListener("pointerdown", notePointer, true);

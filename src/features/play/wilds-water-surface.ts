@@ -153,7 +153,12 @@ export function createWildsWaterSurface(river = false) {
             // Use the crossing ripple slopes and the same optical path.
             float focus = 1. - smoothstep(.025,.25,abs(ripple + .54*chop + .29*fleck));
             float shallows = through.r * (1. - through.r) * detail;
-            diffuseColor.rgb += vec3(.19,.41,.32) * focus * shallows;
+            // Crossing crests gather light along one edge of a ribbon
+            // and leave a faint trough beside it. No additional noise taps.
+            float fold = smoothstep(.28,.91,capillary*.46 + fleck*.54 + .42*ripple);
+            diffuseColor.rgb *= 1. - .46*shallows*(1.-focus);
+            diffuseColor.rgb += vec3(.19,.41,.32) * focus * shallows * (1. + 2.6*fold);
+            diffuseColor.rgb += vec3(.014,.085,.087) * turquoise * fold;
             if (depth < .48) {
               // A receding wash leaves a ragged second line over shallow sand.
               float wash = depth - .12 - .056*crest - .035*chop - .023*facets;
@@ -251,7 +256,11 @@ export function createWildsWaterSurface(river = false) {
             spark *= spark;
             spark *= spark;
             float matte = 1. - .67*min(1.,wildsFoam);
-            outgoingLight += directionalLights[0].color * (.076*halo + .56*spark*matte);
+            // Subpixel facets broaden the glint instead of blinking
+            // between white and dark edges as the camera orbits.
+            float spread = smoothstep(.004,.055,fwidth(glint));
+            outgoingLight += directionalLights[0].color *
+              ((.076 + .084*spread)*halo + .56*mix(spark,halo*halo,.32*spread)*matte);
             // Analytic optical depth through a low exponential mist layer.
             // Integrate along the view ray from water to eye, with extra
             // forward scattering when the sun is low over the lake.

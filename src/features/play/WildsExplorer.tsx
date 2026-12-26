@@ -766,7 +766,12 @@ export function WildsExplorer({
         // Collision can follow a slightly buried ridge at a soil seam.
         // Keep the target heights in the same frame as the shoe matrices.
         const floor = sceneFloorY;
-        const loam = groundSurfaceAt && wildsFieldForScene(scene)?.visibleLoam;
+        const field = wildsFieldForScene(scene);
+        if (field && grounded && !sleeping) {
+          field.leftBoot = leftBoot.current.matrixWorld.elements;
+          field.rightBoot = rightBoot.current.matrixWorld.elements;
+        }
+        const loam = groundSurfaceAt && field?.visibleLoam;
         if (contact.loam !== loam || contact.x !== x || contact.z !== z || contact.heading !== heading || contact.floor !== floor || contact.sample !== groundSurfaceAt) {
           const distance = Math.hypot(x - contact.x, z - contact.z);
           if (distance > .001 && distance <= 2.2 && Math.abs(floor - contact.floor) < .55) {

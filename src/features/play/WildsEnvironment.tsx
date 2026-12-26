@@ -22,7 +22,7 @@ import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture, weatherWildsStone } from "./wilds-rock-material";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -557,7 +557,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     if (cover.current) placeMeadowCover(cover.current,geometry,centerX,centerZ,terrainRadius,sceneryClearance);
   }, [centerX,centerZ,geometry,projection,terrainRadius,sceneryClearance]);
   const terrainMap = useWildsGroundTexture();
-  const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES, rootShade), [rootShade]);
+  const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES, rootShade, foliageBreeze.field), [rootShade, foliageBreeze]);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
   const terrainTint = useMemo(() => {
     const biome = new THREE.Color(color).convertLinearToSRGB();
@@ -589,7 +589,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       receiveShadow
       position={[(centerX - terrainRadius) * WILDS_TILE_SIZE - player.x, -terrainElevation - GROUND_CLEARANCE, (centerZ - terrainRadius) * WILDS_TILE_SIZE - player.z]}
     >
-      <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
+      <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} onBeforeRender={groundWeather.contact} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
     {qualityProfile.tier !== "low" && <instancedMesh ref={cover} name="meadow-understory" raycast={() => {}}
       args={[blades, undefined, MEADOW_INSTANCE_CAPACITY]} receiveShadow
@@ -624,6 +624,13 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   const shallowGeometry = useMemo(() => waterLayerGeometry(projection.shallow), [projection]);
   const deepGeometry = useMemo(() => waterLayerGeometry(projection.deep), [projection]);
   const water = useMemo(() => createWildsWaterSurface(), []);
+  const scene = useThree(state => state.scene);
+  const shallow = useRef<THREE.Mesh>(null);
+  const deep = useRef<THREE.Mesh>(null);
+  useLayoutEffect(() => {
+    if (!paused && qualityProfile.tier !== "low" && shallow.current && deep.current)
+      return water.mirror.attach(scene, shallow.current, deep.current);
+  }, [scene, water, qualityProfile.tier, paused]);
   const material = useMemo(() => {
     const surface = new THREE.MeshPhysicalMaterial({
       emissive: "#12373f", emissiveIntensity: .08, metalness: .04, roughness: .1,
@@ -631,7 +638,6 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
       clearcoat: qualityProfile.tier === "low" ? .48 : .94, clearcoatRoughness: .12
     });
     surface.onBeforeCompile = water.compile;
-    surface.onBeforeRender = water.mirror.draw;
     return surface;
   }, [qualityProfile.tier, water]);
   useEffect(() => () => material.dispose(), [material]);
@@ -664,8 +670,8 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     {kelp && <instancedMesh name="reef-gardens" ref={plants} args={[kelp, undefined, reefCapacity]} frustumCulled={false}>
       <meshBasicMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={reef.compile} />
     </instancedMesh>}
-    <mesh geometry={shallowGeometry} name="world-shallow-water" visible={projection.shallow.indices.length > 0} receiveShadow material={material} />
-    <mesh geometry={deepGeometry} name="world-deep-water" visible={projection.deep.indices.length > 0} receiveShadow material={material} />
+    <mesh ref={shallow} geometry={shallowGeometry} name="world-shallow-water" visible={projection.shallow.indices.length > 0} receiveShadow material={material} />
+    <mesh ref={deep} geometry={deepGeometry} name="world-deep-water" visible={projection.deep.indices.length > 0} receiveShadow material={material} />
   </group>;
 }
 

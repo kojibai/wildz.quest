@@ -31,7 +31,7 @@ export function observeWildsFirstFrame(scene: Scene, onReady: () => void) {
 /** Only resume a loop we actually stopped. This keeps network refresh,
  * scene reconciliation and audio outside the visual wake-up path. */
 export function observeWildsWorldVisibility(
-  get: () => Pick<RootState, "frameloop" | "clock" | "setFrameloop" | "invalidate" | "gl" | "internal">,
+  get: () => Pick<RootState, "frameloop" | "clock" | "setFrameloop" | "invalidate" | "advance" | "gl" | "internal">,
   page: Document = document, host: Window = window
 ) {
   let stopped: { clock: RootState["clock"]; elapsed: number } | undefined;
@@ -50,9 +50,21 @@ export function observeWildsWorldVisibility(
       || root.gl.xr.isPresenting || root.gl.getContext().isContextLost()) return;
     // Fiber restarts the clock at zero on a loop change. Carry animation
     // time forward without integrating the interval the screen was dark.
-    root.setFrameloop("always");
+    // Present the retained scene in the visibility event, before the
+    // browser releases its first animation callback. As at startup,
+    // advance only this root and keep its simulation delta at zero.
     root.clock.elapsedTime = prior.elapsed;
-    root.invalidate();
+    try {
+      drawPreparedWildsFrame(root);
+    } finally {
+      const current = get();
+      if (current.internal.active && current.clock === prior.clock && current.frameloop === "never"
+        && !current.gl.xr.isPresenting && !current.gl.getContext().isContextLost()) {
+        current.setFrameloop("always");
+        current.clock.elapsedTime = prior.elapsed;
+        current.invalidate();
+      }
+    }
   };
   const visibility = () => page.visibilityState === "visible" ? show() : hide();
   const capture = { capture:true };

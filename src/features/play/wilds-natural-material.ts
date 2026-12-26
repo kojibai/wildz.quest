@@ -38,7 +38,9 @@ export function createWildsNaturalTextureData(role: Role) {
         // breaks into little islands on damp plates near the roots.
         const torn = edge * Math.max(0, 2*noise-1) * (1-split);
         const lichen = Math.max(0, Math.min(1, 4*(moss+.28*noise-.64))) * (1-split);
-        const plate = grain + torn - .29*gap;
+        // Split growth plates into irregular scales along the grain.
+        const seam = Math.max(0, Math.abs(Math.sin(y*.31 + 2*fold + scales))-.88);
+        const plate = grain + torn - .29*gap - 1.6*seam*(1-split);
         const i = (y*size+x)*4;
         data[i] = Math.min(1,Math.max(0,plate-.29*moss+.085*lichen))*255;
         data[i+1] = Math.min(1,Math.max(0,plate+.12*moss+.14*lichen))*255;

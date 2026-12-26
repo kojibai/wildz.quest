@@ -16,6 +16,9 @@ export function grassAtlas() {
     const gold = noise(7*k+5) > .8;
     // The edges change exposure as each blade rolls about its midrib.
     const twist = (noise(7*k+6)-.5)*5;
+    // Adjacent ridges on a blade catch light differently. A weathered
+    // break cuts across a few older tips without changing their outline.
+    const nick = .59 + .33*noise(7*k+4);
     for (let y=0; y<height; y++) {
       const v = y / height;
       const axis = root + lean*v*v + bend*v*(1-v)*4;
@@ -28,7 +31,10 @@ export function grassAtlas() {
         const alpha = byte((half+.5-d)*255);
         if (!alpha) continue;
         const i = (y*size+x)*4;
-        const shade = light * (d < .62 ? 1.18 : .96 + (x < axis ? -.16 : .16)*edgeLight);
+        const fold = d < .62 ? 1.22 : .96 + (x < axis ? -.22 : .22)*edgeLight;
+        const scar = gold ? Math.max(0, 1 - Math.abs(v-nick)*48) : 0;
+        const rim = Math.max(0, d-half+.9) * (.12 + .11*v);
+        const shade = light * (fold + rim - .27*scar) * (.81+.19*Math.min(1,3*v));
         pixels[i] = byte(shade * ((gold ? 1.18 : .91) + dryTip));
         pixels[i+1] = byte(shade * (gold ? .91 : 1));
         pixels[i+2] = byte(shade * ((gold ? .63 : .86) - dryTip*.44));
@@ -81,7 +87,12 @@ export function branchAtlas() {
     const alpha = Math.max(4-d,edge);
     // Secondary veins curve away from each leaflet's central ridge.
     const vein = rib < 1.1;
-    const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 16 : -13)
+    // Each leaf curves to a dark gutter beside its central vein. Break
+    // up the green with capillaries and pale flecks at the margins.
+    const gutter = Math.max(0,1-Math.abs(Math.abs(mid)-1.6));
+    const capillary = Math.max(0,1-Math.abs(rib-3.4)*1.7);
+    const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 20 : -16)
+      - 32*gutter + 15*capillary - 14*(1-u)*(1-u)
       + (vein ? 16 : 0) + 23*(noise(pair+31)-.5)
       + (Math.abs(mid)<.85 ? 22 : 0) - (d<3 ? 32 : 0);
     // Broad clusters of pale new growth give way to small patches of

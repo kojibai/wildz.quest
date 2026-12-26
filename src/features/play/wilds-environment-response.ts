@@ -9,6 +9,11 @@ const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
  * explorer, regardless of how many other players or animals are in view. */
 export function createWildsEnvironmentResponse() {
   return {
+    // References into the active rig. Read only after Three has updated
+    // the final world matrices, including foot roll and slope correction.
+    leftBoot: undefined as ArrayLike<number> | undefined,
+    rightBoot: undefined as ArrayLike<number> | undefined,
+    companionBase: undefined as {x:number;y:number;z:number} | undefined,
     visibleLoam: undefined as undefined | ((x: number, z: number) => number),
     weather: createWildsKaiWeatherSample(), visualPulse: 0, visualSeconds: 0, gust: 0,
     lift:{x:0,y:0,z:0,groundedAt:-Infinity,started:-Infinity}, flying:false, radioEnergy:0,

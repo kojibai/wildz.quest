@@ -54,7 +54,8 @@ function createMaterials() {
     sourceRest: new THREE.MeshStandardMaterial({ color: "#8fdcff", emissive: "#286d89", emissiveIntensity: .44 }),
     sourceWorking: new THREE.MeshStandardMaterial({ color: "#efffbf", emissive: "#65a450", emissiveIntensity: .75 }),
     sourceRecovering: new THREE.MeshStandardMaterial({ color: "#617a72", emissive: "#1d3932", emissiveIntensity: .18, transparent: true, opacity: .56 }),
-    sourceHit: new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: .001, depthWrite: false }),
+    // Keep the cylinder in Mesh.raycast without submitting it to either render pass.
+    sourceHit: new THREE.MeshBasicMaterial({ visible: false }),
     timberChip: new THREE.MeshStandardMaterial({ color: "#d59b61", emissive: "#78512d", emissiveIntensity: .32, roughness: .82 }),
     stoneChip: new THREE.MeshStandardMaterial({ color: "#b9ccc1", emissive: "#526b60", emissiveIntensity: .22, roughness: .96 }),
     hayBlade: new THREE.MeshStandardMaterial({ color: "#d9c76c", emissive: "#746522", emissiveIntensity: .3, roughness: .9 }),

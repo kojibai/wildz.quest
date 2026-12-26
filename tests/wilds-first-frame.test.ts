@@ -117,6 +117,13 @@ test("returning to a retained world restarts the next draw exactly once, without
     clock:{elapsedTime:37.25}, internal:{active:true}, frameloop:"always",
     gl:{xr:{isPresenting:false},getContext:()=>({isContextLost:()=>lost})},
     setFrameloop(mode:string) { calls.push(mode); this.frameloop=mode; this.clock.elapsedTime=0; },
+    advance(time:number, global:boolean){
+      assert.equal(this.frameloop,"never");
+      assert.equal(time,37.25);
+      assert.equal(this.clock.elapsedTime,time);
+      assert.equal(global,false);
+      calls.push("present");
+    },
     invalidate(){calls.push("draw");}
   };
   const stop=observeWildsWorldVisibility(()=>root as unknown as ReturnType<Parameters<typeof observeWildsWorldVisibility>[0]>,
@@ -128,17 +135,17 @@ test("returning to a retained world restarts the next draw exactly once, without
   assert.deepEqual(calls,["never"]);
   change("visible");
   host.dispatchEvent(new Event("pageshow"));
-  assert.deepEqual(calls,["never","always","draw"]);
+  assert.deepEqual(calls,["never","present","always","draw"]);
   assert.equal(root.clock.elapsedTime,37.25);
   root.frameloop="never";
   change("hidden");change("visible");
-  assert.equal(calls.length,3,"modal or pending preparation stays suspended");
+  assert.equal(calls.length,4,"modal or pending preparation stays suspended");
   root.frameloop="always";
   change("hidden");lost=true;change("visible");
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,5);
   assert.equal(root.frameloop,"never","context restoration belongs to graphics lifecycle");
   stop();
   root.frameloop="always";lost=false;
   change("hidden");change("visible");
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,5);
 });
