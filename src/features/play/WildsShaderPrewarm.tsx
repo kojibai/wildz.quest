@@ -33,7 +33,7 @@ export function WildsShaderPrewarm() {
         if (next === signature) { schedule(); return; }
         signature = next;
         cancelPreparation = prewarmWildsSceneShadersCooperatively(gl, scene, camera, target,
-          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); });
+          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto");
       };
       if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 1_000 });
       else timer = window.setTimeout(run, 0);

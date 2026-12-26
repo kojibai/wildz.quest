@@ -11,7 +11,7 @@ export function createWildsLeafCluster(triangles: 144 | 80): THREE.BufferGeometr
   for (let index = 0; index < corePosition.count; index++) {
     const y = corePosition.getY(index);
     positions.push(corePosition.getX(index), y, corePosition.getZ(index));
-    const shade = .77 + (y + .58) * .14;
+    const shade = .42 + (y + .58) * .29;
     colors.push(shade, shade, shade * .83);
     // The middle of the leaf atlas is opaque and also supplies core grain.
     uvs.push(.48 + coreUv.getX(index) * .04, coreUv.getY(index));
@@ -34,7 +34,7 @@ export function createWildsLeafCluster(triangles: 144 | 80): THREE.BufferGeometr
     const base = center.clone().normalize().multiplyScalar(.32);
     const left = center.clone().addScaledVector(across, width); left.y -= .025 + curl * .022;
     const right = center.clone().addScaledVector(across, -width); right.y -= .025 - curl * .022;
-    const shade = .86 + .07 * height + .038 * curl;
+    const shade = .79 + .17 * height + .093 * curl;
     for (const [point, u, v, light] of [[base, .5, 0, .82], [left, 0, .42, .96], [tip, .5, 1, 1.08], [base, .5, 0, .82], [tip, .5, 1, 1.08], [right, 1, .42, 1]] as const) {
       positions.push(point.x, point.y, point.z);
       colors.push(Math.min(1, shade * light), Math.min(1, shade * light), Math.min(1, shade * light * .83));
@@ -45,7 +45,32 @@ export function createWildsLeafCluster(triangles: 144 | 80): THREE.BufferGeometr
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uvs,2));
   geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
-  geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+  geometry.computeVertexNormals();
+  // Bend the shading normals toward the crown envelope. Match the two
+  // halves at the midrib and roll the edges away from it. Keeps the leaves
+  // rounded under a moving sun without tessellating or changing hit geometry.
+  const normals = geometry.getAttribute("normal"), points = geometry.getAttribute("position");
+  const radial = new THREE.Vector3(), vein = new THREE.Vector3(), wing = new THREE.Vector3();
+  for (let i = 0; i < points.count; i++) {
+    radial.fromBufferAttribute(points,i).normalize();
+    if (i < corePosition.count) {
+      normals.setXYZ(i,radial.x,radial.y,radial.z);
+      continue;
+    }
+    const j = (i - corePosition.count) % 6;
+    if (j === 0) {
+      vein.fromBufferAttribute(normals,i).add(wing.fromBufferAttribute(normals,i+3)).normalize();
+      if (vein.dot(radial) < 0) radial.negate();
+      vein.lerp(radial,.32).normalize();
+    }
+    wing.copy(vein);
+    if (j === 1 || j === 5) {
+      across.fromBufferAttribute(points,i-j+1).sub(tangent.fromBufferAttribute(points,i-j+5)).normalize();
+      wing.addScaledVector(across,j === 1 ? .54 : -.54).normalize();
+    }
+    normals.setXYZ(i,wing.x,wing.y,wing.z);
+  }
+  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   geometry.boundingSphere!.radius += .04;
   return geometry;
 }

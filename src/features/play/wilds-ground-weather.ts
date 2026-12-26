@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { GROUND_CLEARANCE, INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
+import { GROUND_CLEARANCE, INV_PHI, wildsReliefGLSL, wildsSurfaceGLSL } from "./wilds-natural-form";
 import { kaiAirTemperature, kaiTemperatureColumn, kaiPrecipitation } from "./wilds-kai-wind";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
 
@@ -144,9 +144,18 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       uniform int wildsPathCount;
       uniform float wildsPathLight, seabedTime;
       ${wildsSurfaceGLSL}
+      ${wildsReliefGLSL}
     ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       // Retain the existing loam's world-anchored grain under frost and powder.
+      // Rotate a second, coarser octave by a 3:4:5 lattice. Both
+      // coordinates advance by whole repeats at every 192 m rebase.
+      #ifdef USE_MAP
+        vec2 macroUv = mat2(3.,4.,-4.,3.) * vMapUv * .0625;
+        vec3 humus = texture2D(map, macroUv).rgb;
+        float moss = smoothstep(.024, .136, humus.g);
+        diffuseColor.rgb *= .85 + .46 * moss;
+      #endif
       float grain = clamp(dot(diffuseColor.rgb, vec3(.52,1.15,.33)),0.,1.);
       float patchiness = wildsVariation((vSoil.xy + wildsPatch) * (6.28318530718 / 192.));
       // Recover the loam grain in shadow. The red/green difference in the
@@ -155,6 +164,11 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       vec3 blades = mix(vec3(.21,.39,.125),vec3(.57,.66,.22),.5+.5*patchiness);
       diffuseColor.rgb = mix(diffuseColor.rgb,blades*(.12+grain*1.36),meadow*.62);
       diffuseColor.rgb *= 1.08 + .22 * patchiness;
+      // Keep detail even on deep brown soil under the canopy.
+      diffuseColor.rgb += vec3(.074,.053,.022) * (.44 + grain) * (1. - meadow);
+      #ifdef USE_MAP
+        diffuseColor.rgb += vec3(.065,.155,.029) * meadow * moss * (.46 + grain);
+      #endif
       float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
@@ -188,6 +202,9 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
+    `).replace("#include <normal_fragment_maps>", `
+      #include <normal_fragment_maps>
+      normal = wildsRelief(normal, -vViewPosition, grain * .016 * (1. - .76 * cover));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);

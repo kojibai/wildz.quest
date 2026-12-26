@@ -139,6 +139,10 @@ export function prewarmWildsSceneShaders(
   }
 }
 
+function transmits(material?: import("three").Material) {
+  return !!(material as import("three").MeshPhysicalMaterial | undefined)?.transmission;
+}
+
 /** Submit one renderable between paints, then let its asynchronous GPU work
  * complete before submitting more. Background priority alone cannot prevent a
  * whole-scene compile from starving the compositor after the HUD appears. */
@@ -149,7 +153,8 @@ export function prewarmWildsSceneShadersCooperatively(
   target: WebGLRenderTarget,
   signal: AbortSignal,
   schedule: (task: () => void) => () => void,
-  onComplete: () => void
+  onComplete: () => void,
+  transmission: boolean | "auto" = true
 ): () => void {
   let cancelled = false, finished = false, index = 0;
   let cancelScheduled: (() => void) | undefined;
@@ -171,7 +176,14 @@ export function prewarmWildsSceneShadersCooperatively(
     const extension = renderer.extensions.get("KHR_parallel_shader_compile") as KHR_parallel_shader_compile | null;
     if (!extension) { finish(); return stop; }
     const context = renderer.getContext();
+    // Check once during collection. One transmitting material makes Three
+    // draw the entire opaque list in linear color, even for a tiny lens.
+    let includeTransmission = transmission === true;
     scene.traverse(object => {
+      if (transmission === "auto" && !includeTransmission) {
+        const m = (object as import("three").Mesh).material;
+        includeTransmission = Array.isArray(m) ? m.some(transmits) : transmits(m);
+      }
       const renderable = object as Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
       if (renderable.isMesh || renderable.isPoints || renderable.isLine || renderable.isSprite) objects.push(object);
     });
@@ -199,7 +211,8 @@ export function prewarmWildsSceneShadersCooperatively(
         if (!object) { finish(); return; }
         source.traverse = visit => { visit(object!); };
         const existing = new Set(renderer.info.programs?.map(program => program.program));
-        prewarmWildsSceneShaders(renderer, scene, camera, target, signal, source);
+        if (includeTransmission) prewarmWildsSceneShaders(renderer, scene, camera, target, signal, source);
+        else renderer.compile(source, camera, scene);
         if (cancelled || signal.aborted) return;
         pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram)
           .filter(program => program && !existing.has(program));

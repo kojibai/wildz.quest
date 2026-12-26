@@ -33,6 +33,32 @@ test("world ownership refresh runs without opening Market and resumes when visib
   await flush(); assert.equal(calls, 3);
 });
 
+test("slow local reads never accumulate timer or visibility work on the gameplay thread", async () => {
+  const env = environment();
+  let calls = 0, finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const stop = startWildzLiveOwnershipRefresh({ ...env, refresh: async () => { calls++; await held; } });
+  try {
+    await flush();
+    assert.equal(calls, 1);
+    for (let i = 0; i < 16; i++) {
+      env.tick();
+      env.visibility.dispatchEvent(new Event("visibilitychange"));
+      await flush();
+    }
+    assert.equal(calls, 1, "do not overlap the in-flight read");
+    finish();
+    await flush();
+    assert.equal(calls, 1, "a timer tick cannot queue another scan");
+    env.tick();
+    await flush();
+    assert.equal(calls, 2, "the next normal tick remains eligible");
+  } finally {
+    finish();
+    stop();
+  }
+});
+
 test("polls and notifications cannot overlap; rejected refresh permits the next bounded retry", async () => {
   const env = environment(); let calls = 0, reject!: (cause: Error) => void;
   const stop = startWildzLiveOwnershipRefresh({ ...env, refresh: async () => {

@@ -57,15 +57,15 @@ export type WildsNourishmentEnvironmentProps = Readonly<{
 }>;
 const CAPACITY=1536;
 const DETAIL={low:{plants:24,animals:6,livestock:3,segments:8,rings:6},medium:{plants:32,animals:10,livestock:4,segments:10,rings:6},high:{plants:48,animals:12,livestock:6,segments:12,rings:8}};
-type Shape = WildsFaunaPart | 'apple' | 'leaf';
+type Shape = WildsFaunaPart | 'apple' | 'berry' | 'leaf';
 type Pick = { kind:'plant'; plant:WildsNourishmentPlantProjection } | { kind:'animal'; animal:WildsWildAnimalProjection | WildsOwnedLivestockProjection } | { kind:'hunt' };
 type Batch = { mesh:THREE.InstancedMesh | null; count:number; picks:Pick[]; tones:string[]; colorsChanged:boolean };
-const SHAPES: Shape[]=['body','limb','tip','apple','leaf'];
+const SHAPES: Shape[]=['body','limb','berry','apple','leaf'];
 const ANIMAL_SHAPES: WildsFaunaPart[]=['body','limb','tip'];
 const EMPTY_FAUNA_BODIES: readonly WildsTerrainObstacle[] = [];
 function batches(): Record<Shape, Batch> {
   const batch = (): Batch => ({ mesh: null, count: 0, picks: [], tones: [], colorsChanged: false });
-  return { body: batch(), limb: batch(), tip: batch(), apple: batch(), leaf: batch() };
+  return { body: batch(), limb: batch(), tip: batch(), berry: batch(), apple: batch(), leaf: batch() };
 }
 
 /** Static crops and moving fauna use bounded, shared meshes. No state publication per frame. */
@@ -156,7 +156,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     // Instance colors do not require a vertex-color attribute. Enabling vertexColors on
     // these uncolored geometries would multiply every instance by a zero attribute.
     return {
-      geometries:{body:new THREE.SphereGeometry(1,DETAIL[quality].segments,DETAIL[quality].rings),limb:new THREE.CylinderGeometry(.8,1,1,8),tip:new THREE.ConeGeometry(1,1,8),apple:createWildsAppleGeometry(),leaf:createWildsFoodLeafGeometry()},
+      // Keep animal and bush silhouettes. The 27 mm berry skins can use
+      // the spare plant batch at 64 triangles apiece, with the fruit finish.
+      geometries:{berry:new THREE.SphereGeometry(1,8,5),body:new THREE.SphereGeometry(1,DETAIL[quality].segments,DETAIL[quality].rings),limb:new THREE.CylinderGeometry(.8,1,1,8),tip:new THREE.ConeGeometry(1,1,8),apple:createWildsAppleGeometry(),leaf:createWildsFoodLeafGeometry()},
       animalMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:coat,roughness:.94}),
       plantMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:leaf,roughness:.88,side:THREE.DoubleSide}),
       fruitMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:fruit,roughness:.48}), textures:[coat,fruit,leaf]
@@ -222,7 +224,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           add('leaf',x,ground+.35,z,.07,.14,.05,'#558743',.7,a,.3);
         }
         for(let item=0;item<plant.remaining;item++) for(let berry=0;berry<3;berry++) {
-          const fp=wildsBerryPosition(plant,ground,item,berry);add('body',fp.x,fp.y,fp.z,.027,.029,.027,'#b94457');
+          const fp=wildsBerryPosition(plant,ground,item,berry);add('berry',fp.x,fp.y,fp.z,.027,.029,.027,'#b94457');
         }
       } else for(let item=0;item<plant.remaining;item++) {
         const x=p.x+(item-.5)*.24;
@@ -465,13 +467,15 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       renderedPlantBody.current = compactPlantBody;
       renderedPlants.current = null;
       plants.body.tones = [];
+      plants.berry.tones = [];
     }
     const originChanged=Math.abs(sceneOrigin.current.x-props.origin.x)>128
       ||Math.abs(sceneOrigin.current.y-props.origin.y)>128||Math.abs(sceneOrigin.current.z-props.origin.z)>128;
     if(originChanged){sceneOrigin.current={...props.origin};sceneGroup.current?.position.set(0,0,0);renderedPlants.current=null;}
     if(resourcesChanged){
       renderedResources.current=resources;renderedPlants.current=null;
-      for(const collection of [plants,animals])for(const shape of SHAPES)collection[shape].tones=[];
+      for (const shape of SHAPES) plants[shape].tones=[];
+      for (const shape of ANIMAL_SHAPES) animals[shape].tones=[];
     }
     const now=performance.now();
     let clock=time.current.clock;
@@ -544,7 +548,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"
     userData={sceneData}
     position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
-    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants[shape].mesh=mesh;}} args={[shape==='body'&&compactPlantBody?compactPlantBody:resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,plants,shape)} />)}
+    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants[shape].mesh=mesh;}} args={[(shape==='body'||shape==='berry')&&compactPlantBody?compactPlantBody:resources.geometries[shape],
+        shape==='apple'||shape==='berry'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,plants,shape)} />)}
     {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,animals,shape)} />)}
     <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} /></mesh>
     {props.hunt?<WildsAnimalHuntEffect hunt={props.hunt} origin={sceneOrigin} reducedMotion={props.reducedMotion??false} siteRuntime={props.siteRuntime}/>:null}

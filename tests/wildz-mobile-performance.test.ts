@@ -135,8 +135,10 @@ test("proof admission does not activate recurring work on the gameplay hot path"
     shell.indexOf("useEffect(() => {", shell.indexOf("const reconcileActiveVaultOwnership") + 1)
   );
   assert.doesNotMatch(ownership, /overlay\?\.kind !== "market"/);
-  assert.match(ownership, /startWildzLiveOwnershipRefresh/);
-  assert.match(ownership, /reconcileInFlight/);
+  // The scheduler owns in-flight exclusion. Require direct delegation so
+  // it observes the entire read promise and no shell call can bypass it.
+  assert.match(ownership, /startWildzLiveOwnershipRefresh\(\{\s*refresh:\s*reconcileActiveVaultOwnership,/);
+  assert.equal(ownership.match(/\breconcileActiveVaultOwnership\b/g)?.length, 2);
   assert.doesNotMatch(ownership, /setInterval\s*\(|addEventListener\s*\(/);
 });
 

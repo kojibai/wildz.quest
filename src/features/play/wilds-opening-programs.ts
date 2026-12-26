@@ -4,6 +4,7 @@ import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { createWildsAmbientFishMaterial } from "./wilds-ambient-fish";
 import { createWildsAmbientBirdMaterial } from "./wilds-ambient-birds";
 import { createWildsWaterSurface } from "./wilds-water-surface";
+import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
 import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsFlowMaterial, createWildsMonumentStoneMaterial } from "./wilds-monument-geometry";
 import { createWildsFoliageBreeze } from "./use-wilds-foliage-breeze";
@@ -42,10 +43,9 @@ function outdoorPrograms(coat: Compile) {
     } else if (kind === "skin") meshes.push(new THREE.SkinnedMesh(geometry, material));
     else meshes.push(new THREE.Mesh(geometry, material));
   }
-  add(standard({ map, vertexColors: true }), "mesh", createGroundWeather().compile);
+  add(standard({ map, vertexColors: true }), "mesh", createGroundWeather(WILDS_MAJOR_ROUTES).compile);
   add(new THREE.MeshPhysicalMaterial({ side, clearcoat: 1, transparent: true, forceSinglePass: true }), "mesh", water.compile);
-  add(new THREE.MeshPhysicalMaterial({ side, clearcoat: 1, vertexColors: true }), "mesh", water.compile);
-  add(new THREE.MeshPhysicalMaterial({ clearcoat: 1 }), "mesh", water.compile);
+  add(new THREE.MeshPhysicalMaterial({ clearcoat: 1, transparent: true, alphaTest: .001 }), "mesh", water.compile);
   add(standard());
   add(standard({ map }));
   add(standard({ map, vertexColors: true }));
@@ -54,11 +54,14 @@ function outdoorPrograms(coat: Compile) {
   add(createWildsFlowMaterial(time));
   add(standard({ map, vertexColors: true }), "instances");
   add(standard({ map, vertexColors: true, side, alphaTest: .42 }), "instances", breeze.canopy);
-  const flowers = standard(), grass = standard({ side });
+  const flowers = standard({ side, vertexColors: true }), grass = standard({ side, vertexColors: true });
   flowers.customProgramCacheKey = () => "wilds-flower";
   grass.customProgramCacheKey = () => "wilds-grass";
   add(flowers, "instances", breeze.flower);
   add(grass, "instances", breeze.grass);
+  const cover = standard({ side, vertexColors: true });
+  cover.customProgramCacheKey = () => "wilds-cover";
+  add(cover, "instances", breeze.cover);
   add(standard(), "instances");
   add(createWildsAmbientFishMaterial(time), "instances");
   add(createWildsAmbientBirdMaterial(time), "instances");

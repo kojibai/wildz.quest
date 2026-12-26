@@ -22,16 +22,34 @@ export function createWildsFoliageBreeze() {
   const anchor = { pulse: 0, elapsed: 0 };
   const phase = { value: 0 };
   const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
-  const material = (blade: boolean, meadow=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
+  const material = (blade: boolean, meadow=false, cover=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
     if (meadow) shader.uniforms.uWildsTracks = traces;
     shader.uniforms.uWildsWind = wind;
     shader.uniforms.uWildsPhase = phase;
+    // Thin-sheet scattering for backlit petals, leaves and grass. A leaf
+    // core is opaque. The veins and midrib transmit less than the margins.
+    if (shader.fragmentShader) shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      #if NUM_DIR_LIGHTS > 0
+        vec3 sun = directionalLights[0].direction;
+        float back = max(0., -dot(normal, sun));
+        float through = max(0., -dot(normalize(vViewPosition), sun));
+        float thin = ${meadow ? (blade ? "smoothstep(.36,1.2,vColor.g)" : "smoothstep(.3,.92,vColor.r)") : "smoothstep(.021,.22,abs(vMapUv.x-.5))"};
+        vec3 transmitted = diffuseColor.rgb * vec3(1.12,1.,.67);
+        outgoingLight += transmitted * directionalLights[0].color * thin * back * (.14 + .32 * through * through);
+      #endif
+      #include <opaque_fragment>`);
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
       ${meadow ? "uniform vec4 uWildsTracks[3];" : ""}
       uniform vec2 uWildsWind;
       uniform float uWildsPhase;`)
       .replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", `
         #ifdef USE_INSTANCING
+          // Use the planted yaw for stable variation through tile rebases.
+          // Never use the array index, which changes as neighbours stream.
+          #if defined(USE_COLOR)
+            float tint = clamp(instanceMatrix[0].x, -1., 1.);
+            vColor.rgb *= vec3(.94 + .22*tint, .96 + .1*tint, .94 - .14*tint);
+          #endif
           // Offset in world axes after instance rotation. Different crowns
           // meet the same traveling gust at their own world coordinates.
           float flex = ${blade ? "clamp(position.y, 0., 1.)" : "smoothstep(-.55, .58, position.y)"};
@@ -45,10 +63,16 @@ export function createWildsFoliageBreeze() {
             bend += offset.xz * (.52 * track.w * flex * influence * influence);
           }` : ""}
           mvPosition.xz += bend;
+          ${cover ? `
+          // Sink the last ring before the streamed batch changes tiles.
+          vec2 root = (modelMatrix * instanceMatrix[3]).xz;
+          float fade = smoothstep(58.,132.,dot(root,root));
+          mvPosition.y -= fade * .46;` : ""}
+
         #endif
         mvPosition = modelViewMatrix * mvPosition;`));
   };
-  return { wind, field, vector, anchor, phase, traces, canopy: material(false), flower: material(false,true), grass: material(true,true), scene: null as THREE.Scene | null };
+  return { wind, field, vector, anchor, phase, traces, canopy: material(false), cover: material(true,true,true), flower: material(false,true), grass: material(true,true), scene: null as THREE.Scene | null };
 }
 
 export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number, outer = true, elevation = 0) {

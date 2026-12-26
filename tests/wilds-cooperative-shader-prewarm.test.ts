@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ACESFilmicToneMapping, Camera, Mesh, MeshStandardMaterial, NoToneMapping, PointLight, Scene, WebGLRenderTarget, type Object3D, type WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, Camera, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, NoToneMapping, PointLight, Scene, WebGLRenderTarget, type Object3D, type WebGLRenderer } from "three";
 import * as shaders from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget,
-  signal: AbortSignal, schedule: (task: () => void) => () => void, done: () => void) => () => void;
+  signal: AbortSignal, schedule: (task: () => void) => () => void, done: () => void, transmission?: "auto") => () => void;
 
 function fixture() {
   const scene = new Scene(), camera = new Camera(), target = new WebGLRenderTarget(1, 1);
@@ -42,11 +42,11 @@ function fixture() {
   };
   const next = () => { const task = tasks.shift(); assert.ok(task); if (!task.cancelled) task.run(); };
   const completeGPU = () => { for (const { program } of programs) ready.add(program); };
-  const start = () => {
+  const start = (transmission?: "auto") => {
     const prepare = (shaders as unknown as Record<string, unknown>).prewarmWildsSceneShadersCooperatively;
     assert.equal(typeof prepare, "function", "post-HUD shader work must yield between GPU submissions");
     return (prepare as Prepare)(renderer as unknown as WebGLRenderer, scene, camera, target,
-      controller.signal, schedule, () => { completed++; });
+      controller.signal, schedule, () => { completed++; }, transmission);
   };
   return { scene, parent, child, renderer, programs, target, tasks, submitted, controller, next, completeGPU, start,
     completed: () => completed, loseContext: () => { contextLost = true; } };
@@ -97,5 +97,20 @@ test("context loss or compilation failure leaves rendering in control with its o
     else f.renderer.compile = () => { throw Error("optional GPU preparation unavailable"); };
     f.next(); assert.equal(f.completed(), 1); assert.equal(f.tasks.length, 0);
     assert.equal(f.renderer.getRenderTarget(), null); assert.equal(f.renderer.toneMapping, ACESFilmicToneMapping);
+  }
+});
+
+test("automatic prewarm only submits the second lighting variant for a transmitting scene", () => {
+  for (const transmission of [0, .12]) {
+    const f = fixture();
+    const glass = new MeshPhysicalMaterial({transmission});
+    f.scene.add(new Mesh(undefined,[glass]));
+    const stop = f.start("auto");
+    f.next();
+    assert.equal(f.submitted.length,transmission ? 2 : 1);
+    assert.equal(f.submitted[0]!.target,null);
+    if (transmission) assert.equal(f.submitted[1]!.target,f.target);
+    stop();
+    glass.dispose();
   }
 });

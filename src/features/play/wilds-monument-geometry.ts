@@ -1,6 +1,6 @@
 import { INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import { spillwayProfile } from "./wilds-spillway-profile";
-import { applyWildsRockUV } from "./wilds-rock-material";
+import { applyWildsRockUV, weatherWildsStone } from "./wilds-rock-material";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION as sea } from "./wilds-terrain-authority";
 import type { WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
@@ -321,16 +321,6 @@ export function createWildsFlowMaterial(time: { value: number }) {
 /** Sediment bands are shaded on existing faces, adding no geometry or scene lights. */
 export function createWildsMonumentStoneMaterial(texture: THREE.Texture | null) {
   const material = new THREE.MeshStandardMaterial({ map: texture, color: "#ffffff", vertexColors: true, roughness: .98 });
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWildsRockPosition;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWildsRockPosition = position;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWildsRockPosition;")
-      .replace("#include <color_fragment>", `#include <color_fragment>
-        float strata = sin(vWildsRockPosition.y * 10.0 + sin(vWildsRockPosition.x * .7) * .9);
-        float seam = smoothstep(.88, 1.0, strata);
-        diffuseColor.rgb *= 1.0 - seam * .16;
-      `);
-  };
-  material.customProgramCacheKey = () => "wilds-sediment-v1";
+  material.onBeforeCompile = weatherWildsStone;
   return material;
 }

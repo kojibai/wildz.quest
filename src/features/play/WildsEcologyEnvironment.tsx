@@ -61,7 +61,7 @@ function createMaterials() {
     cloth: new THREE.MeshStandardMaterial({ color: "#dc756a", roughness: .74, side: THREE.DoubleSide }),
     teal: new THREE.MeshStandardMaterial({ color: "#58c9aa", emissive: "#1b7865", emissiveIntensity: .46, roughness: .42 }),
     gold: new THREE.MeshStandardMaterial({ color: "#f2c86b", emissive: "#8f5f16", emissiveIntensity: .5, metalness: .42, roughness: .32 }),
-    prism: new THREE.MeshPhysicalMaterial({ color: "#9ddcff", emissive: "#415ee7", emissiveIntensity: .7, metalness: .12, roughness: .18, transmission: .12, transparent: true, opacity: .88 }),
+    prism: new THREE.MeshPhysicalMaterial({ color: "#9ddcff", emissive: "#415ee7", emissiveIntensity: .7, metalness: .12, roughness: .18, clearcoat: .55, transparent: true, opacity: .88 }),
     danger: new THREE.MeshStandardMaterial({ color: "#ff826d", emissive: "#a72e2e", emissiveIntensity: .68, roughness: .38 }),
     cloud: new THREE.MeshStandardMaterial({ color: "#4b5368", roughness: .9, transparent: true, opacity: .78 })
   };

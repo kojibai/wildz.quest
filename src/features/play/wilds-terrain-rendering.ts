@@ -328,7 +328,7 @@ export function buildWildsTerrainWaterProjection(
   segments: number,
   terrainPads: readonly WildsConstructionTerrainPad[] = [],
   layout: "cells" | "indexed" = "cells", frame?: WildsWorldAddress,
-  groundPositions?: Float32Array
+  groundPositions?: Float32Array, coverage: "continuous" | "visible" = "continuous"
 ): WildsTerrainWaterProjection {
   terrainPads = wildsConstructionGradingPads(terrainPads);
   if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw new Error("wilds_terrain_water_radius_invalid");
@@ -347,6 +347,8 @@ export function buildWildsTerrainWaterProjection(
   // the fine graded grid. Read the displayed bed without sampling it again.
   let base = 0;
   const size = WILDS_TERRAIN_TILE_SIZE;
+  const bed = coverage === "visible" ? groundPositions : undefined;
+  const dry = waterline + GROUND_CLEARANCE;
   // Pin only the perimeter of graded tiles. Adjacent coarse tiles must
   // agree even at a four-way corner, independently of streaming order.
   const fine = new Set<number>();
@@ -390,12 +392,22 @@ export function buildWildsTerrainWaterProjection(
     for (let tileX = centerTileX - radius; tileX <= centerTileX + radius; tileX += 1) {
       const affected = fine.has((tileZ - centerTileZ + radius) * span + tileX - centerTileX + radius);
       const tileSegments = affected ? 32 : segments, cellSize = WILDS_TERRAIN_TILE_SIZE / tileSegments;
-      const surfaces = cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize, frame);
+      // Do not populate a water classification tile until it has a wet cell.
+      let surfaces: ReturnType<typeof cachedWaterSurfaces> | undefined;
       const stride = tileSegments + 1;
       near.fill(0,0,stride*stride);
       far.fill(0,0,stride*stride);
       for (let gridZ = 0; gridZ < tileSegments; gridZ += 1) {
         for (let gridX = 0; gridX < tileSegments; gridX += 1) {
+          const key = gridZ * stride + gridX;
+          // Negative depth at all four corners means zero alpha everywhere
+          // on both triangles, including the underside. Swell is also pinned
+          // to zero there. Never infer coverage from the cell centre.
+          if (bed) {
+            const i = (base + key) * 3 + 1, j = i + stride * 3;
+            if (bed[i] > dry && bed[i + 3] > dry && bed[j] > dry && bed[j + 3] > dry) continue;
+          }
+          surfaces ??= cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize, frame);
           const worldX = tileX * WILDS_TERRAIN_TILE_SIZE + gridX * cellSize;
           const worldZ = tileZ * WILDS_TERRAIN_TILE_SIZE + gridZ * cellSize;
           // Keep a continuous water body below the terrain. Opaque terrain hides this
@@ -403,7 +415,6 @@ export function buildWildsTerrainWaterProjection(
           // holes through the ocean merely because their cell center is a trail.
           const layer = surfaces[gridZ * tileSegments + gridX] === 1 ? shallow : deep;
           const table = layer === shallow ? near : far;
-          const key = gridZ * stride + gridX;
           const x = worldX - origin.x, z = worldZ - origin.z;
           const a = corner(layer,table,key,x,z), b = corner(layer,table,key+stride,x,z+cellSize);
           const c = corner(layer,table,key+1,x+cellSize,z), d = corner(layer,table,key+stride+1,x+cellSize,z+cellSize);

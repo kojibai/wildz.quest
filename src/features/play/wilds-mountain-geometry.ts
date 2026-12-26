@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import type { WildsDiscoveryMountainSurface } from "./wilds-discovery-site-visuals";
-import { applyWildsRockUV } from "./wilds-rock-material";
+import { applyWildsRockUV, weatherWildsStone } from "./wilds-rock-material";
 import { WILDS_TERRAIN_MIN_ELEVATION } from "./wilds-terrain-authority";
 
 // Bury the lower seam beneath the terrain's lowest possible triangle. A
@@ -106,7 +106,8 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
 // Draw over the actual weathered ground before water and other transparent
 // effects. Interpolate metres of rise, not vertex opacity, so a steep first
 // triangle doesn't turn a whole cliff translucent.
-export const blendWildsFoothills: THREE.Material["onBeforeCompile"] = shader => {
+export const blendWildsFoothills: THREE.Material["onBeforeCompile"] = (shader, renderer) => {
+  if (shader.fragmentShader.includes("#include <normal_fragment_maps>")) weatherWildsStone(shader, renderer);
   shader.vertexShader = `attribute float ridgeRise;
     attribute vec2 ridgeRadius;
     varying vec3 vFoothill;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createLakeMirror } from "./wilds-lake-mirror";
 import { INV_PHI, PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import type { WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { WildsTerrainWaterProjection } from "./wilds-terrain-rendering";
@@ -27,6 +28,7 @@ export function wildsDeepWaterColors(water: WildsTerrainWaterProjection) {
 // One period spans sixteen tiles. Integer wave numbers keep both the surface
 // and underside continuous when rebasing the patch, even far from spawn.
 export function createWildsWaterSurface(river = false) {
+  const mirror = createLakeMirror();
   const origin = { value: new THREE.Vector2() };
   const time = { value: 0 };
   const sky = { value: new THREE.Color("#80c7df") };
@@ -43,14 +45,18 @@ export function createWildsWaterSurface(river = false) {
   };
   const swell = { value: river ? .006 : .032 };
   const compile: THREE.Material["onBeforeCompile"] = shader => {
-    Object.assign(shader.uniforms, { wildsRiver: { value: river }, wildsShallows: { value: shallows }, wildsDepths: { value: depths }, wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
+    Object.assign(shader.uniforms, mirror.uniforms, { wildsRiver: { value: river }, wildsShallows: { value: shallows }, wildsDepths: { value: depths }, wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         varying vec2 vWildsWater, vWildsBank;
         uniform bool wildsRiver;
+        varying vec3 lakeClip;
+        uniform mat4 lakeProjector;
         uniform vec2 wildsOrigin;
         uniform float wildsWaveTime, wildsSwell;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec4 projectedLake = lakeProjector * vec4(position,1.);
+        lakeClip = projectedLake.xyw;
         vec2 waterXZ = position.xz + wildsOrigin;
         vWildsWater = waterXZ * (6.28318530718 / 192.0);
         vWildsBank = uv;
@@ -62,6 +68,9 @@ export function createWildsWaterSurface(river = false) {
       .replace("#include <common>", `#include <common>
         varying vec2 vWildsWater, vWildsBank;
         uniform bool wildsRiver;
+        varying vec3 lakeClip;
+        uniform sampler2D lakeMirror;
+        uniform float lakeStrength;
         uniform float wildsWaveTime;
         uniform vec3 wildsSky, wildsMist;
         uniform vec2 wildsBreeze, wildsActivity;
@@ -158,13 +167,35 @@ export function createWildsWaterSurface(river = false) {
           vec3 reflected = reflect(-eye, normal);
           float elevation = clamp(dot(reflected, viewMatrix[1].xyz), 0., 1.);
           vec3 skyLight = mix(wildsMist, wildsSky, smoothstep(0., .68, elevation));
+          if (lakeStrength > .001 && lakeClip.z > .01) {
+            vec2 uvLake = .5 + .5 * lakeClip.xy / lakeClip.z
+              + .19 * (normal.xy - viewMatrix[1].xy);
+            vec2 edge = min(uvLake,1.-uvLake);
+            float mask = lakeStrength * smoothstep(0.,.055,min(edge.x,edge.y));
+            vec4 bank = texture2D(lakeMirror,uvLake);
+            skyLight = skyLight * (1. - mask * bank.a) + mask * bank.rgb * (.3 + wildsMist);
+          }
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
-          float fresnel = .055 + .79 * grazing * grazing * grazing;
+          float fresnel = .068 + .84 * grazing * grazing;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           outgoingLight += wildsFoam * skyLight;
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
             outgoingLight += directionalLights[0].color * (.065 * pow(glint, 40.) + .38 * pow(glint, 320.));
+            // Analytic optical depth through a low exponential mist layer.
+            // Integrate along the view ray from water to eye, with extra
+            // forward scattering when the sun is low over the lake.
+            if (!wildsRiver) {
+              float distanceToEye = length(vViewPosition);
+              float column = max(.001, dot(vViewPosition,viewMatrix[1].xyz) * .64);
+              float pathLength = distanceToEye * (1. - exp(-column)) / column;
+              vec3 sun = directionalLights[0].direction;
+              float dusk = 1. - smoothstep(.04,.52,abs(dot(sun,viewMatrix[1].xyz)));
+              float veil = 1. - exp(-max(0.,pathLength-3.) * (.011 + .035*dusk + .024*wildsActivity.y));
+              float forward = max(0.,dot(-eye,sun));
+              vec3 scatter = wildsMist + directionalLights[0].color * (.17 * dusk * pow(forward,8.));
+              outgoingLight = mix(outgoingLight,scatter,veil);
+            }
           #endif
         } else {
           vec2 p = vWildsWater;
@@ -186,7 +217,7 @@ export function createWildsWaterSurface(river = false) {
         #include <opaque_fragment>`);
   };
   return {
-    compile,
+    compile, mirror,
     update(x: number, z: number, seconds: number, scene: THREE.Scene, breeze?: THREE.Vector2,
       field?: WildsEnvironmentResponse, player?: { x: number; z: number }) {
       origin.value.set(x % 192, z % 192);

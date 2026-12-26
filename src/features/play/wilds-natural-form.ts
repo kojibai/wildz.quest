@@ -29,3 +29,17 @@ export const wildsSurfaceGLSL = `
     return mix(fold, mix(grain, bend, ${INV_PHI}), ${INV_PHI});
   }
 `;
+
+// Surface-gradient bump mapping from the pigment already sampled by the
+// material. Limit the slope at silhouettes and subpixel distances. No tangent
+// buffers, neighbour samples, new samplers or displacement of physical ground.
+export const wildsReliefGLSL = `
+  vec3 wildsRelief(vec3 n, vec3 viewPoint, float height) {
+    vec3 dx = dFdx(viewPoint), dy = dFdy(viewPoint);
+    vec3 r1 = cross(dy, n), r2 = cross(n, dx);
+    float det = dot(dx, r1);
+    vec3 slope = (r1 * dFdx(height) + r2 * dFdy(height))
+      * (sign(det) / max(abs(det), .0000001));
+    return normalize(n - slope * inversesqrt(1. + 5. * dot(slope,slope)));
+  }
+`;

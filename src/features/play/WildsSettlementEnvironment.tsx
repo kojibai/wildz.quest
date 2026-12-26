@@ -1,5 +1,8 @@
 "use client";
 
+import { createHollowBloom, createHollowGlass, slateRoof } from "./wilds-settlement-finish";
+import { useWildsNaturalTexture } from "./wilds-natural-material";
+import { useWildsRockTexture } from "./wilds-rock-material";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { blendWildsPath, blendWildsPool } from "./wilds-soft-banks";
 import { useFrame } from "@react-three/fiber";
@@ -28,17 +31,19 @@ export function WildsSettlementEnvironment({
   livingWorld?: WildsWorldProjection | null;
   worldMode: WildsSettlementWorldMode;
 }) {
+  const timber = useWildsNaturalTexture("bark"), stone = useWildsRockTexture();
   const materials = useMemo(() => ({
-    timber: new THREE.MeshStandardMaterial({ color: "#5a3825", roughness: .88 }),
-    timberLight: new THREE.MeshStandardMaterial({ color: "#9a6b3f", roughness: .78 }),
-    plaster: new THREE.MeshStandardMaterial({ color: "#e4d7ad", roughness: .84 }),
-    roof: new THREE.MeshStandardMaterial({ color: "#244f49", roughness: .72, metalness: .08 }),
+    timber: new THREE.MeshStandardMaterial({ map: timber, color: "#86512d", roughness: .88 }),
+    timberLight: new THREE.MeshStandardMaterial({ map: timber, color: "#b38451", roughness: .78 }),
+    plaster: new THREE.MeshStandardMaterial({ map: stone, color: "#ffefd0", roughness: .84 }),
+    roof: Object.assign(new THREE.MeshStandardMaterial({ color: "#306359", roughness: .72, metalness: .08 }), { onBeforeCompile: slateRoof }),
     stone: new THREE.MeshStandardMaterial({ color: "#718177", roughness: .94 }),
     gold: new THREE.MeshStandardMaterial({ color: settlement.accent, emissive: "#8a5a12", emissiveIntensity: .34, metalness: .48, roughness: .3 }),
     moss: new THREE.MeshStandardMaterial({ color: "#5d9b67", roughness: .9 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: "#bfefff", emissive: "#2c8f9e", emissiveIntensity: .42, metalness: .06, roughness: .16, transmission: .16, transparent: true, opacity: .86 }),
+    glass: createHollowGlass(),
+    crystal: new THREE.MeshPhysicalMaterial({ color: "#bfefff", emissive: "#2c8f9e", emissiveIntensity: .42, clearcoat: .72, roughness: .16, transparent: true, opacity: .86 }),
     card: new THREE.MeshPhysicalMaterial({ color: "#ffe5a2", emissive: "#d8962b", emissiveIntensity: .72, clearcoat: .7, clearcoatRoughness: .2, roughness: .28 })
-  }), [settlement.accent]);
+  }), [settlement.accent, timber, stone]);
   const geometry = useMemo(() => ({
     post: new THREE.CylinderGeometry(.13, .18, 2.5, 8),
     beam: new THREE.BoxGeometry(1, 1, 1),
@@ -65,7 +70,7 @@ export function WildsSettlementEnvironment({
   );
 }
 
-type Materials = Record<"timber" | "timberLight" | "plaster" | "roof" | "stone" | "gold" | "moss" | "glass" | "card", THREE.Material> & {glass: THREE.MeshPhysicalMaterial};
+type Materials = Record<"timber" | "timberLight" | "plaster" | "roof" | "stone" | "gold" | "moss" | "glass" | "crystal" | "card", THREE.Material> & {glass: THREE.MeshStandardMaterial; crystal: THREE.MeshPhysicalMaterial};
 type Geometry = Record<"post" | "beam" | "lamp" | "paving" | "glass", THREE.BufferGeometry>;
 
 function SharedMesh({ geometry, material, ...props }: { geometry: THREE.BufferGeometry; material: THREE.Material } & React.ComponentProps<"mesh">) {
@@ -117,11 +122,40 @@ const DawnCommons = memo(function DawnCommons({ geometry, materials }: { geometr
 
 const TimberHall = memo(function TimberHall({ materials }: { materials: Materials }) {
   const dimensions = WILDS_SETTLEMENT_PHYSICAL_DIMENSIONS.timberHall;
+  const joinery = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const frame = joinery.current;
+    if (!frame) return;
+    let i = 0;
+    const matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
+    const beam = (x:number,y:number,z:number,w:number,h:number,d:number,angle=0) => {
+      matrix.makeRotationZ(angle).scale(scale.set(w,h,d)).setPosition(x,y,z);
+      frame.setMatrixAt(i++,matrix);
+    };
+    // Eaves, corner posts, braces, lintel, threshold and window sills stay
+    // within the existing roof overhang. One batch also casts their shadows.
+    beam(0,2.48,0,4.56,.2,2.98);
+    beam(0,1.97,1.48,1.26,.16,.18);
+    beam(0,.15,1.5,1.24,.11,.32);
+    for (const side of [-1,1]) {
+      beam(side*1.65,1.3,1.43,.2,2.6,.18);
+      beam(side*2.15,1.28,1.37,.14,2.56,.16);
+      beam(side*1.33,2.18,1.46,.81,.1,.115,-side*.67);
+      beam(side*.51,1.05,1.48,.1,1.9,.14);
+      beam(side*1.22,1.02,1.49,.82,.1,.26);
+      beam(side*1.22,1.83,1.47,.79,.085,.16);
+    }
+    frame.count = i;
+    frame.instanceMatrix.needsUpdate = true;
+  }, []);
   return <group name="wayfinder-timber-hall" position={dimensions.districtLocal}>
-    <mesh castShadow position={[0, dimensions.bodyCenterY, 0]}><boxGeometry args={dimensions.bodySize} /><primitive attach="material" object={materials.plaster} /></mesh>
-    {[-1.65, 1.65].map((x) => <mesh castShadow key={x} position={[x, 1.3, 1.43]}><boxGeometry args={[.2, 2.6, .18]} /><primitive attach="material" object={materials.timber} /></mesh>)}
+    <mesh castShadow receiveShadow position={[0, dimensions.bodyCenterY, 0]}><boxGeometry args={dimensions.bodySize} /><primitive attach="material" object={materials.plaster} /></mesh>
+    <instancedMesh ref={joinery} args={[undefined,materials.timber,15]} castShadow receiveShadow>
+      <boxGeometry />
+    </instancedMesh>
     <mesh castShadow position={[0, dimensions.roofCenterY, 0]} rotation={[0, Math.PI / 4, 0]} scale={dimensions.roofScale}><octahedronGeometry args={[1, 0]} /><primitive attach="material" object={materials.roof} /></mesh>
-    <mesh position={[0, 1.12, 1.47]}><boxGeometry args={[.92, 1.72, .12]} /><primitive attach="material" object={materials.timber} /></mesh>
+    <mesh receiveShadow position={[0, 1.08, 1.47]}><boxGeometry args={[.92, 1.72, .12]} /><primitive attach="material" object={materials.timberLight} /></mesh>
+    <mesh position={[.31,1.04,1.56]}><torusGeometry args={[.064,.017,5,12]} /><primitive attach="material" object={materials.gold} /></mesh>
     {[-1.22, 1.22].map((x) => <mesh key={x} position={[x, 1.42, 1.47]}><boxGeometry args={[.62, .72, .1]} /><primitive attach="material" object={materials.glass} /></mesh>)}
   </group>;
 });
@@ -164,7 +198,7 @@ function MonumentWalk({ geometry, livingWorld, materials, worldMode }: { geometr
     {(monumentIds.length ? monumentIds : ["awaiting-first-victory"]).map((bossId, index, list) => {
       const x = (index - (list.length - 1) / 2) * .92;
       return <group key={bossId} name={`world-memory-${bossId}`} position={[x, .68, 0]}>
-        <SharedMesh geometry={geometry.glass} material={materials.glass} scale={monumentIds.length ? 1 : .72} />
+        <SharedMesh geometry={geometry.glass} material={materials.crystal} scale={monumentIds.length ? 1 : .72} />
         <mesh position={[0, -.52, 0]}><cylinderGeometry args={[.32, .42, .3, 10]} /><primitive attach="material" object={materials.gold} /></mesh>
       </group>;
     })}
@@ -176,6 +210,9 @@ function MonumentWalk({ geometry, livingWorld, materials, worldMode }: { geometr
 
 const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: { geometry: Geometry; materials: Materials }) {
   const { darkness } = useWildsReadability();
+  const bloom = useMemo(createHollowBloom, []);
+  const panes = useRef<THREE.InstancedMesh>(null);
+  useEffect(() => () => bloom.material.dispose(), [bloom]);
   const lamp = useRef<THREE.MeshBasicMaterial>(null);
   // The atelier starts glowing in a shower, followed by the street lamps.
   // Reuse the existing materials without adding any light passes.
@@ -188,12 +225,25 @@ const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: {
     const step=Math.min(.1,dt);
     lamp.current.color.setScalar(THREE.MathUtils.damp(lamp.current.color.r,light,2,step));
     materials.glass.emissiveIntensity=THREE.MathUtils.damp(materials.glass.emissiveIntensity,windows,3,step);
+    materials.crystal.emissiveIntensity = materials.glass.emissiveIntensity;
+    bloom.intensity.value = .24 * materials.glass.emissiveIntensity;
   });
   const posts = useRef<THREE.InstancedMesh>(null);
   const lights = useRef<THREE.InstancedMesh>(null);
   const positions = useMemo(() => [[5.2, 5.6], [2.5, 2.7], [-2.5, 2.3], [-4.2, -1.8], [3.9, -2.3], [-1.8, -5.7], [1.8, -5.7]] as const, []);
   useLayoutEffect(() => {
     const matrix = new THREE.Matrix4();
+    if (panes.current) {
+      const hall = WILDS_SETTLEMENT_PHYSICAL_DIMENSIONS.timberHall.settlementLocal;
+      const house = new THREE.Matrix4().makeRotationY(-.42).setPosition(6,0,-4);
+      for (const [i, side] of [-1,1].entries()) {
+        panes.current.setMatrixAt(i,matrix.makeTranslation(1.22*side,1.42,hall[2]+1.54)
+          .scale(new THREE.Vector3(1.65,1.75,1)));
+        panes.current.setMatrixAt(i+2,matrix.makeTranslation(.48*side,1.9,1.28)
+          .scale(new THREE.Vector3(1.18,1.75,1)).premultiply(house));
+      }
+      panes.current.instanceMatrix.needsUpdate = true;
+    }
     positions.forEach(([x, z], index) => {
       matrix.compose(new THREE.Vector3(x, .8, z), new THREE.Quaternion(), new THREE.Vector3(.42, .62, .42));
       posts.current?.setMatrixAt(index, matrix);
@@ -209,6 +259,9 @@ const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: {
     }
   }, [positions]);
   return <group name="settlement-lamp-kit">
+    <instancedMesh name="hollow-window-bloom" ref={panes} args={[undefined, bloom.material, 4]} raycast={() => {}}>
+      <planeGeometry />
+    </instancedMesh>
     <instancedMesh args={[geometry.post, materials.timber, positions.length]} castShadow ref={posts} />
     <instancedMesh args={[geometry.lamp, undefined, positions.length]} ref={lights}>
       <meshBasicMaterial ref={lamp} />

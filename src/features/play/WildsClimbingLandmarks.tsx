@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import type { Texture } from 'three';
 import type { WildsClimbingLandmark } from './wilds-climbing-landmarks';
-import { useWildsRockTexture } from './wilds-rock-material';
+import { useWildsRockTexture, weatherWildsStone } from './wilds-rock-material';
 import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { createWildsWaterfallCrossingGeometry } from './wilds-waterfall-crossing-geometry';
 
@@ -15,9 +15,9 @@ function Formation({ landmark, player, elevation, texture }: {
   const { origin } = landmark;
   const geometry = useMemo(() => createWildsWaterfallCrossingGeometry(landmark.solids, landmark.ledges, origin, landmark.kind, landmark.ridge), [landmark, origin]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh name={landmark.id} receiveShadow geometry={geometry}
+  return <mesh name={landmark.id} castShadow receiveShadow geometry={geometry}
     position={[origin.x - player.x, origin.y - elevation, origin.z - player.z]}>
-    <meshStandardMaterial map={texture} vertexColors roughness={.94} />
+    <meshStandardMaterial map={texture} onBeforeCompile={weatherWildsStone} vertexColors roughness={.94} />
   </mesh>;
 }
 
