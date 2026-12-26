@@ -45,8 +45,17 @@ test("the reef reuses its buffers, never grows above water and settles with redu
   for (let i = 0; i < 500; ++i) reef.place(mesh, grid, i * 12, 0, 60);
   assert.equal(mesh.instanceColor, instanceColor);
   assert.equal(mesh.instanceMatrix, instanceMatrix);
-  reef.place(mesh, grid.fill(0), 0, 0, 60);
+  const version = mesh.instanceMatrix.version;
+  reef.place(mesh, new Float32Array(grid.length), 0, 0, 60);
   assert.equal(mesh.count, 0);
+  assert.equal(mesh.visible, false);
+  assert.equal(mesh.instanceMatrix.version, version);
+  reef.place(mesh, grid.subarray(0, 99), 0, 0, 60);
+  assert.equal(mesh.visible, true);
+  assert.ok(mesh.count > 0 && mesh.count <= 33);
+  for (const attr of [instanceMatrix, instanceColor!]) {
+    assert.deepEqual(attr.updateRanges, [{start: 0, count: mesh.count * attr.itemSize}]);
+  }
   const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<typeof reef.compile>[0];
   reef.compile(shader);
   const current = shader.uniforms.reefFlow!.value as THREE.Vector3;

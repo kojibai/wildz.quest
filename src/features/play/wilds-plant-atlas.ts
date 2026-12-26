@@ -36,6 +36,29 @@ export function grassAtlas() {
       }
     }
   }
+  // Seed heads above the blades. Bake the paired spikelets into the
+  // cutout so every standing tuft keeps its original geometry and wind.
+  for (const base of [36,83]) {
+    const sign = base < 64 ? -1 : 1;
+    for (let y=0; y<126; ++y) {
+      const v = y/126;
+      const stem = base + sign*15*v*v;
+      const side = Math.floor(y/4)%2 ? -1 : 1;
+      const grain = y>99 ? 1-(y%4)/4 : 0;
+      for (let x=Math.floor(stem)-3; x<=Math.ceil(stem)+3; x++) {
+        const d = Math.abs(x-stem);
+        const bud = 1.38 - Math.abs(x-stem-side*grain*2.6);
+        const a = Math.max(1.12-.39*v-d, grain ? bud : 0);
+        if (a<=0) continue;
+        const i = (y*size+x)*4;
+        const light = .61+.39*v;
+        pixels[i] = byte((grain ? 227 : 187)*light);
+        pixels[i+1] = byte((grain ? 192 : 209)*light);
+        pixels[i+2] = byte((grain ? 106 : 143)*light);
+        pixels[i+3] = Math.max(pixels[i+3],byte(255*a));
+      }
+    }
+  }
   return pixels;
 }
 

@@ -176,6 +176,10 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
         // world-locked loam octaves. Let the underlying soil show through.
         float turf = smoothstep(.12,.86,moss + .57*patchiness);
         diffuseColor.rgb *= mix(vec3(1.),mix(vec3(1.36,1.03,.71),vec3(.77,1.28,1.19),turf),meadow);
+        // Raised green cushions and exposed straw read from the same
+        // world-locked pigment grain at the edge of each meadow patch.
+        float cushion = smoothstep(.14,.38, grain + .13*turf) * meadow;
+        diffuseColor.rgb += cushion * mix(vec3(.127,.076,.021),vec3(.027,.093,.035),turf);
       #endif
       float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
@@ -195,7 +199,8 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
         float focus = abs(a + b + .36*bend);
         float caustic = (1. - smoothstep(.0,.17,focus)) * (1. - smoothstep(.22,.9,fwidth(focus)));
         vec3 bed = mix(vec3(.34,.38,.26),vec3(.043,.127,.15),smoothstep(.06,.72,patchiness));
-        bed *= .65 + grain + .08*ripple + caustic * .68 * (1.-smoothstep(1.,8.,-vSoil.z));
+        float crossing = 1. - smoothstep(.02,.19,abs(a-b));
+        bed *= .65 + grain + .08*ripple + caustic * (.68 + .47*crossing) * (1.-smoothstep(1.,8.,-vSoil.z));
         diffuseColor.rgb = mix(diffuseColor.rgb,bed,smoothstep(.0,.62,-vSoil.z));
       }
       float distanceSq = 1.;
@@ -212,6 +217,9 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       float rut = (1. - smoothstep(.01,.19,distanceSq)) * path;
       diffuseColor.rgb = mix(diffuseColor.rgb, sand * (1.25 + .32 * grit), path);
       diffuseColor.rgb *= 1. - rut * (.09 + .25 * soilDamp);
+      // Fine gravel collects where the packed trail meets grass.
+      float shoulder = 4.*path*(1.-path) * smoothstep(.08,.34,grain);
+      diffuseColor.rgb += shoulder * vec3(.089,.068,.044);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
       diffuseColor.rgb *= 1. - .15 * soilDamp;
@@ -224,7 +232,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal, -vViewPosition, (grain * .016 + .004 * grit * path - .013 * rut) * (1. - .76 * cover));
+      normal = wildsRelief(normal, -vViewPosition, (grain * .016 + .004 * grit * path + .009*shoulder - .013 * rut) * (1. - .76 * cover));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);

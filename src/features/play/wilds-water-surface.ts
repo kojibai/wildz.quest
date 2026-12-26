@@ -113,13 +113,19 @@ export function createWildsWaterSurface(river = false) {
           float t = wildsWaveTime;
           vec2 p = vWildsWater;
           float detail = 1.0 - smoothstep(6.0, 32.0, length(vViewPosition));
+          // The wake is local to the swimmer. Only that circle needs
+          // capillary detail beyond the normal optical fade.
+          vec2 localWater = p * (192.0 / 6.28318530718);
+          vec2 wakeOffset = localWater - wildsSwimmer.xy;
+          float wakeRadius2 = dot(wakeOffset, wakeOffset);
+          bool insideWake = wildsActivity.x > .001 && wakeRadius2 < 16.;
           float crest = cos(dot(p, vec2(14., 7.)) - 1.23 * t);
           float crossWave = cos(dot(p, vec2(-8., 21.)) - 1.57 * t);
           vec2 slope = vec2(.054, .027) * crest + vec2(-.019, .05) * crossWave;
           float chop = 0., ripple = 0., fleck = 0., capillary = 0.;
           // Outside the full optical fade these four terms contribute
           // exactly zero. Keep the long swells and reflections everywhere.
-          if (detail > 0. || wildsActivity.x > .001) {
+          if (detail > 0. || insideWake) {
             chop = sin(dot(p, vec2(43., 95.)) - 2.17 * t + crest * 2.7 + 3.4*crossWave);
             ripple = cos(dot(p, vec2(116., -203.)) + 2.81 * t + 1.6 * chop + 2.7 * crossWave);
             fleck = sin(dot(p, vec2(341., 201.)) - 3.61 * t + 1.6 * chop + .71 * ripple + 2.4 * crossWave);
@@ -144,7 +150,11 @@ export function createWildsWaterSurface(river = false) {
               float bubbles = smoothstep(.18,.92,.54*capillary + .46*ripple + .32*fleck);
               float fringe = (1. - smoothstep(.008,.086,abs(wash+.064))) * bubbles;
               float lace = (1. - smoothstep(.006,.055,abs(wash))) * smoothstep(-.39,.57,facets+.21*chop);
-              float foam = (.88*lace+.66*fringe) * smoothstep(.0,.055,depth) * detail;
+              // Small isolated bubbles trail the crest on the receding side.
+              float beads = smoothstep(.56, .93, bubbles + .23*facets)
+                * (1. - smoothstep(.02,.105,abs(wash-.078)));
+              float foam = (.88*lace+.66*fringe+.44*beads) * smoothstep(.0,.055,depth) * detail;
+              slope += (.36 * foam) * vec2(fleck*.14, capillary*.11);
               diffuseColor.a = max(diffuseColor.a,foam*.84);
               wildsFoam += .83*foam;
             }
@@ -153,28 +163,26 @@ export function createWildsWaterSurface(river = false) {
           roughnessFactor = clamp(.113 + .047*facets + .044*wildsActivity.y,.064,.24);
           // Local phase lives in the same rebased coordinates as the swell.
           // The response only perturbs lighting. Never move the swim plane.
-          if (wildsActivity.x > .001) {
-            vec2 local = p * (192.0 / 6.28318530718) - wildsSwimmer.xy;
-            float r2 = dot(local, local);
-            if (r2 < 16.0) {
-              vec2 forward = wildsSwimmer.zw;
-              vec2 across = vec2(-forward.y, forward.x);
-              float behind = -dot(local, forward);
-              float side = dot(local, across);
-              float radius = sqrt(r2 + .0001);
-              float weight = wildsActivity.x * (1.0 - smoothstep(.35, 3.85, radius));
-              float bow = cos(radius * 14.0 - 6.4 * t) * (1.0 - smoothstep(.25, 1.45, radius));
-              float reach = abs(side) - .28 - max(0.0, behind) * .41;
-              float track = smoothstep(-.32, .15, behind) * (1.0 - smoothstep(.0, .54, abs(reach)));
-              float crestV = cos(reach * 12.0 - t * 3.4 + behind * 3.0);
-              slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
-              // Broken foam along the existing wake, using the wave detail already sampled.
-              float spray = smoothstep(.0, .9, fleck * .5 + ripple * .5 + .35);
-              wildsFoam += weight * (.31 * track * max(0., crestV) + .15 * max(0., bow)) * (.65 + spray);
-            }
+          if (insideWake) {
+            vec2 local = wakeOffset;
+            float r2 = wakeRadius2;
+            vec2 forward = wildsSwimmer.zw;
+            vec2 across = vec2(-forward.y, forward.x);
+            float behind = -dot(local, forward);
+            float side = dot(local, across);
+            float radius = sqrt(r2 + .0001);
+            float weight = wildsActivity.x * (1.0 - smoothstep(.35, 3.85, radius));
+            float bow = cos(radius * 14.0 - 6.4 * t) * (1.0 - smoothstep(.25, 1.45, radius));
+            float reach = abs(side) - .28 - max(0.0, behind) * .41;
+            float track = smoothstep(-.32, .15, behind) * (1.0 - smoothstep(.0, .54, abs(reach)));
+            float crestV = cos(reach * 12.0 - t * 3.4 + behind * 3.0);
+            slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
+            // Broken foam along the existing wake, using the wave detail already sampled.
+            float spray = smoothstep(.0, .9, fleck * .5 + ripple * .5 + .35);
+            wildsFoam += weight * (.31 * track * max(0., crestV) + .15 * max(0., bow)) * (.65 + spray);
           }
           if (wildsRecent.w + wildsPrevious.w > .0 && detail > .0) {
-            vec2 local = p * (192.0 / 6.28318530718);
+            vec2 local = localWater;
             if (wildsRecent.w > .0) slope += wildsContactRing(local, wildsRecent) * detail;
             if (wildsPrevious.w > .0) slope += wildsContactRing(local, wildsPrevious) * detail;
           }
@@ -192,6 +200,7 @@ export function createWildsWaterSurface(river = false) {
               * clamp(deltaRing * 72., -1., 1.);
             slope += drop * ring * wildsActivity.y * detail * 1.45;
           }
+          roughnessFactor = mix(roughnessFactor, .65, min(1., wildsFoam));
           normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0., slope.y));
           nonPerturbedNormal = normal;
         }`)
@@ -212,6 +221,9 @@ export function createWildsWaterSurface(river = false) {
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
           // Facets reflect the sky more strongly on their leeward faces.
           float fresnel = .035 + .94 * grazing * grazing * (.42 + .58*grazing);
+          // Keep the distant reflected bank intact. Surface foam scatters
+          // the reflected image and broadens its specular response.
+          fresnel *= 1. - .52 * min(1.,wildsFoam);
           // Small facets catch the bright sky between the larger reflected
           // waves. Use their existing normals, without a second mirror pass.
           float glancing = smoothstep(.51,.91,grazing);

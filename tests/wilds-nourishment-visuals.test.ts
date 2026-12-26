@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wildsNourishmentPlantsForTile } from '../src/features/play/wilds-nourishment';
@@ -106,12 +107,49 @@ test("walks that reorder the same crops keep GPU slots without hiding a harvest 
     groundY: plant.position.y
   }));
   assert.ok(rows.length >= 2);
-  const first = retain(rows);
+  const unchanged = new Set<string>();
+  const first = retain(rows, unchanged);
+  assert.equal(unchanged.size, 0);
   const reverse = [...rows].reverse();
-  assert.equal(retain(reverse), first);
+  assert.equal(retain(reverse, unchanged), first);
+  assert.equal(unchanged.size, rows.length);
   const last = reverse[0]!;
   const picked = {...last, plant: {...last.plant, remaining: last.plant.remaining - 1}};
-  const next = retain([picked, ...reverse.slice(1)]);
+  const next = retain([picked, ...reverse.slice(1)], unchanged);
   assert.notEqual(next, first);
-  assert.notEqual(retain([picked, picked, ...reverse.slice(2)]), next);
+  assert.deepEqual(unchanged, new Set(reverse.slice(1).map(row => row.plant.sourceId)));
+  assert.notEqual(retain([picked, picked, ...reverse.slice(2)], unchanged), next);
+  assert.equal(unchanged.size, 0);
+  retain(rows, unchanged);
+  assert.equal(unchanged.size, 0);
+});
+
+test('a changing plant neighborhood moves only departing slots and keeps fruit picking aligned', () => {
+  const mesh = new THREE.InstancedMesh(undefined, undefined, 6);
+  const ids = ['removed','b','removed','d','e','gone'];
+  const radii = ids.map((_, i) => (i+1)/10);
+  const batch = { mesh, count: 6, picks: ids.map(sourceId => ({kind:'plant', plant:{sourceId}})),
+    tones: ids.map((_, i) => String(i)), colorsChanged:false };
+  for (let i=0; i<6; i++) {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i,0,0));
+    mesh.setColorAt(i, new THREE.Color(i,1,1));
+  }
+  const keep = new Set(['b','d','e']);
+  assert.equal(visuals.compactWildsPlantBatch(batch, keep, radii),3);
+  assert.deepEqual(radii,[.5,.2,.4]);
+  assert.deepEqual(batch.picks.slice(0,3).map(p=>p.plant.sourceId),['e','b','d']);
+  assert.deepEqual(batch.tones.slice(0,3),['4','1','3']);
+  assert.deepEqual(mesh.instanceMatrix.updateRanges,[{start:0,count:16},{start:32,count:16}]);
+  for (const [i,source] of [4,1,3].entries()) {
+    assert.equal(mesh.instanceMatrix.array[i*16+12], source);
+    assert.equal(mesh.instanceColor!.array[i*3], source);
+  }
+  const version = mesh.instanceMatrix.version;
+  visuals.compactWildsPlantBatch(batch, keep, radii);
+  assert.equal(mesh.instanceMatrix.version, version);
+  assert.equal(batch.colorsChanged,false);
+  for(let i=0;i<200;i++) visuals.markWildsPlantRange(mesh.instanceMatrix,16*(i%6),16);
+  assert.ok(mesh.instanceMatrix.updateRanges.length<=8);
+  for(let i=0;i<96;i++) assert.ok(mesh.instanceMatrix.updateRanges.some(r=>r.start<=i && i<r.start+r.count));
+  mesh.dispose();
 });

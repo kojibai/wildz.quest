@@ -1,8 +1,12 @@
+import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
+import { prepareWildsSiteRuntime, wildsVisibleFootSupport } from "../src/features/play/wilds-site-runtime";
+import { createWildsTerrainPatchStream } from "../src/features/play/wilds-terrain-stream";
+import { frameHeight } from "../src/features/play/wilds-addressed-terrain";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { wildsStepClearance, wildsWalkingFootLift } from "../src/features/play/wilds-explorer-gait";
-import { wildsSoleGap } from "../src/features/play/wilds-explorer-footing";
+import { wildsSeamTilt, wildsSoleGap } from "../src/features/play/wilds-explorer-footing";
 
 test("planted soles measure signed clearance against rotated steep ramps at world scale", () => {
   const boot = new THREE.SphereGeometry(1, 12, 8).getAttribute("position");
@@ -59,4 +63,29 @@ test("a banked ankle on a steep traverse finds the uphill edge of the boot", () 
     }
     assert.ok(Math.abs(wildsSoleGap(pose.elements, 0, 0, 3, height) - expected) < .000001);
   }
+});
+
+test("level ankles still meet a rising ridge under the outside edge of the right shoe", () => {
+  const x = 5814.25, z = -34218.5, space = "wildz.space.outer.v1";
+  const site = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(45, -268));
+  const {visibleLoam} = createWildsTerrainPatchStream()(484, -2852, 4, 8, []);
+  const floor = frameHeight(x,z);
+  const support = (px: number, pz: number) => wildsVisibleFootSupport(site, space, px, pz, visibleLoam(px,pz), floor);
+  const left = support(x-.097,z), right = support(x+.097,z);
+  assert.ok(Math.abs(left-right) < .001);
+  const pose = new THREE.Matrix4().makeRotationX(-.11).scale(new THREE.Vector3(.81,.81,.81));
+  pose.setPosition(.097, -.003, 0);
+  const gap = wildsSoleGap(pose.elements, x, z, floor, support);
+  assert.ok(gap < -.025 && gap > -.04, String(gap));
+  const tilt = wildsSeamTilt(-.002, gap, 0, 0, 0);
+  assert.ok(tilt < 0 && tilt >= -.07);
+  assert.equal(wildsSeamTilt(-.002, gap, -.16, .02, 0), tilt);
+  assert.equal(wildsSeamTilt(gap, -.002, 0, 0, 0), -tilt);
+  assert.equal(wildsSeamTilt(gap, gap, 0, 0, 0), 0);
+  assert.equal(wildsSeamTilt(gap, -.002, .3, 0, 0), 0);
+  pose.elements[12] += .49 * Math.sin(tilt);
+  const insetGap = wildsSoleGap(pose.elements, x, z, floor, support);
+  assert.ok(Math.abs(insetGap) < .008, String(insetGap));
+  pose.elements[13] -= insetGap + .002;
+  assert.ok(Math.abs(wildsSoleGap(pose.elements, x, z, floor, support) + .002) < 1e-6);
 });

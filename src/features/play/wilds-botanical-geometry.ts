@@ -32,18 +32,29 @@ export function createWildsLeafCluster(triangles: 144 | 80, shrub = false): THRE
     // all disappear together. The two inner corners stay within the core.
     across.multiplyScalar(Math.cos(curl)).addScaledVector(tangent,Math.sin(curl));
     const base = axis.clone().multiplyScalar(.24);
-    const tip = axis.clone().multiplyScalar(.97 + .14*curl);
-    tip.y += (shrub ? .14 : -.08) * radius;
+    // Scallop the outer silhouette in sprays, leaving pockets of sky
+    // between branches. New shoots point up, older boughs droop.
+    const spray = Math.sin(angle * 5 + latitude * 2.4);
+    const tip = axis.clone().multiplyScalar(.97 + .12*curl + .098*spray);
+    tip.y += (shrub ? .14 : -.085 + .14*latitude) * radius;
+    tip.addScaledVector(tangent, .075*spray);
     const width = .24 + .058*Math.cos(angle*3.);
     const a = base.clone().addScaledVector(across,-.18);
     const b = base.clone().addScaledVector(across,.18);
     const c = tip.clone().addScaledVector(across,width);
     const d = tip.clone().addScaledVector(across,-width);
-    const shade = .88 + .18 * height + .1 * curl;
+    // Separate the two tips of the card out of plane. The diagonal
+    // becomes the crease of a leaf instead of a flat rectangle.
+    c.addScaledVector(axis, .07 + .052*curl);
+    d.addScaledVector(axis, -.048 + .05*spray);
+    const shade = .82 + .23 * height + .12 * curl + .08 * spray;
+    const fresh = Math.max(0, .44 + .37*height + .18*spray);
     for (const [point, u, v, light] of [[a,0,0,.62],[b,1,0,.66],[c,1,1,1.24],
       [a,0,0,.62],[c,1,1,1.24],[d,0,1,1.18]] as const) {
       positions.push(point.x, point.y, point.z);
-      colors.push(Math.min(1, shade * light), Math.min(1, shade * light), Math.min(1, shade * light * .83));
+      const luminance = shade * light;
+      colors.push(Math.min(1, luminance * (.72 + .38*fresh)),
+        Math.min(1, luminance * 1.06), Math.min(1, luminance * (.96 - .29*fresh)));
       uvs.push(u,v);
     }
   }
@@ -108,6 +119,21 @@ export function createWildsGrassGeometry() {
   geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
   geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uvs,2));
   geometry.computeVertexNormals();
+  // The broad faces carry many thin blades. Bend their normals toward
+  // the sky and round each edge to keep sunlight continuous across a fan.
+  const normals = geometry.getAttribute("normal");
+  const n = new THREE.Vector3();
+  // Visit the reference vertex last so both triangles use its original normal.
+  for (let i=normals.count-1; i>=0; i--) {
+    const first = i - i%6;
+    const edge = (i%6===1 || i%6===2 || i%6===4) ? .27 : -.27;
+    n.fromBufferAttribute(normals,first);
+    n.x += edge * (positions[3*first+3]-positions[3*first]);
+    n.z += edge * (positions[3*first+5]-positions[3*first+2]);
+    n.y += .38 + .46*uvs[2*i+1];
+    n.normalize();
+    normals.setXYZ(i,n.x,n.y,n.z);
+  }
   geometry.computeBoundingSphere();
   return geometry;
 }

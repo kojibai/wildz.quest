@@ -116,29 +116,25 @@ export type WildsFootSurface = (x: number, z: number, visibleLoam?: Ground, floo
 
 // Use actual vertices of the 12 x 8 boot, including the flattened sole,
 // tapered heel and widened toe. Bake the mesh's scale and offset once.
-// The inner ring covers side hills. The outer arcs cover heel/toe roll.
-const centre = [0, -WILDS_EXPLORER_BOOT_SOLE, -.055];
-const sides: number[] = [];
+// Both ankles can stand on flat dirt while the outside of a boot
+// crosses a rock edge. Always test the full lower half of each shoe.
+const sole = [0, -WILDS_EXPLORER_BOOT_SOLE, -.055];
 for (const ring of [1, 2, 3, 4]) {
   const radius = Math.sin(ring * Math.PI / 8);
   const y = -.0455 * Math.cos(ring * Math.PI / 8);
   for (let i = 0; i < 12; i++) {
-    const points = ring === 1 || i === 3 || i === 9 ? centre : sides;
     const z = radius * Math.sin(i * Math.PI / 6);
-    points.push(-.09 * radius * Math.cos(i * Math.PI / 6) * (1 - .12*z), y, .17*z - .055);
+    sole.push(-.09 * radius * Math.cos(i * Math.PI / 6) * (1 - .12*z), y, .17*z - .055);
   }
 }
-
-const wholeSole = centre.concat(sides);
 
 /** Signed offset from the posed sole to its support in world metres.
  * Use the displayed rig, including pelvis yaw and weight shift. Only the
  * local body's pose consumes this result. A missing surface is not ground. */
 export function wildsSoleGap(
   m: ArrayLike<number>, x: number, z: number, floor: number,
-  surface: WildsFootSurface, loam?: Ground, steep = true
+  surface: WildsFootSurface, loam?: Ground
 ) {
-  const sole = steep ? wholeSole : centre;
   let gap = Infinity;
   const ox = x + m[12], oy = floor + m[13], oz = z + m[14];
   for (let i = 0; i < sole.length; i += 3) {
@@ -147,4 +143,19 @@ export function wildsSoleGap(
     if (Number.isFinite(height)) gap = Math.min(gap, oy + m[1]*a + m[5]*b + m[9]*c - height);
   }
   return gap;
+}
+
+/** A single shoe can catch the side of a ridge on otherwise level ground.
+ * Narrow the stance on that side only. The caller verifies that the
+ * candidate stance actually improves support before moving the knee. */
+export function wildsSeamTilt(left: number, right: number, grade: number, bank: number, sway: number) {
+  const deep = Math.min(left, right);
+  if (deep >= -.008 || Math.max(left, right) < -.008) return 0;
+  const side = left < right ? 1 : -1;
+  const planted = Math.max(0, 1 - Math.abs(sway) * 2);
+  // A mild front-to-back slope can coexist with a sharp edge to one
+  // side. Keep full placement up to 20% grade, then yield to hill banking.
+  const level = Math.min(1, Math.max(0, 3 - Math.max(Math.abs(grade), Math.abs(bank)) * 10));
+  // At most four degrees of hip adduction. The feet stay separated.
+  return side * Math.min(.07, (-deep - .008) * 3.4) * planted * level;
 }

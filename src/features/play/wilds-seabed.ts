@@ -45,7 +45,15 @@ export function createReef(){
       mesh.setColorAt(count++,tint.setHex(bed>.45?0x90f3be:depth>4?0x99aaff:0xffc875));
     }
     mesh.count=count;
-    if(count){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true;}
+    mesh.visible = count > 0;
+    if (count) {
+      // This placement rewrites every active ribbon, even after a dry patch.
+      for (const attr of [mesh.instanceMatrix, mesh.instanceColor!]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
   }
   function compile(shader:Parameters<THREE.MeshBasicMaterial["onBeforeCompile"]>[0]){
     shader.uniforms.reefFlow=current;

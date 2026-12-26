@@ -728,7 +728,7 @@ function EcologyInstances({
     flower: createWildsFlowerGeometry(),
     trunk: createWildsOrganicGeometry("trunk"),
     lower: createWildsOrganicGeometry("canopy").scale(.72, .72, .72),
-    upper: createWildsOrganicGeometry("canopy").scale(.56, .56, .56),
+    upper: createWildsOrganicGeometry("canopy").rotateY(2.399963).scale(.56, .56, .56),
     crown: createWildsOrganicGeometry("crown").scale(.52, .52, .52),
     shrub: createWildsOrganicGeometry("shrub",true),
     stone: createWildsOrganicGeometry("stone")

@@ -91,24 +91,96 @@ export function createWildsNourishmentPlantRenderCache() {
   // each source's pick object even when the render rows are retained.
   const bySource = new Map<string, WildsNourishmentPlantRenderRow>();
   const seen = new Set<string>();
-  return (rows: readonly WildsNourishmentPlantRenderRow[]): readonly WildsNourishmentPlantRenderRow[] => {
+  return (rows: readonly WildsNourishmentPlantRenderRow[], unchanged?: Set<string>): readonly WildsNourishmentPlantRenderRow[] => {
     seen.clear();
-    if (rows.length === retained.length && rows.every(row => {
+    unchanged?.clear();
+    let matches = 0;
+    for (const row of rows) {
       const a = row.plant;
       const prior = bySource.get(a.sourceId);
-      if (!prior || seen.has(a.sourceId)) return false;
       seen.add(a.sourceId);
+      if (!prior) continue;
       const b = prior.plant;
-      return row.groundY === prior.groundY && row.tree === prior.tree
+      if (row.groundY === prior.groundY && row.tree === prior.tree
         && a.kind === b.kind && a.remaining === b.remaining
         && a.capacity === b.capacity && a.terrainTreeId === b.terrainTreeId
-        && a.position.x === b.position.x && a.position.y === b.position.y && a.position.z === b.position.z;
-    })) return retained;
+        && a.position.x === b.position.x && a.position.y === b.position.y && a.position.z === b.position.z) {
+        unchanged?.add(a.sourceId);
+        matches++;
+      }
+    }
+    // Ambiguous IDs cannot own reusable slots in either direction.
+    const unique = seen.size === rows.length && bySource.size === retained.length;
+    if (!unique) unchanged?.clear();
+    else if (matches === rows.length && matches === retained.length) return retained;
     bySource.clear();
     for (const row of rows) bySource.set(row.plant.sourceId, row);
     retained = rows;
     return retained;
   };
+}
+
+type PlantBatch = {
+  mesh: import("three").InstancedMesh | null;
+  count: number;
+  picks: { kind: string; plant?: { sourceId: string } }[];
+  tones: string[];
+  colorsChanged: boolean;
+};
+
+// WebGL merges adjacent ranges when it draws. Coalesce while writing too,
+// so a hidden mesh or multiple commits before a draw cannot grow a queue.
+export function markWildsPlantRange(attribute: import("three").InstancedBufferAttribute, start: number, count: number) {
+  const ranges = attribute.updateRanges;
+  const last = ranges[ranges.length - 1];
+  if (last && start >= last.start && start <= last.start + last.count) {
+    last.count = Math.max(last.count, start + count - last.start);
+  } else if (ranges.length >= 8) {
+    let end = start + count;
+    for (const range of ranges) {
+      start = Math.min(start, range.start);
+      end = Math.max(end, range.start + range.count);
+    }
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(start, end - start);
+  } else attribute.addUpdateRange(start, count);
+}
+
+/** Keep each surviving instance in its GPU slot when possible. Fill holes
+ * from the end, moving the hit target, tint and touch padding together.
+ * Track only the destination ranges. Three merges adjacent ranges at upload. */
+export function compactWildsPlantBatch(batch: PlantBatch, unchanged: ReadonlySet<string>, radii?: number[]) {
+  const { mesh, picks, tones } = batch;
+  batch.colorsChanged = false;
+  let end = mesh && unchanged.size ? batch.count : 0;
+  const keep = (i: number) => {
+    const pick = picks[i];
+    return pick?.kind === "plant" && !!pick.plant && unchanged.has(pick.plant.sourceId);
+  };
+  let moved = false;
+  if (mesh) {
+    for (let i = 0; i < end; i++) {
+      if (keep(i)) continue;
+      do { end--; } while (end > i && !keep(end));
+      if (end <= i) break;
+      picks[i] = picks[end]!;
+      if (radii) radii[i] = radii[end]!;
+      const m = mesh.instanceMatrix;
+      m.array.copyWithin(i*16, end*16, end*16+16);
+      markWildsPlantRange(m, i*16, 16);
+      moved = true;
+      if (tones[i] !== tones[end] && mesh.instanceColor) {
+        tones[i] = tones[end]!;
+        mesh.instanceColor.array.copyWithin(i*3, end*3, end*3+3);
+        markWildsPlantRange(mesh.instanceColor, i*3, 3);
+        batch.colorsChanged = true;
+      }
+    }
+    if (moved) mesh.instanceMatrix.needsUpdate = true;
+  }
+  if (radii) radii.length = end;
+  batch.count = end;
+  return end;
 }
 
 /** Fruit shares the tree's rendered, harvested canopy. Cleared trees never leave floating fruit. */

@@ -12,7 +12,7 @@ import { WildsAnimalHuntEffect } from './WildsAnimalHuntEffect';
 import { createWildsHuntAnimationFrame, writeWildsHuntAnimationFrame, type WildsAnimalHuntPresentation, type WildsHuntAnimationFrame } from './wilds-animal-interaction';
 import { projectWildsFaunaMotion, type WildsFaunaLifePose } from './wilds-fauna-motion';
 import { drawWildsFauna, writeWildsPartMatrix, type WildsFaunaPart } from './wilds-fauna-model';
-import { createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
+import { compactWildsPlantBatch, markWildsPlantRange, createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
 import { createWildsFruitTouchRaycast } from './wilds-nourishment-picking';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from './wilds-nourishment-materials';
 import type { WildsObstacleIndex, WildsTerrainObstacle } from './wilds-terrain-obstacles';
@@ -86,6 +86,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const plantPicks=useRef(new Map<string, Extract<Pick,{kind:'plant'}>>());
   const animalPicks=useRef(new Map<string, Extract<Pick,{kind:'animal'}>>());
   const retainPlantRows=useMemo(createWildsNourishmentPlantRenderCache,[]);
+  const retainedSources = useMemo(() => new Set<string>(), []);
+  const retainedSlots = useMemo(() => new Map<Shape, number>(), []);
   const renderedPlants=useRef<readonly WildsNourishmentPlantRenderRow[]|null>(null);
   const renderedAnimals=useRef<readonly (WildsWildAnimalProjection|WildsOwnedLivestockProjection)[]>([]);
   const wildResidents = useRef<readonly WildsWildAnimalProjection[]>([]);
@@ -209,9 +211,16 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
   });
   const drawPlants=(rows:readonly WildsNourishmentPlantRenderRow[])=>{
-    reset(plants,SHAPES);
-    fruitTouchRadii.current.length=0;
+    // A full batch may have truncated a source. Re-evaluate its complete
+    // selection in order when slots become available again.
+    if (SHAPES.some(shape => plants[shape].count >= CAPACITY)) retainedSources.clear();
+    for (const shape of SHAPES) {
+      const count = compactWildsPlantBatch(plants[shape], retainedSources,
+        shape === "apple" ? fruitTouchRadii.current : undefined);
+      retainedSlots.set(shape, count);
+    }
     for(const {plant,groundY:ground,tree:placement} of rows) {
+      if (retainedSources.has(plant.sourceId)) continue;
       const pick=plantPicks.current.get(plant.sourceId)!, p=plant.position;
       const add=(shape:Shape,x:number,y:number,z:number,sx:number,sy:number,sz:number,tone:string,tilt=0,heading=0,roll=0)=>write(plants,shape,x,y,z,sx,sy,sz,tone,pick,tilt,roll,Math.sin(heading),Math.cos(heading));
       if(plant.kind==='fruit-tree') {
@@ -242,7 +251,25 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         for(let leaf=0;leaf<5;leaf++)add('leaf',x,ground+.14,p.z,.043,.12,.04,leaf%2?'#508e40':'#73a550',.8,leaf*2.399,.2);
       }
     }
-    finish(plants,SHAPES);
+    for (const shape of SHAPES) {
+      const batch = plants[shape], mesh = batch.mesh;
+      batch.picks.length = batch.count;
+      if (!mesh) continue;
+      const start = retainedSlots.get(shape)!;
+      const added = batch.count - start;
+      // Preserve ranges from compaction or a previous commit that has not
+      // drawn yet. A pure count change needs no GPU write.
+      if (added || mesh.count !== batch.count) mesh.boundingSphere = mesh.boundingBox = null;
+      mesh.count = batch.count;
+      if (added) {
+        markWildsPlantRange(mesh.instanceMatrix, start * 16, added * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      if (batch.colorsChanged && mesh.instanceColor) {
+        if (added) markWildsPlantRange(mesh.instanceColor, start * 3, added * 3);
+        mesh.instanceColor.needsUpdate = true;
+      }
+    }
   };
   const drawAnimals=(kai:number, camera?: THREE.Camera, field?: WildsEnvironmentResponse)=>{
     const weather=field?.weather;
@@ -505,7 +532,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       }
       plantPicks.current = picks;
       lastPlacement.current = placedPlants;
-      const rows = retainPlantRows(placedPlants);
+      const rows = retainPlantRows(placedPlants, retainedSources);
+      if (!renderedPlants.current) retainedSources.clear();
       if (renderedPlants.current !== rows) { renderedPlants.current = rows; drawPlants(rows); }
     }
     wildResidents.current = visibleWild;

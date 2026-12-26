@@ -85,7 +85,8 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       #endif
       float shelf = vStone.y * 7. + dot(vStone.xz,vec2(.72,-.49))
         + sin(vStone.x * .65 + vStone.z * .28) + 2.3 * mineral;
-      float fissure = smoothstep(.58,.98,sin(shelf)) * (1. - smoothstep(.65,2.8,fwidth(shelf)));
+      float span = fwidth(shelf);
+      float fissure = smoothstep(.58,.98,sin(shelf)) * (1. - smoothstep(.65,2.8,span));
       float up = max(0., dot(normalize(vNormal), viewMatrix[1].xyz));
       float lichen = smoothstep(.46,.91,up) * smoothstep(.22,.67,mineral + .14 * sin(shelf * .34))
         * (1. - smoothstep(.42,.73,vColor.b));
@@ -94,19 +95,23 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       #endif
       // Pale quartz seams and shadow in the fracture below them share
       // the same height field and fade out at subpixel scale.
-      float vein = smoothstep(.92,.995,cos(shelf-1.04)) * (1. - smoothstep(.27,1.65,fwidth(shelf)));
+      float vein = smoothstep(.92,.995,cos(shelf-1.04)) * (1. - smoothstep(.27,1.65,span));
       diffuseColor.rgb *= (1.16 - fissure*.44 + vein*.69) * mix(vec3(1.),vec3(.61,1.29,.47),lichen);
       // Darken fissures beneath lichen, leaving a pale rim on the mineral.
+      // Broken light on the lip of each weathered ledge. Dark mineral
+      // pits remain behind it while the exposed edge takes the light.
+      float lip = vein * smoothstep(.21,.65,mineral) * (1.-lichen);
+      diffuseColor.rgb += vec3(.15,.13,.097) * lip;
       float lichenRim = 4. * lichen * (1. - lichen);
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.13,.84,.65),oxide*(1.-lichen)*(.32+.68*fissure));
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen));
+      roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen)) - .12*lip;
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip);
     `);
 };

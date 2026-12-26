@@ -28,9 +28,12 @@ export function createWildsNaturalTextureData(role: Role) {
         const scales = Math.sin(phase*23 + Math.sin(y*.26+fold) + .47*noise);
         // Fine radial grain around the knot interrupts the long plates.
         const rings = knot * Math.sin(24*knot + .8*fold + .58*noise);
-        const grain = .72 + .13*rings + .17*noise + .082*Math.sin(phase*37) + .075*scales
+        // Fine cracks follow the growth rings but break across the scales.
+        const gap = Math.max(0, scales * .78 + fold*.22 - .68);
+        const edge = Math.max(0, .19 - Math.abs(scales - .48));
+        const grain = .71 - .69*gap + .56*edge + .13*rings + .17*noise + .082*Math.sin(phase*37) + .075*scales
           - .38*split*split*split*split - .22*knot;
-        const moss = Math.max(0,.98 - y*.035 + .21*fold + .33*scales);
+        const moss = Math.max(0,.98 - y*.027 + .28*fold + .33*scales);
         const i = (y*size+x)*4;
         data[i] = Math.min(1,Math.max(0,grain-.29*moss))*255;
         data[i+1] = Math.min(1,Math.max(0,grain+.12*moss))*255;
