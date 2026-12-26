@@ -1,3 +1,4 @@
+import { createWildsTravelPrograms } from "../src/features/play/wilds-opening-programs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -55,4 +56,20 @@ test("the reef reuses its buffers, never grows above water and settles with redu
   assert.equal(current.z, 23);
   reef.update(field, true);
   assert.equal(current.length(), 0);
+});
+
+test("dry travel retains the colored reef program and releases it with the scene", () => {
+  const batch = createWildsTravelPrograms();
+  const reef = batch.meshes.find(mesh => mesh instanceof THREE.InstancedMesh);
+  assert.ok(reef instanceof THREE.InstancedMesh);
+  assert.ok(reef.instanceColor && reef.material instanceof THREE.MeshBasicMaterial);
+  assert.equal(reef.material.vertexColors, true);
+  assert.equal(reef.material.side, THREE.DoubleSide);
+  assert.equal(reef.material.onBeforeCompile.toString(), createReef().compile.toString());
+  assert.equal(reef.parent, null);
+  let releases = 0;
+  reef.material.addEventListener("dispose", () => releases++);
+  (reef as THREE.InstancedMesh).addEventListener("dispose", () => releases++);
+  batch.dispose();
+  assert.equal(releases, 2);
 });

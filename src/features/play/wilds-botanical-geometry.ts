@@ -89,15 +89,18 @@ export function createWildsGrassGeometry() {
     const x = Math.cos(angle), z = Math.sin(angle);
     const width = .62 - age*.115;
     for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] as const) {
-      const radius = age*.59 + v*age*age*.54;
+      // Stagger the two top corners and curl one side outward. Alternating
+      // the leading edge avoids parallel rows of identical planar clumps.
+      const curl = (u-.5) * Math.sin(angle*1.7);
+      const radius = age*.59 + v*(age*age*.54 + curl*.23);
       const side = (u*2-1)*width*(.83+.26*v);
       // Peripheral fans form small satellite clumps instead of a uniform
       // ring. Their roots stay on the original contact plane.
       const drift = blade % 2 ? age*.28 : -age*.16;
-      positions.push(x*radius-z*side+drift,v*(1.33-age*.69),z*radius+x*side);
-      const light = v ? 1.34-.23*age : .42;
+      positions.push(x*radius-z*side+drift,v*(1.33-age*.69+curl*.32),z*radius+x*side);
+      const light = v ? 1.34-.23*age+.22*curl : .53;
       colors.push(light*(.83+.18*x),light,light*.69);
-      uvs.push(u,v);
+      uvs.push(blade % 2 ? 1-u : u,v);
     }
   }
   const geometry = new THREE.BufferGeometry();

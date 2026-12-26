@@ -141,6 +141,19 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   for(let i=0;i<limb.count;i++){limb.getMatrixAt(i,matrix);minY=Math.min(minY,matrix.elements[13]);}
   assert.ok(minY>-.5,'feet must not remain ten metres inside the mountain');
   assert.deepEqual(animal.anchor,anchor,'presentation cannot rewrite the canonical animal');
+  // Walk out of view and back. A dirty attribute with no update range
+  // makes Three upload the entire 1,536-slot backing store.
+  const camera = new THREE.PerspectiveCamera(55,1,.1,15);
+  camera.position.set(200,0,200);
+  camera.updateMatrixWorld();
+  const version = limb.instanceMatrix.version;
+  mounted.frame({camera},1/60);
+  assert.equal(limb.count,0);
+  assert.equal(limb.instanceMatrix.version,version);
+  mounted.frame({},1/60);
+  assert.ok(limb.count>0);
+  assert.ok(limb.instanceMatrix.version>version);
+  assert.deepEqual(limb.instanceMatrix.updateRanges,[{start:0,count:limb.count*16}]);
   const reader=audio.get(`fauna:${animal.animalId}`);
   mounted.render({animals:[{...projected}],origin:{...p,x:p.x+.1,y:p.y+10},kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
   mounted.flushEffects();
@@ -229,4 +242,18 @@ test('mounted wildlife answers another species without an explorer cue or a seco
   mounted.render({...props,reducedMotion:true});mounted.flushEffects();sample(800);
   assert.deepEqual(observed,[1,1]);
   mounted.unmount();
+});
+
+test('the invisible flat ridge at Wayfinder Hollow cannot hold boots above the dirt', () => {
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(0,0);
+  const site = runtime.prepareWildsSiteRuntime(physical);
+  const space = 'wildz.space.outer.v1';
+  const ground = runtime.wildsSiteRuntimeGroundY(site, space, 72, 48, -Infinity);
+  assert.ok(Number.isFinite(ground));
+  const soil = ground - .04;
+  assert.equal(runtime.wildsVisibleFootSupport(site, space, 72, 48, soil), soil);
+  const ridge = physical.mountainFields.find(field => field.nodes.some(node => node.topY > node.baseY + 1))!;
+  const peak = ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b);
+  assert.ok(runtime.wildsVisibleFootSupport(site, space, peak.x, peak.z, peak.baseY) >= peak.topY - .00001);
+  assert.equal(runtime.wildsSiteRuntimeGroundY(site, space, 72, 48, -Infinity), ground);
 });

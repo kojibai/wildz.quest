@@ -25,6 +25,15 @@ export type WildsDiscoveryWaterSurface = Readonly<{
 
 const q = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 
+export function wildsRidgeCellVisible(field: WildsMountainField, northwest: number) {
+  const southwest = northwest + field.columns;
+  const nodes = field.nodes;
+  return nodes[northwest]!.baseY !== nodes[northwest]!.topY
+    || nodes[northwest+1]!.baseY !== nodes[northwest+1]!.topY
+    || nodes[southwest]!.baseY !== nodes[southwest]!.topY
+    || nodes[southwest+1]!.baseY !== nodes[southwest+1]!.topY;
+}
+
 function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurface {
   const seed = Number.parseInt(field.siteKey.slice(-6), 16) >>> 0;
   const hue = 28 + Math.round(seed / 0xffffff * 190);
@@ -33,10 +42,6 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
   const positions: number[] = [];
   const indices: number[] = [];
   for (const node of field.nodes) positions.push(node.x, node.topY, node.z);
-  function flat(index: number) {
-    const node = field.nodes[index]!;
-    return node.baseY === node.topY;
-  }
   for (let row = 0; row < field.rows - 1; row += 1) {
     for (let column = 0; column < field.columns - 1; column += 1) {
       const northwest = row * field.columns + column;
@@ -45,7 +50,7 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
       const southeast = southwest + 1;
       // A rolling meadow can have four different heights and no added
       // relief. Its own ground mesh already covers the entire cell.
-      if (flat(northwest) && flat(northeast) && flat(southwest) && flat(southeast)) continue;
+      if (!wildsRidgeCellVisible(field, northwest)) continue;
       indices.push(northwest, southwest, northeast, northeast, southwest, southeast);
     }
   }

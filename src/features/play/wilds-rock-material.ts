@@ -77,8 +77,11 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     .replace("#include <color_fragment>", `
       #include <color_fragment>
       float mineral = .5;
+      float oxide = 0.;
       #ifdef USE_MAP
         mineral = dot(sampledDiffuseColor.rgb, vec3(.28,.56,.16));
+        // The same albedo sample marks rust deposits in porous stone.
+        oxide = smoothstep(.09,.32, sampledDiffuseColor.r - sampledDiffuseColor.b);
       #endif
       float shelf = vStone.y * 7. + dot(vStone.xz,vec2(.72,-.49))
         + sin(vStone.x * .65 + vStone.z * .28) + 2.3 * mineral;
@@ -97,12 +100,13 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float lichenRim = 4. * lichen * (1. - lichen);
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
+      diffuseColor.rgb *= mix(vec3(1.),vec3(1.13,.84,.65),oxide*(1.-lichen)*(.32+.68*fissure));
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen));
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen);
     `);
 };

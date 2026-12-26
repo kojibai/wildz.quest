@@ -6,6 +6,7 @@ import { createWildsAmbientBirdMaterial } from "./wilds-ambient-birds";
 import { wildsBarkRelief } from "./wilds-natural-material";
 import { weatherWildsStone } from "./wilds-rock-material";
 import { createWildsWaterSurface } from "./wilds-water-surface";
+import { createReef } from "./wilds-seabed";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
 import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsFlowMaterial, createWildsMonumentStoneMaterial } from "./wilds-monument-geometry";
@@ -129,7 +130,7 @@ export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, c
   return stop;
 }
 
-// These two material variants come and go as small landmarks stream.
+// These material variants come and go as landmarks and wet tiles stream.
 // Keep their program references across boundaries. Nothing is added to the
 // scene or uploaded as geometry. The normal idle queue submits one at a time.
 export function createWildsTravelPrograms() {
@@ -137,8 +138,17 @@ export function createWildsTravelPrograms() {
   const wood = new THREE.MeshStandardMaterial({ map });
   wood.onBeforeCompile = wildsBarkRelief;
   const pool = new THREE.MeshPhysicalMaterial({ clearcoat: .8 });
-  const meshes = [new THREE.Mesh(geometry, wood), new THREE.Mesh(geometry, pool)];
+  // Shoreline crossings unmount the last kelp patch on dry ground. Keep
+  // the colored instancing variant linked across that boundary. Reflecting
+  // a freshly linked reef on first draw can block WebKit for multiple frames.
+  const kelp = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  kelp.onBeforeCompile = createReef().compile;
+  const reef = new THREE.InstancedMesh(geometry, kelp, 1);
+  reef.setColorAt(0, new THREE.Color());
+  const meshes = [reef, new THREE.Mesh(geometry, wood), new THREE.Mesh(geometry, pool)];
   return { meshes, dispose() {
+    reef.dispose();
+    kelp.dispose();
     wood.dispose();
     pool.dispose();
     map.dispose();

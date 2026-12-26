@@ -67,3 +67,10 @@ export function wildsWalkingFootLift(sway: number, side: -1 | 1, lift: number): 
   const swing = Math.max(0, side * sway);
   return swing * swing * lift;
 }
+
+/** Signed swing height, positive for the right boot. The trailing step can
+ * begin while the other boot is still descending. Transfer the load through
+ * double support instead of adding independent lifts to both boots. */
+export function wildsStepClearance(sway: number, clearance: number, lead: number, settlingLift: number) {
+  return sway * Math.abs(sway) * clearance - Math.sign(lead) * settlingLift;
+}

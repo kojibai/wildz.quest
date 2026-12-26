@@ -26,8 +26,8 @@ import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
-import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop } from "./wilds-explorer-footing";
+import { createWildsExplorerGait, recordWildsExplorerStep, wildsStepClearance, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
+import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop, wildsSoleGap, type WildsFootSurface } from "./wilds-explorer-footing";
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from './wilds-explorer-trousers';
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds-explorer-swim-pose";
@@ -356,7 +356,7 @@ export function WildsExplorer({
   style: ExplorerStyle;
   worldPosition: PlayState["player"];
   onBootPlant?: (x: number, z: number) => void;
-  groundSurfaceAt?: (x: number, z: number, loamOnly?: boolean) => number;
+  groundSurfaceAt?: WildsFootSurface;
   sceneFloorY?: number;
   remote?: boolean;
   opensInWater?: boolean;
@@ -502,7 +502,7 @@ export function WildsExplorer({
   const groundGait = useMemo(createWildsExplorerGait, []);
   const gaitPose = useRef({ stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
   const bodyLoad = useRef({ flight: 0, rest: 0, plant: 0, slope: 0, drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
-  const footing = useRef({ sample: groundSurfaceAt, loam: undefined as ((x:number,z:number)=>number) | undefined, surface: undefined as ((x:number,z:number)=>number) | undefined, reach: NaN, grade: 0, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
+  const footing = useRef({ sample: groundSurfaceAt, loam: undefined as ((x:number,z:number)=>number) | undefined, surface: undefined as WildsFootSurface | undefined, reach: NaN, grade: 0, bank: 0, steep: false, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const stopPose = useRef({ active: false, elapsed: 0, lead: 0, impulse: 0, stagger: 0, lift: 0, sink: 0 });
   const footPose = useRef({ grade: NaN, leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
   const turnStep = useRef({phase:1, turn:0, lead:0});
@@ -759,8 +759,11 @@ export function WildsExplorer({
         const scale = root.current.scale.x;
         const contact = footing.current;
         const { x, z } = worldPosition;
-        const heading = facing.current;
-        const floor = verticalTraversalRef?.current.worldY ?? 0;
+        const heading = root.current.rotation.y;
+        // AerialPlayerFrame places the grounded rig at the scene origin.
+        // Collision can follow a slightly buried ridge at a soil seam.
+        // Keep the target heights in the same frame as the shoe matrices.
+        const floor = sceneFloorY;
         const loam = groundSurfaceAt && wildsFieldForScene(scene)?.visibleLoam;
         if (contact.loam !== loam || contact.x !== x || contact.z !== z || contact.heading !== heading || contact.floor !== floor || contact.sample !== groundSurfaceAt) {
           const distance = Math.hypot(x - contact.x, z - contact.z);
@@ -772,12 +775,10 @@ export function WildsExplorer({
           contact.loam = loam;
           contact.surface = undefined;
           contact.reach = NaN;
-          const sampled = groundSurfaceAt?.(x,z,true) ?? NaN;
-          if (groundSurfaceAt && Math.abs((Number.isFinite(sampled) ? sampled : groundSurfaceAt(x,z)) - floor) < .0001) {
-            // Mountains and raised sites have their own surface above the
-            // terrain patch. Never pull a boot down through that support.
-            contact.surface = Number.isFinite(sampled) && loam && Math.abs(loam(x,z) - floor) < .145
-              ? loam : groundSurfaceAt;
+          // Separate floors (e.g. a deck above a trail) retain the height
+          // provided by traversal. Determine support per sole at seams.
+          if (loam && groundSurfaceAt && Math.abs(groundSurfaceAt(x,z) - floor) < .0001) {
+            contact.surface = groundSurfaceAt;
           }
         }
         const hipY = hips.current.position.y - .06 + root.current.position.y / scale;
@@ -798,7 +799,7 @@ export function WildsExplorer({
         }
         // Sample the two ankle targets on the displayed ground rather than
         // estimating their heights from the previous walking direction.
-        let grade = incline * motion;
+        let grade = incline * motion, bank = 0;
         let left = contact.left - grade*reach, right = contact.right + grade*reach;
         const surface = contact.surface;
         if (surface) {
@@ -806,50 +807,75 @@ export function WildsExplorer({
             const cos = Math.cos(heading), sin = Math.sin(heading);
             const dx = scale * (WILDS_EXPLORER_HIP_HALF_WIDTH*cos - reach*sin);
             const dz = scale * (-WILDS_EXPLORER_HIP_HALF_WIDTH*sin - reach*cos);
-            const l = surface(x-dx,z-dz), r = surface(x+dx,z+dz);
-            const front = surface(x-.1*sin,z-.1*cos), back = surface(x+.1*sin,z+.1*cos);
+            const l = surface(x-dx,z-dz,loam,floor), r = surface(x+dx,z+dz,loam,floor);
+            const front = surface(x-.1*sin,z-.1*cos,loam,floor), back = surface(x+.1*sin,z+.1*cos,loam,floor);
             if (Number.isFinite(l+r+front+back)) {
               contact.reach = reach;
               contact.left = THREE.MathUtils.clamp((l-floor)/scale,-.21,.21);
               contact.right = THREE.MathUtils.clamp((r-floor)/scale,-.21,.21);
-              contact.grade = THREE.MathUtils.clamp((front-back)*5,-.58,.58);
+              const along = (front-back)*5;
+              // Remove the front-to-back stride from the height difference
+              // before banking the ankles across a hillside.
+              const across = ((r-l)/scale - 2*reach*along) / (2*WILDS_EXPLORER_HIP_HALF_WIDTH);
+              contact.bank = THREE.MathUtils.clamp(Math.atan(across), -.33, .33);
+              contact.grade = THREE.MathUtils.clamp(along,-.78,.78);
+              contact.steep = Math.abs(across) > .36 || Math.abs(along) > .56;
             }
           }
           if (contact.reach === reach) {
             left = contact.left;
             right = contact.right;
             grade = contact.grade;
+            bank = contact.bank;
           }
         }
-        const leftTarget = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - left
-          - wildsWalkingFootLift(sway, -1, clearance) - (stop.lead > 0 ? stop.lift : 0);
-        const rightTarget = hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - right
-          - wildsWalkingFootLift(sway, 1, clearance) - (stop.lead < 0 ? stop.lift : 0);
-        const settle = wildsPelvisDrop(leftTarget, rightTarget, reach);
-        hips.current.position.y -= settle;
-        if (spine.current) spine.current.position.y -= settle;
-        const leftDrop = leftTarget - settle, rightDrop = rightTarget - settle;
-        const strideChanged = pose.reach !== reach || pose.sway !== sway || pose.running !== running || pose.grade !== grade;
-        const soleAngle = grade ? Math.atan(grade) : 0;
-        if (pose.leftDrop !== leftDrop || strideChanged) {
-          writeWildsRollingFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, leftDrop, -reach, -sway, running);
-          leftBoot.current.rotation.x += soleAngle * (1 - Math.max(0, -sway));
-        }
-        if (pose.rightDrop !== rightDrop || strideChanged) {
-          writeWildsRollingFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, rightDrop, reach, sway, running);
-          rightBoot.current.rotation.x += soleAngle * (1 - Math.max(0, sway));
-        }
+        const lift = wildsStepClearance(sway, clearance, stop.lead, stop.lift);
+        const leftLift = Math.max(0, -lift), rightLift = Math.max(0, lift);
+        let leftTarget = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - left - leftLift;
+        let rightTarget = hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - right - rightLift;
         const shift = hips.current.position.x;
         const roll = hips.current.rotation.z;
-        const leftTilt = wildsPlantedLegTilt(shift, roll, leftDrop, -sway);
-        const rightTilt = wildsPlantedLegTilt(shift, roll, rightDrop, sway);
-        leftKnee.current.rotation.z = leftTilt;
-        rightKnee.current.rotation.z = rightTilt;
-        leftBoot.current.rotation.z = -roll - leftTilt;
-        rightBoot.current.rotation.z = -roll - rightTilt;
-        pose.grade = grade;
-        pose.sway = sway; pose.running = running;
-        pose.leftDrop = leftDrop; pose.rightDrop = rightDrop; pose.reach = reach;
+        const soleAngle = Math.atan(grade);
+        const pelvisY = hips.current.position.y;
+        let settle = 0;
+        // One bounded correction after posing the actual shoes. Feed the
+        // residual back into the leg chains, preserving swing clearance and
+        // fixed bone lengths, even as the pelvis twists over a steep ridge.
+        for (let pass = 0; pass < 2; pass++) {
+          settle = wildsPelvisDrop(leftTarget, rightTarget, reach);
+          hips.current.position.y = pelvisY - settle;
+          const leftDrop = leftTarget - settle, rightDrop = rightTarget - settle;
+          const changed = pose.reach !== reach || pose.sway !== sway || pose.running !== running || pose.grade !== grade;
+          if (changed || pose.leftDrop !== leftDrop) {
+            writeWildsRollingFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, leftDrop, -reach, -sway, running);
+            leftBoot.current.rotation.x += soleAngle * (1 - Math.max(0, -sway));
+          }
+          if (changed || pose.rightDrop !== rightDrop) {
+            writeWildsRollingFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, rightDrop, reach, sway, running);
+            rightBoot.current.rotation.x += soleAngle * (1 - Math.max(0, sway));
+          }
+          const leftTilt = wildsPlantedLegTilt(shift, roll, leftDrop, -sway);
+          const rightTilt = wildsPlantedLegTilt(shift, roll, rightDrop, sway);
+          leftKnee.current.rotation.z = leftTilt;
+          rightKnee.current.rotation.z = rightTilt;
+          leftBoot.current.rotation.z = -roll - leftTilt + bank * (1 - Math.max(0, -sway));
+          rightBoot.current.rotation.z = -roll - rightTilt + bank * (1 - Math.max(0, sway));
+          pose.grade = grade;
+          pose.sway = sway; pose.running = running;
+          pose.leftDrop = leftDrop; pose.rightDrop = rightDrop; pose.reach = reach;
+          if (pass || !surface || !loam) break;
+          leftBoot.current.updateWorldMatrix(true, false);
+          rightBoot.current.updateWorldMatrix(true, false);
+          const l = wildsSoleGap(leftBoot.current.matrixWorld.elements, x, z, sceneFloorY, surface, loam, contact.steep);
+          const r = wildsSoleGap(rightBoot.current.matrixWorld.elements, x, z, sceneFloorY, surface, loam, contact.steep);
+          if (!Number.isFinite(l+r)) break;
+          // Allow 2 mm of sole compression at rest and up to 5 mm in stride.
+          // Limit the correction at a dropoff beyond the leg's reach.
+          const compressionY = .002 + (moving ? .003 * motion : 0);
+          leftTarget += THREE.MathUtils.clamp((l+compressionY)/scale - leftLift, -.11, .11);
+          rightTarget += THREE.MathUtils.clamp((r+compressionY)/scale - rightLift, -.11, .11);
+        }
+        if (spine.current) spine.current.position.y -= settle;
       } else {
         pose.reach = NaN;
         leftBoot.current.rotation.x = swim.left.ankle * wet;

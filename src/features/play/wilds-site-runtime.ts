@@ -189,6 +189,21 @@ function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   }
   return top;
 }
+/** Visual contact only. Grading is baked into the soil mesh, and the
+ * mountain renderer omits whole cells with no added relief. */
+export function wildsVisibleFootSupport(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, soil: number, floor = Infinity) {
+  const crossing = crossingFloorAt(runtime, spaceId, x, z);
+  // Adjacent vaults and handholds above a reachable step are walls
+  // for the grounded rig. Climbing owns the transition onto that shelf.
+  let height = crossing && crossing.center.y <= floor + .4 ? Math.max(soil, crossing.center.y) : soil;
+  for (const field of at(indexFor(runtime).mountains, spaceId, x, z)) {
+    if (field.id.startsWith("construction-terrain:")) continue;
+    const top = wildsMountainFieldValue(field, x, z, "topY", field.id.startsWith("mountain-field:"));
+    if (top > height) height = top;
+  }
+  return height;
+}
+
 export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback: number) {
   const grading = constructionGroundAt(runtime, spaceId, x, z);
   if (grading) return grading.center.y;

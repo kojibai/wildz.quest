@@ -86,14 +86,26 @@ export function wildsNourishmentApproach(player: { x: number; z: number }, tree:
 /** Reach, crop heads and player-relative distances belong to picking, not GPU buffers. */
 export function createWildsNourishmentPlantRenderCache() {
   let retained: readonly WildsNourishmentPlantRenderRow[] = [];
+  // Movement can reorder the same visible set by distance. Keep the
+  // current GPU slots and touch radii together. The component refreshes
+  // each source's pick object even when the render rows are retained.
+  const bySource = new Map<string, WildsNourishmentPlantRenderRow>();
+  const seen = new Set<string>();
   return (rows: readonly WildsNourishmentPlantRenderRow[]): readonly WildsNourishmentPlantRenderRow[] => {
-    if (rows.length === retained.length && rows.every((row, index) => {
-      const prior = retained[index]!, a = row.plant, b = prior.plant;
+    seen.clear();
+    if (rows.length === retained.length && rows.every(row => {
+      const a = row.plant;
+      const prior = bySource.get(a.sourceId);
+      if (!prior || seen.has(a.sourceId)) return false;
+      seen.add(a.sourceId);
+      const b = prior.plant;
       return row.groundY === prior.groundY && row.tree === prior.tree
-        && a.sourceId === b.sourceId && a.kind === b.kind && a.remaining === b.remaining
+        && a.kind === b.kind && a.remaining === b.remaining
         && a.capacity === b.capacity && a.terrainTreeId === b.terrainTreeId
         && a.position.x === b.position.x && a.position.y === b.position.y && a.position.z === b.position.z;
     })) return retained;
+    bySource.clear();
+    for (const row of rows) bySource.set(row.plant.sourceId, row);
     retained = rows;
     return retained;
   };

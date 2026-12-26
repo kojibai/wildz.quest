@@ -207,7 +207,11 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       }
       float width = .76 + .16 * patchiness;
       float path = (1. - smoothstep(.05, width * width, distanceSq)) * smoothstep(.0, .18, vSoil.z);
-      diffuseColor.rgb = mix(diffuseColor.rgb, sand * 1.36, path);
+      // Windblown grit breaks up the trail edge and the damp central rut.
+      float grit = smoothstep(.15, .68, grain + .18 * patchiness);
+      float rut = (1. - smoothstep(.01,.19,distanceSq)) * path;
+      diffuseColor.rgb = mix(diffuseColor.rgb, sand * (1.25 + .32 * grit), path);
+      diffuseColor.rgb *= 1. - rut * (.09 + .25 * soilDamp);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
       diffuseColor.rgb *= 1. - .15 * soilDamp;
@@ -220,14 +224,14 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal, -vViewPosition, grain * .016 * (1. - .76 * cover));
+      normal = wildsRelief(normal, -vViewPosition, (grain * .016 + .004 * grit * path - .013 * rut) * (1. - .76 * cover));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, .52, max(soilDamp, strand));
-      roughnessFactor = mix(roughnessFactor, .28, wetSand);
+      roughnessFactor = mix(roughnessFactor, .28, max(wetSand, rut * soilDamp));
       // Thin frost catches the sky. Powder softens the same highlight.
       roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
       roughnessFactor = mix(roughnessFactor, .91, cover);

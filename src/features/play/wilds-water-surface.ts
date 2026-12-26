@@ -115,16 +115,21 @@ export function createWildsWaterSurface(river = false) {
           float detail = 1.0 - smoothstep(6.0, 32.0, length(vViewPosition));
           float crest = cos(dot(p, vec2(14., 7.)) - 1.23 * t);
           float crossWave = cos(dot(p, vec2(-8., 21.)) - 1.57 * t);
-          float chop = sin(dot(p, vec2(43., 95.)) - 2.17 * t + crest * 2.7 + 3.4*crossWave);
-          float ripple = cos(dot(p, vec2(116., -203.)) + 2.81 * t + 1.6 * chop + 2.7 * crossWave);
-          float fleck = sin(dot(p, vec2(341., 201.)) - 3.61 * t + 1.6 * chop + .71 * ripple + 2.4 * crossWave);
-          vec2 slope = vec2(.054, .027) * crest + vec2(-.019, .05) * crossWave
-            + detail * (vec2(.016, .029) * chop + vec2(.014,-.024) * ripple + vec2(.024, .014) * fleck + wildsBreeze * (chop + ripple));
-          // Break the long parallel wavelets into capillary ripples. Phase
-          // and time both close on the existing patch and clock periods.
-          float capillary = sin(dot(p,vec2(-357.,577.)) - 4.43*t + 1.4*fleck + 1.36*ripple + .87*crest);
+          vec2 slope = vec2(.054, .027) * crest + vec2(-.019, .05) * crossWave;
+          float chop = 0., ripple = 0., fleck = 0., capillary = 0.;
+          // Outside the full optical fade these four terms contribute
+          // exactly zero. Keep the long swells and reflections everywhere.
+          if (detail > 0. || wildsActivity.x > .001) {
+            chop = sin(dot(p, vec2(43., 95.)) - 2.17 * t + crest * 2.7 + 3.4*crossWave);
+            ripple = cos(dot(p, vec2(116., -203.)) + 2.81 * t + 1.6 * chop + 2.7 * crossWave);
+            fleck = sin(dot(p, vec2(341., 201.)) - 3.61 * t + 1.6 * chop + .71 * ripple + 2.4 * crossWave);
+            slope += detail * (vec2(.016, .029) * chop + vec2(.014,-.024) * ripple + vec2(.024, .014) * fleck + wildsBreeze * (chop + ripple));
+            // Break the long parallel wavelets into capillary ripples. Phase
+            // and time both close on the existing patch and clock periods.
+            capillary = sin(dot(p,vec2(-357.,577.)) - 4.43*t + 1.4*fleck + 1.36*ripple + .87*crest);
+            slope += vec2(-.012,.017) * capillary * detail;
+          }
           float facets = detail * (.55*fleck - .28*ripple + .31*capillary);
-          slope += vec2(-.012,.017) * capillary * detail;
           if (!wildsRiver) {
             // Optical path through the water column. Warm wavelengths
             // attenuate first. Leave the bed visible in the shallows.
@@ -181,7 +186,10 @@ export function createWildsWaterSurface(river = false) {
             vec2 drop = fract(grid) - .5 + .21 * (fract(vec2(13.0, 17.0) * seed) - .5);
             float age = fract(t * .88 + seed);
             float radius = length(drop);
-            float ring = (1.0 - smoothstep(.0, .047, abs(radius - age * .33))) * (1.0 - age);
+            // Paired crest and trough of a droplet, with no extra wave sample.
+            float deltaRing = radius - age * .33;
+            float ring = (1.0 - smoothstep(.0, .059, abs(deltaRing))) * (1.0 - age)
+              * clamp(deltaRing * 72., -1., 1.);
             slope += drop * ring * wildsActivity.y * detail * 1.45;
           }
           normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0., slope.y));
@@ -210,7 +218,8 @@ export function createWildsWaterSurface(river = false) {
           skyLight *= vec3(.81,.94,1.04) + .20 * glancing;
           outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
-          outgoingLight += wildsFoam * skyLight;
+          // Foam scatters skylight even in the shadow of the reflected bank.
+          outgoingLight += wildsFoam * mix(skyLight, wildsMist, .42);
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
             outgoingLight += directionalLights[0].color * (.076 * pow(glint, 40.) + .56 * pow(glint, 320.));

@@ -194,12 +194,16 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     const batch=collection[shape];batch.picks.length=batch.count;
     if(batch.mesh){
       batch.mesh.count=batch.count;
+      // Three treats a dirty attribute with no ranges as a full-buffer
+      // upload. Empty herds must clear picking and drawing, but retain the
+      // last buffers until the first nonempty prefix is written again.
+      if (!batch.count) return;
       batch.mesh.instanceMatrix.clearUpdateRanges();
-      if(batch.count)batch.mesh.instanceMatrix.addUpdateRange(0,batch.count*16);
+      batch.mesh.instanceMatrix.addUpdateRange(0,batch.count*16);
       batch.mesh.instanceMatrix.needsUpdate=true;batch.mesh.boundingSphere=null;
       if(batch.colorsChanged&&batch.mesh.instanceColor){
         batch.mesh.instanceColor.clearUpdateRanges();
-        if(batch.count)batch.mesh.instanceColor.addUpdateRange(0,batch.count*3);
+        batch.mesh.instanceColor.addUpdateRange(0,batch.count*3);
         batch.mesh.instanceColor.needsUpdate=true;
       }
     }

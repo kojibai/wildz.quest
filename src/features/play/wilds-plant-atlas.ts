@@ -14,20 +14,24 @@ export function grassAtlas() {
     const lean = (root-64)*.45 + 16*(noise(7*k+2)-.5);
     const width = 2.2 + 1.8*noise(7*k+3), bend = 14 * (noise(7*k+4)-.5);
     const gold = noise(7*k+5) > .8;
+    // The edges change exposure as each blade rolls about its midrib.
+    const twist = (noise(7*k+6)-.5)*5;
     for (let y=0; y<height; y++) {
       const v = y / height;
       const axis = root + lean*v*v + bend*v*(1-v)*4;
       const half = width * (1 - .94*v*v);
-      const light = 128 + 76*v + 46*noise(7*k+6);
+      const edgeLight = Math.sin(twist+v*(2.4 + twist));
+      const light = 124 + 81*v + 45*noise(7*k+6);
+      const dryTip = v*v*v * (gold ? .56 : .23);
       for (let x=Math.max(0,Math.floor(axis-half)); x<=Math.min(127,axis+half+1); x++) {
         const d = Math.abs(x-axis);
         const alpha = byte((half+.5-d)*255);
         if (!alpha) continue;
         const i = (y*size+x)*4;
-        const shade = light * (d < .74 ? 1.16 : x < axis ? .88 : 1);
-        pixels[i] = byte(shade * (gold ? 1.22 : .95));
+        const shade = light * (d < .62 ? 1.18 : .96 + (x < axis ? -.16 : .16)*edgeLight);
+        pixels[i] = byte(shade * ((gold ? 1.18 : .91) + dryTip));
         pixels[i+1] = byte(shade * (gold ? .91 : 1));
-        pixels[i+2] = byte(shade * (gold ? .6 : .86));
+        pixels[i+2] = byte(shade * ((gold ? .63 : .86) - dryTip*.44));
         pixels[i+3] = Math.max(pixels[i+3],alpha);
       }
     }
@@ -46,16 +50,21 @@ export function branchAtlas() {
     const span = (pair>=0 && pair<7) ? 63 - 3*(pair-2)**2 - 7*noise(pair+(x<64?13:0)) : 0;
     const u = Math.min(1,d/Math.max(1,span));
     const mid = lateral - 16*pair - 7 + 3*u*u;
-    const edge = 7.6 * Math.sqrt(Math.max(0,4*u*(1-u))) - Math.abs(mid) - .65*noise(i);
+    // A short notch at the end of each secondary vein breaks the edge
+    // into individual teeth. Keep the opaque spine through all mip levels.
+    const rib = (d - Math.abs(mid)*.81 + 8) % 6;
+    const notch = Math.max(0, 1 - Math.abs(rib-2)*.58);
+    const edge = 7.96 * Math.sqrt(Math.max(0,4*u*(1-u))) - Math.abs(mid) - .74*noise(i) - notch*1.16;
     const alpha = Math.max(4-d,edge);
     // Secondary veins curve away from each leaflet's central ridge.
-    const vein = (d - Math.abs(mid)*.81 + 8) % 6 < 1.1;
+    const vein = rib < 1.1;
     const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 16 : -13)
       + (vein ? 16 : 0) + 23*(noise(pair+31)-.5)
       + (Math.abs(mid)<.85 ? 22 : 0) - (d<3 ? 32 : 0);
-    pixels[i] = byte(light*(d<3 ? 1.07 : .97));
+    const aging = u*u * (.25 + .75*noise(pair+(x<64?57:97)));
+    pixels[i] = byte(light*(d<3 ? 1.07 : .89 + .26*aging));
     pixels[i+1] = byte(light);
-    pixels[i+2] = byte(light*.91);
+    pixels[i+2] = byte(light*(.98 - .25*aging));
     pixels[i+3] = byte(255*(alpha+.5));
   }
   return pixels;

@@ -1,3 +1,4 @@
+import { wildsRidgeCellVisible } from "./wilds-discovery-site-visuals";
 import { surfaceHeight } from "./wilds-cave-floor";
 import {gridCacheKey,gridPoint,worldGridKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import {frameShape,frameHeight} from "./wilds-addressed-terrain";
@@ -205,7 +206,8 @@ export function wildsMountainFieldValue(
   field: WildsMountainField,
   x: number,
   z: number,
-  key: "baseY" | "topY"
+  key: "baseY" | "topY",
+  displayedOnly = false
 ) {
   const minX = field.center.x - field.halfExtents.x;
   const minZ = field.center.z - field.halfExtents.z;
@@ -216,6 +218,7 @@ export function wildsMountainFieldValue(
   const gridZ = depth === 0 ? 0 : (z - minZ) / depth * (field.rows - 1);
   const column = Math.min(field.columns - 2, Math.max(0, Math.floor(gridX)));
   const row = Math.min(field.rows - 2, Math.max(0, Math.floor(gridZ)));
+  if (displayedOnly && !wildsRidgeCellVisible(field, row * field.columns + column)) return NaN;
   const amountX = Math.min(1, Math.max(0, gridX - column));
   const amountZ = Math.min(1, Math.max(0, gridZ - row));
   const northwest = field.nodes[row * field.columns + column]![key];

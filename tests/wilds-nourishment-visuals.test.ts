@@ -98,3 +98,20 @@ test('a retained plant location still observes picking reach, tree harvest and p
   moved.position.y++;
   assert.equal(place(moved,0,undefined).groundY,before+1);
 });
+
+test("walks that reorder the same crops keep GPU slots without hiding a harvest or changed membership", () => {
+  const retain = visuals.createWildsNourishmentPlantRenderCache();
+  const rows = wildsNourishmentPlantsForTile(3, 3).slice(0, 3).map((plant) => ({
+    plant: {...plant, valid: true, cropDay: 0, harvested: 0, remaining: plant.capacity, head: 'crop:0', nextRegrowthKaiUPulse: 1, distance: 5, canGather: false},
+    groundY: plant.position.y
+  }));
+  assert.ok(rows.length >= 2);
+  const first = retain(rows);
+  const reverse = [...rows].reverse();
+  assert.equal(retain(reverse), first);
+  const last = reverse[0]!;
+  const picked = {...last, plant: {...last.plant, remaining: last.plant.remaining - 1}};
+  const next = retain([picked, ...reverse.slice(1)]);
+  assert.notEqual(next, first);
+  assert.notEqual(retain([picked, picked, ...reverse.slice(2)]), next);
+});

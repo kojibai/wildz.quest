@@ -114,3 +114,17 @@ test("automatic prewarm only submits the second lighting variant for a transmitt
     glass.dispose();
   }
 });
+
+test("display programs already drawn skip background resubmission and a changed material still compiles", () => {
+  const f = fixture();
+  const states = new Map([f.parent, f.child].map(m=>[m.material,{
+    currentProgram: {}, __version:m.material.version, outputColorSpace:"srgb", instancing:false, skinning:false
+  }]));
+  Object.assign(f.renderer,{properties:states,outputColorSpace:"srgb"});
+  f.child.material.needsUpdate = true;
+  f.start("auto");
+  f.next();
+  assert.deepEqual(f.submitted.map(s=>s.object), [f.child]);
+  f.completeGPU(); f.next();
+  assert.equal(f.completed(), 1);
+});

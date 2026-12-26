@@ -172,7 +172,7 @@ import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/p
 import { WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
-import { summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
+import { wildsVisibleFootSupport, summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
 import { projectWildsInteractionSurfacePoint, type WildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
 import { playWildsWorkContact, completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
@@ -751,11 +751,14 @@ function WildsScene({
     const bed = resolveWildsConstructionFunction(livingWorld, marker.componentId, "bed");
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
-  const outdoorSurfaceAt = useCallback((x: number, z: number, loamOnly = false) => {
-    const terrainY = frameHeight(x, z, state.player.origin);
-    const ground = Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
-    const floor = arenaFloorY(siteSpace.spaceId, x, z, ground);
-    return loamOnly && terrainY !== floor ? NaN : floor;
+  const outdoorSurfaceAt = useCallback((x: number, z: number, visibleLoam?: (x: number, z: number) => number, floor?: number) => {
+    // Only boot placement supplies the displayed triangles. Collision and
+    // camera callers retain the exact admitted terrain height.
+    const terrainY = visibleLoam ? visibleLoam(x, z) : frameHeight(x, z, state.player.origin);
+    const ground = visibleLoam
+      ? wildsVisibleFootSupport(siteRuntime, siteSpace.spaceId, x, z, terrainY, floor)
+      : Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
+    return arenaFloorY(siteSpace.spaceId, x, z, ground);
   }, [siteRuntime, siteSpace.spaceId, state.player.origin]);
   const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
   const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,

@@ -149,11 +149,29 @@ function transmits(material?: import("three").Material) {
   return !!(material as import("three").MeshPhysicalMaterial | undefined)?.transmission;
 }
 
+// Three r182 records the active display program on the material when it
+// actually draws. Never ask WebGL for link status here. Unknown layouts,
+// new materials, shadow-only and transmission variants still get prepared.
+function alreadyDrawn(renderer: Partial<Pick<WebGLRenderer, "properties" | "outputColorSpace">>, object: Object3D) {
+  const mesh = object as import("three").InstancedMesh;
+  const material = mesh.material;
+  if (!material || Array.isArray(material) || !renderer.properties?.has(material)) return false;
+  const state = renderer.properties.get(material) as {
+    currentProgram?: unknown; __version?: number; outputColorSpace?: string;
+    instancing?: boolean; instancingColor?: boolean; instancingMorph?: boolean; skinning?: boolean;
+  };
+  return !!state.currentProgram && state.__version === material.version
+    && state.outputColorSpace === renderer.outputColorSpace
+    && state.instancing === !!mesh.isInstancedMesh
+    && (!mesh.isInstancedMesh || (state.instancingColor === !!mesh.instanceColor && state.instancingMorph === !!mesh.morphTexture))
+    && state.skinning === !!(object as import("three").SkinnedMesh).isSkinnedMesh;
+}
+
 /** Submit one renderable between paints, then let its asynchronous GPU work
  * complete before submitting more. Background priority alone cannot prevent a
  * whole-scene compile from starving the compositor after the HUD appears. */
 export function prewarmWildsSceneShadersCooperatively(
-  renderer: PrewarmRenderer & Pick<WebGLRenderer, "getContext" | "info">,
+  renderer: PrewarmRenderer & Pick<WebGLRenderer, "getContext" | "info"> & Partial<Pick<WebGLRenderer, "properties" | "outputColorSpace">>,
   scene: Scene,
   camera: Camera,
   target: WebGLRenderTarget,
@@ -200,6 +218,7 @@ export function prewarmWildsSceneShadersCooperatively(
     // compile(source, camera, scene) retains the actual world's lights, fog,
     // environment, and object flags without moving or cloning scene children.
     const source = new Object3D();
+    const previous = new Set<WebGLProgram>();
     const run = () => {
       cancelScheduled = undefined;
       if (cancelled || finished) return;
@@ -214,18 +233,24 @@ export function prewarmWildsSceneShadersCooperatively(
         let object: Object3D | undefined;
         while (index < objects.length) {
           const candidate = objects[index++]!;
+          // Most of the scene has already rendered by this idle turn.
+          // Skip redundant full light traversals and per-object frame jobs.
+          if (!includeTransmission && alreadyDrawn(renderer, candidate)) continue;
           let root = candidate;
           while (root.parent) root = root.parent;
           if (root === scene || travel.includes(candidate)) { object = candidate; break; }
         }
         if (!object) { finish(); return; }
         source.traverse = visit => { visit(object!); };
-        const existing = new Set(renderer.info.programs?.map(program => program.program));
+        previous.clear();
+        for (const entry of renderer.info.programs ?? []) previous.add(entry.program as WebGLProgram);
         if (includeTransmission) prewarmWildsSceneShaders(renderer, scene, camera, target, signal, source);
         else renderer.compile(source, camera, scene);
         if (cancelled || signal.aborted) return;
-        pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram)
-          .filter(program => program && !existing.has(program));
+        for (const entry of renderer.info.programs ?? []) {
+          const program = entry.program as WebGLProgram;
+          if (program && !previous.has(program)) pending.push(program);
+        }
         cancelScheduled = schedule(run);
       } catch { finish(); }
     };

@@ -110,3 +110,41 @@ export function wildsPelvisDrop(left: number, right: number, reach: number) {
   const available = Math.sqrt(Math.max(0, length * length - reach * reach));
   return Math.max(0, Math.max(left, right) - available);
 }
+
+type Ground = (x: number, z: number) => number;
+export type WildsFootSurface = (x: number, z: number, visibleLoam?: Ground, floor?: number) => number;
+
+// Use actual vertices of the 12 x 8 boot, including the flattened sole,
+// tapered heel and widened toe. Bake the mesh's scale and offset once.
+// The inner ring covers side hills. The outer arcs cover heel/toe roll.
+const centre = [0, -WILDS_EXPLORER_BOOT_SOLE, -.055];
+const sides: number[] = [];
+for (const ring of [1, 2, 3, 4]) {
+  const radius = Math.sin(ring * Math.PI / 8);
+  const y = -.0455 * Math.cos(ring * Math.PI / 8);
+  for (let i = 0; i < 12; i++) {
+    const points = ring === 1 || i === 3 || i === 9 ? centre : sides;
+    const z = radius * Math.sin(i * Math.PI / 6);
+    points.push(-.09 * radius * Math.cos(i * Math.PI / 6) * (1 - .12*z), y, .17*z - .055);
+  }
+}
+
+const wholeSole = centre.concat(sides);
+
+/** Signed offset from the posed sole to its support in world metres.
+ * Use the displayed rig, including pelvis yaw and weight shift. Only the
+ * local body's pose consumes this result. A missing surface is not ground. */
+export function wildsSoleGap(
+  m: ArrayLike<number>, x: number, z: number, floor: number,
+  surface: WildsFootSurface, loam?: Ground, steep = true
+) {
+  const sole = steep ? wholeSole : centre;
+  let gap = Infinity;
+  const ox = x + m[12], oy = floor + m[13], oz = z + m[14];
+  for (let i = 0; i < sole.length; i += 3) {
+    const a = sole[i], b = sole[i+1], c = sole[i+2];
+    const height = surface(ox + m[0]*a + m[4]*b + m[8]*c, oz + m[2]*a + m[6]*b + m[10]*c, loam, floor);
+    if (Number.isFinite(height)) gap = Math.min(gap, oy + m[1]*a + m[5]*b + m[9]*c - height);
+  }
+  return gap;
+}
