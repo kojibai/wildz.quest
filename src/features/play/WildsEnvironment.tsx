@@ -17,7 +17,7 @@ import { kaiCanopyDay, canopySeason } from "./wilds-kai-season";
 import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
-import { useWildsRockTexture } from "./wilds-rock-material";
+import { useWildsRockTexture, weatherWildsStone } from "./wilds-rock-material";
 
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -550,6 +550,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads, player.origin]);
   const cover = useRef<THREE.InstancedMesh>(null);
   const blades = useMemo(createWildsGrassGeometry, []);
+  const grassMap = useWildsNaturalTexture("grass");
   useEffect(() => () => blades.dispose(), [blades]);
   useLayoutEffect(() => {
     if (cover.current) placeMeadowCover(cover.current,geometry,centerX,centerZ,terrainRadius,sceneryClearance);
@@ -592,8 +593,8 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     {qualityProfile.tier !== "low" && <instancedMesh ref={cover} name="meadow-understory" raycast={() => {}}
       args={[blades, undefined, 9 * 8 * 8]} receiveShadow
       position={[centerX * WILDS_TILE_SIZE - player.x, -terrainElevation, centerZ * WILDS_TILE_SIZE - player.z]}>
-      <meshStandardMaterial vertexColors onBeforeCompile={foliageBreeze.cover} customProgramCacheKey={() => "wilds-cover"}
-        side={THREE.DoubleSide} color="#93bb51" roughness={.96} />
+      <meshStandardMaterial vertexColors map={grassMap} alphaTest={.36} onBeforeCompile={foliageBreeze.cover} customProgramCacheKey={() => "wilds-grass"}
+        side={THREE.DoubleSide} color="#89ae56" roughness={.96} />
     </instancedMesh>}
     <TerrainWaterField paused={paused} ground={geometry} centerX={centerX} centerZ={centerZ} player={player}
       qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
@@ -710,7 +711,8 @@ function EcologyInstances({
 }) {
   const readability = useWildsReadability();
   const rockTexture = useWildsRockTexture();
-  const barkTexture = useWildsNaturalTexture("bark"), leafTexture = useWildsNaturalTexture("canopy");
+  const grassMap = useWildsNaturalTexture("grass");
+  const barkTexture = useWildsNaturalTexture("trunk"), leafTexture = useWildsNaturalTexture("canopy");
   const organic = useMemo(() => ({
     grass: createWildsGrassGeometry(),
     flower: createWildsFlowerGeometry(),
@@ -718,7 +720,7 @@ function EcologyInstances({
     lower: createWildsOrganicGeometry("canopy").scale(.72, .72, .72),
     upper: createWildsOrganicGeometry("canopy").scale(.56, .56, .56),
     crown: createWildsOrganicGeometry("crown").scale(.52, .52, .52),
-    shrub: createWildsOrganicGeometry("shrub"),
+    shrub: createWildsOrganicGeometry("shrub",true),
     stone: createWildsOrganicGeometry("stone")
   }), []);
   useEffect(() => () => Object.values(organic).forEach((geometry) => geometry.dispose()), [organic]);
@@ -782,7 +784,7 @@ function EcologyInstances({
   return (
     <group position={[anchorX - player.x, -terrainElevation, anchorZ - player.z]}>
       <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.trunk} name="ecology-trunk" ref={trunks}>
-        <meshStandardMaterial vertexColors map={barkTexture} color="#806449" roughness={0.94} />
+        <meshStandardMaterial vertexColors map={barkTexture} color="#aa835b" roughness={0.94} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.deep} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
@@ -797,13 +799,13 @@ function EcologyInstances({
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.shrub} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(rocks.length)]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
-        <meshStandardMaterial vertexColors map={rockTexture} color="#92988b" roughness={0.98} />
+        <meshStandardMaterial vertexColors map={rockTexture} onBeforeCompile={weatherWildsStone} color="#b8bcb0" roughness={0.98} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={flowerMesh} geometry={organic.flower}>
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={grassMesh} geometry={organic.grass}>
-        <meshStandardMaterial vertexColors onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
+        <meshStandardMaterial vertexColors map={grassMap} alphaTest={.36} onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
       </instancedMesh>
     </group>
   );
@@ -827,17 +829,20 @@ function Landmark({ player, terrainElevation, tile }: { player: PlayState["playe
 }
 
 const HearttreeSanctum = memo(function HearttreeSanctum() {
+  const bark = useWildsNaturalTexture("trunk"), leaves = useWildsNaturalTexture("canopy");
+  const crown = useMemo(() => createWildsOrganicGeometry("canopy").scale(.9,.9,.9), []);
+  useEffect(() => () => crown.dispose(),[crown]);
   return (
     <group name="hearttree-sanctum">
       {[-1, -0.5, 0, 0.5, 1].map((side) => (
         <mesh key={side} position={[side * 0.7, 0.18, 0]} rotation={[0.1, side * 0.22, side * -0.72]}>
           <capsuleGeometry args={[0.16, 1.15 - Math.abs(side) * 0.25, 6, 10]} />
-          <meshStandardMaterial color="#573c2b" roughness={0.95} />
+          <meshStandardMaterial map={bark} color="#946b4a" roughness={0.95} />
         </mesh>
       ))}
       <mesh position={[0, 1.72, 0]}>
         <cylinderGeometry args={[0.46, 0.78, 3.1, 10]} />
-        <meshStandardMaterial color="#5e412d" roughness={0.93} />
+        <meshStandardMaterial map={bark} color="#9a7954" roughness={0.93} />
       </mesh>
       <mesh position={[0, 1.38, 0.43]} scale={[0.54, 0.8, 0.24]}>
         <torusGeometry args={[0.42, 0.15, 10, 28]} />
@@ -845,8 +850,8 @@ const HearttreeSanctum = memo(function HearttreeSanctum() {
       </mesh>
       {([[-0.66, 3.08, 0], [0.6, 3.12, 0.05], [0, 3.52, -0.08]] as const).map((position, index) => (
         <mesh key={index} position={position} scale={[1.45, 0.86, 1.18]}>
-          <dodecahedronGeometry args={[0.82, 1]} />
-          <meshStandardMaterial color={index === 2 ? "#4d9e51" : "#287149"} roughness={0.76} />
+          <primitive attach="geometry" object={crown} />
+          <meshStandardMaterial map={leaves} vertexColors side={THREE.DoubleSide} alphaTest={.42} color={index === 2 ? "#4d9e51" : "#287149"} roughness={0.76} />
         </mesh>
       ))}
     </group>
@@ -1049,7 +1054,7 @@ const PrismArcade = memo(function PrismArcade() {
 });
 
 const RootArch = memo(function RootArch() {
-  const bark = useWildsNaturalTexture("bark");
+  const bark = useWildsNaturalTexture("trunk");
   const leaf = useWildsNaturalTexture("leaf");
   const wood = useMemo(() => {
     const parts: THREE.BufferGeometry[] = [new THREE.TorusGeometry(1.18, .22, 10, 32, Math.PI).translate(0, 1.14, 0)];
@@ -1073,6 +1078,9 @@ const RootArch = memo(function RootArch() {
 });
 
 const SpringLandmark = memo(function SpringLandmark() {
+  const stone = useWildsRockTexture();
+  const pebbles = useMemo(() => createWildsOrganicGeometry("stone").scale(.52,.52,.52),[]);
+  useEffect(() => () => pebbles.dispose(), [pebbles]);
   const springStones = useRef<THREE.InstancedMesh>(null);
   const springReeds = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -1100,8 +1108,8 @@ const SpringLandmark = memo(function SpringLandmark() {
         <meshPhysicalMaterial color="#57b8c8" roughness={0.18} metalness={0.02} clearcoat={0.8} />
       </mesh>
       <instancedMesh args={[undefined, undefined, 11]} ref={springStones}>
-        <dodecahedronGeometry args={[0.52, 0]} />
-        <meshStandardMaterial color="#748278" roughness={0.98} />
+        <primitive attach="geometry" object={pebbles} />
+        <meshStandardMaterial vertexColors map={stone} onBeforeCompile={weatherWildsStone} color="#adbbae" roughness={.92} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, 4]} ref={springReeds}>
         <capsuleGeometry args={[.045, .62, 3, 6]} />

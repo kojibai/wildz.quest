@@ -173,6 +173,9 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
       diffuseColor.rgb = mix(diffuseColor.rgb, sand, .82 * strand);
+      // A narrow, uneven strip of wet sediment remains above the wash.
+      float wetSand = strand * (1. - smoothstep(.03,.18,vSoil.z+.035*patchiness));
+      diffuseColor.rgb *= 1. - .39*wetSand;
       if (vSoil.z < 0.) {
         // The same 192 m period as the water. Ripples stay in the sand
         // as the refracted light travels across them.
@@ -211,6 +214,7 @@ export function createGroundWeather(routes: readonly Route[] = []) {
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, .52, max(soilDamp, strand));
+      roughnessFactor = mix(roughnessFactor, .28, wetSand);
       // Thin frost catches the sky. Powder softens the same highlight.
       roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
       roughnessFactor = mix(roughnessFactor, .91, cover);

@@ -1,5 +1,7 @@
 "use client";
 
+import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
+import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ComponentProps } from "react";
@@ -11,8 +13,8 @@ import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wild
 
 function createGroveGeometry() {
   return {
-    trunk: new THREE.CylinderGeometry(.18, .28, 1, 8),
-    canopy: new THREE.IcosahedronGeometry(.72, 1),
+    trunk: createWildsOrganicGeometry("trunk").scale(1,1/1.2,1),
+    canopy: createWildsOrganicGeometry("crown").scale(.82,.82,.82),
     flower: new THREE.OctahedronGeometry(.1, 0),
     hive: new THREE.CylinderGeometry(.42, .55, .8, 10),
     nursery: new THREE.TorusGeometry(.72, .08, 8, 24),
@@ -21,11 +23,12 @@ function createGroveGeometry() {
   };
 }
 
-function createGroveMaterials() {
+function createGroveMaterials(bark: THREE.Texture, leaves: THREE.Texture) {
+  const foliage = {map:leaves,side:THREE.DoubleSide,alphaTest:.42,vertexColors:true};
   return {
-    trunk: new THREE.MeshStandardMaterial({ color: "#5f4333", roughness: .9 }),
-    leaf: new THREE.MeshStandardMaterial({ color: "#2f8c5c", roughness: .72 }),
-    youngLeaf: new THREE.MeshStandardMaterial({ color: "#78d872", emissive: "#1d6336", emissiveIntensity: .18, roughness: .68 }),
+    trunk: new THREE.MeshStandardMaterial({ map:bark,vertexColors:true,color: "#a58062", roughness: .9 }),
+    leaf: new THREE.MeshStandardMaterial({ ...foliage,color: "#429961", roughness: .72 }),
+    youngLeaf: new THREE.MeshStandardMaterial({ ...foliage,color: "#78d872", emissive: "#1d6336", emissiveIntensity: .18, roughness: .68 }),
     flower: new THREE.MeshStandardMaterial({ color: "#d7a5ff", emissive: "#633c8f", emissiveIntensity: .24, roughness: .48 }),
     honey: new THREE.MeshPhysicalMaterial({ color: "#f4b846", emissive: "#8b5210", emissiveIntensity: .25, roughness: .32 }),
     earth: new THREE.MeshStandardMaterial({ color: "#314b3d", roughness: 1 }),
@@ -50,7 +53,8 @@ export function WildsRegenerativeGroveEnvironment({ livingWorld, player, terrain
     .sort((left, right) => left.distance - right.distance || left.grove.groveId.localeCompare(right.grove.groveId))
     .slice(0, 4), [query, player.x, player.z]);
   const geometry = useMemo(createGroveGeometry, []);
-  const materials = useMemo(createGroveMaterials, []);
+  const bark = useWildsNaturalTexture("trunk"), leaves = useWildsNaturalTexture("canopy");
+  const materials = useMemo(() => createGroveMaterials(bark,leaves), [bark,leaves]);
 
   useEffect(() => () => {
     Object.values(geometry).forEach((item) => item.dispose());

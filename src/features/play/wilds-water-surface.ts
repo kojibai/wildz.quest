@@ -115,11 +115,34 @@ export function createWildsWaterSurface(river = false) {
           float detail = 1.0 - smoothstep(6.0, 32.0, length(vViewPosition));
           float crest = cos(dot(p, vec2(14., 7.)) - 1.23 * t);
           float crossWave = cos(dot(p, vec2(-8., 21.)) - 1.57 * t);
-          float chop = sin(dot(p, vec2(43., 95.)) - 2.17 * t + crest * 1.8);
-          float ripple = cos(dot(p, vec2(116., -203.)) + 2.81 * t + 1.6 * chop);
-          float fleck = sin(dot(p, vec2(286., 413.)) - 3.61 * t + 2.2 * ripple);
-          vec2 slope = vec2(.037, .0185) * crest + vec2(-.012, .032) * crossWave
-            + detail * (vec2(.017, .046) * chop + vec2(.021, -.036) * ripple + vec2(.016, .023) * fleck + wildsBreeze * (chop + ripple));
+          float chop = sin(dot(p, vec2(43., 95.)) - 2.17 * t + crest * 2.7 + 3.4*crossWave);
+          float ripple = cos(dot(p, vec2(116., -203.)) + 2.81 * t + 1.6 * chop + 2.7 * crossWave);
+          float fleck = sin(dot(p, vec2(341., 201.)) - 3.61 * t + 1.6 * chop + .71 * ripple + 2.4 * crossWave);
+          vec2 slope = vec2(.054, .027) * crest + vec2(-.019, .05) * crossWave
+            + detail * (vec2(.016, .029) * chop + vec2(.014,-.024) * ripple + vec2(.024, .014) * fleck + wildsBreeze * (chop + ripple));
+          // Break the long parallel wavelets into capillary ripples. Phase
+          // and time both close on the existing patch and clock periods.
+          float capillary = sin(dot(p,vec2(-357.,577.)) - 4.43*t + 1.4*fleck + 1.36*ripple + .87*crest);
+          float facets = detail * (.55*fleck - .28*ripple + .31*capillary);
+          slope += vec2(-.012,.017) * capillary * detail;
+          if (!wildsRiver) {
+            // Optical path through the water column. Warm wavelengths
+            // attenuate first. Leave the bed visible in the shallows.
+            float depth = max(0., vWildsBank.x);
+            float path = depth / max(.31, dot(normal,normalize(vViewPosition)));
+            vec3 through = exp2(-vec3(1.95,.59,.38)*path);
+            diffuseColor.rgb *= mix(vec3(.23,.64,.86),vec3(1.12,1.19,1.13),through);
+            diffuseColor.a *= 1. - .29*through.g;
+            if (depth < .48) {
+              float wash = depth - .12 - .056*crest - .035*chop - .023*facets;
+              float lace = (1. - smoothstep(.006,.055,abs(wash))) * smoothstep(-.39,.57,facets+.21*chop);
+              float foam = lace * smoothstep(.0,.055,depth) * detail;
+              diffuseColor.a = max(diffuseColor.a,foam*.84);
+              wildsFoam += .62*foam;
+            }
+          }
+          // Break up reflected highlights using the same local wave normals.
+          roughnessFactor = clamp(.113 + .047*facets + .044*wildsActivity.y,.064,.24);
           // Local phase lives in the same rebased coordinates as the swell.
           // The response only perturbs lighting. Never move the swim plane.
           if (wildsActivity.x > .001) {
@@ -139,7 +162,7 @@ export function createWildsWaterSurface(river = false) {
               slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
               // Broken foam along the existing wake, using the wave detail already sampled.
               float spray = smoothstep(.0, .9, fleck * .5 + ripple * .5 + .35);
-              wildsFoam = weight * (.31 * track * max(0., crestV) + .15 * max(0., bow)) * (.65 + spray);
+              wildsFoam += weight * (.31 * track * max(0., crestV) + .15 * max(0., bow)) * (.65 + spray);
             }
           }
           if (wildsRecent.w + wildsPrevious.w > .0 && detail > .0) {
@@ -166,7 +189,7 @@ export function createWildsWaterSurface(river = false) {
           vec3 eye = normalize(vViewPosition);
           vec3 reflected = reflect(-eye, normal);
           float elevation = clamp(dot(reflected, viewMatrix[1].xyz), 0., 1.);
-          vec3 skyLight = mix(wildsMist, wildsSky, smoothstep(0., .68, elevation));
+          vec3 skyLight = mix(wildsMist, wildsSky*vec3(.62,.88,1.12), smoothstep(0., .58, elevation));
           if (lakeStrength > .001 && lakeClip.z > .01) {
             vec2 uvLake = .5 + .5 * lakeClip.xy / lakeClip.z
               + .19 * (normal.xy - viewMatrix[1].xy);
@@ -176,12 +199,14 @@ export function createWildsWaterSurface(river = false) {
             skyLight = skyLight * (1. - mask * bank.a) + mask * bank.rgb * (.3 + wildsMist);
           }
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
-          float fresnel = .068 + .84 * grazing * grazing;
+          // Facets reflect the sky more strongly on their leeward faces.
+          float fresnel = .038 + .92 * grazing * grazing * (.65 + .35*grazing);
+          outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           outgoingLight += wildsFoam * skyLight;
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
-            outgoingLight += directionalLights[0].color * (.065 * pow(glint, 40.) + .38 * pow(glint, 320.));
+            outgoingLight += directionalLights[0].color * (.076 * pow(glint, 40.) + .56 * pow(glint, 320.));
             // Analytic optical depth through a low exponential mist layer.
             // Integrate along the view ray from water to eye, with extra
             // forward scattering when the sun is low over the lake.

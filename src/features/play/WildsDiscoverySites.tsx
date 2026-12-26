@@ -10,7 +10,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
-import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
+import { useWildsRockTexture, applyWildsRockUV, weatherWildsStone } from "./wilds-rock-material";
 import { caveFloor, isCaveGround, type CaveFloor } from "./wilds-cave-floor";
 import { createCaveGroundGeometry, createWildsCaveMouth, createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
@@ -283,7 +283,7 @@ function CaveSurfaces({boxes,role,player,elevation,ground}:{ground?:CaveFloor;bo
   const batch=useMemo(()=>ground ? createCaveGroundGeometry(ground) : createWildsCaveBatch(role==="floor"?boxes.map(box=>({...box,center:{...box.center,y:box.center.y-.08},halfExtents:{...box.halfExtents,y:.08}})):boxes,role),[boxes,role,ground]);
   useEffect(()=>()=>batch.geometry.dispose(),[batch]);
   return boxes.length?<mesh name={`cave-${role}-batch`} geometry={batch.geometry} position={[batch.origin.x-player.x,batch.origin.y-elevation,batch.origin.z-player.z]} receiveShadow>
-    <meshStandardMaterial map={texture} color={texture?"#c9c3b6":"#675d4e"} vertexColors roughness={role==="floor"?.92:.97} />
+    <meshStandardMaterial map={texture} onBeforeCompile={weatherWildsStone} color={texture?"#c9c3b6":"#675d4e"} vertexColors roughness={role==="floor"?.92:.97} />
   </mesh>:null;
 }
 
@@ -293,7 +293,7 @@ const CaveMouth = memo(function CaveMouth({siteKey}:{siteKey:string}){
   const geometry=useMemo(()=>applyWildsRockUV(createWildsCaveMouth(siteKey)),[siteKey]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return <mesh name="cave-rock-threshold" geometry={geometry}>
-    <meshStandardMaterial map={texture} vertexColors roughness={.98}/>
+    <meshStandardMaterial map={texture} onBeforeCompile={weatherWildsStone} vertexColors roughness={.98}/>
   </mesh>;
 });
 

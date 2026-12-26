@@ -3,6 +3,7 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { createWildsAmbientFishMaterial } from "./wilds-ambient-fish";
 import { createWildsAmbientBirdMaterial } from "./wilds-ambient-birds";
+import { weatherWildsStone } from "./wilds-rock-material";
 import { createWildsWaterSurface } from "./wilds-water-surface";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
 import { createGroundWeather } from "./wilds-ground-weather";
@@ -53,15 +54,13 @@ function outdoorPrograms(coat: Compile) {
   add(createWildsMonumentStoneMaterial(map));
   add(createWildsFlowMaterial(time));
   add(standard({ map, vertexColors: true }), "instances");
+  add(standard({ map, vertexColors: true }), "instances", weatherWildsStone);
   add(standard({ map, vertexColors: true, side, alphaTest: .42 }), "instances", breeze.canopy);
-  const flowers = standard({ side, vertexColors: true }), grass = standard({ side, vertexColors: true });
+  const flowers = standard({ side, vertexColors: true }), grass = standard({ map, side, vertexColors: true, alphaTest: .36 });
   flowers.customProgramCacheKey = () => "wilds-flower";
   grass.customProgramCacheKey = () => "wilds-grass";
   add(flowers, "instances", breeze.flower);
   add(grass, "instances", breeze.grass);
-  const cover = standard({ side, vertexColors: true });
-  cover.customProgramCacheKey = () => "wilds-cover";
-  add(cover, "instances", breeze.cover);
   add(standard(), "instances");
   add(createWildsAmbientFishMaterial(time), "instances");
   add(createWildsAmbientBirdMaterial(time), "instances");

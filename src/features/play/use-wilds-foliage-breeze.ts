@@ -24,6 +24,8 @@ export function createWildsFoliageBreeze() {
   const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
   const material = (blade: boolean, meadow=false, cover=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
     if (meadow) shader.uniforms.uWildsTracks = traces;
+    // Both grass materials share a program. Only the close cover fades.
+    if (blade) shader.uniforms.uCoverDrop = {value: cover ? .56 : 0};
     shader.uniforms.uWildsWind = wind;
     shader.uniforms.uWildsPhase = phase;
     // Thin-sheet scattering for backlit petals, leaves and grass. A leaf
@@ -40,6 +42,7 @@ export function createWildsFoliageBreeze() {
       #include <opaque_fragment>`);
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
       ${meadow ? "uniform vec4 uWildsTracks[3];" : ""}
+      ${blade ? "uniform float uCoverDrop;" : ""}
       uniform vec2 uWildsWind;
       uniform float uWildsPhase;`)
       .replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", `
@@ -63,11 +66,11 @@ export function createWildsFoliageBreeze() {
             bend += offset.xz * (.52 * track.w * flex * influence * influence);
           }` : ""}
           mvPosition.xz += bend;
-          ${cover ? `
+          ${blade ? `
           // Sink the last ring before the streamed batch changes tiles.
           vec2 root = (modelMatrix * instanceMatrix[3]).xz;
           float fade = smoothstep(58.,132.,dot(root,root));
-          mvPosition.y -= fade * .46;` : ""}
+          mvPosition.y -= fade * uCoverDrop;` : ""}
 
         #endif
         mvPosition = modelViewMatrix * mvPosition;`));

@@ -64,7 +64,15 @@ export function applyWildsRockUV(geometry: THREE.BufferGeometry) {
 // Height is local to the formation, so camera and tile shifts cannot slide it.
 export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
   shader.vertexShader = "varying vec3 vStone;\n" + shader.vertexShader.replace(
-    "#include <begin_vertex>", "#include <begin_vertex>\n vStone = position;");
+    "#include <begin_vertex>", `#include <begin_vertex>
+    vStone = position;
+    #ifdef USE_INSTANCING
+      // The planted yaw is stable through a stream rebase. Shift bedding
+      // and the texture together without adding another texture sample.
+      vec2 variation = instanceMatrix[0].xz;
+      vStone.xz += 7.*variation;
+      vMapUv += variation;
+    #endif`);
   shader.fragmentShader = "varying vec3 vStone;\n" + wildsReliefGLSL + shader.fragmentShader
     .replace("#include <color_fragment>", `
       #include <color_fragment>
@@ -78,10 +86,17 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float up = max(0., dot(normalize(vNormal), viewMatrix[1].xyz));
       float lichen = smoothstep(.46,.91,up) * smoothstep(.22,.67,mineral + .14 * sin(shelf * .34))
         * (1. - smoothstep(.42,.73,vColor.b));
-      diffuseColor.rgb *= (1.14 - fissure * .29) * mix(vec3(1.),vec3(.74,1.17,.59),lichen);
+      #ifdef USE_INSTANCING
+        lichen = smoothstep(.24,.88,up) * smoothstep(.29,.64,mineral+.17*sin(shelf*.49));
+      #endif
+      // Pale quartz seams and shadow in the fracture below them share
+      // the same height field and fade out at subpixel scale.
+      float vein = smoothstep(.92,.995,cos(shelf-1.04)) * (1. - smoothstep(.27,1.65,fwidth(shelf)));
+      diffuseColor.rgb *= (1.16 - fissure*.44 + vein*.69) * mix(vec3(1.),vec3(.61,1.29,.47),lichen);
+      diffuseColor.rgb += vec3(.031,.061,.012)*lichen;
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .048 * mineral - .019 * fissure);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein);
     `);
 };
