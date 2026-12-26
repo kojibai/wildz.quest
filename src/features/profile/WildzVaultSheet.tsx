@@ -9,8 +9,8 @@ import { useRef, useState } from "react";
 export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onClaimBearer, onSaveVault, savePreparing = false }: {
   cards: PublicWildzCard[];
   title?: string;
-  onAddVault?: (file: File) => Promise<number>;
-  onClaimBearer?: (file: File) => Promise<number | null>;
+  onAddVault?: (file: File) => Promise<number | string>;
+  onClaimBearer?: (file: File) => Promise<number | string | null>;
   onSaveVault?: () => Promise<void>;
   savePreparing?: boolean;
 }) {
@@ -44,7 +44,7 @@ export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onC
         setMessage("Verifying and combining Vault cards…");
         try {
           const count = await onAddVault(file);
-          setMessage(`${count} verified card${count === 1 ? "" : "s"} combined into this Vault.`);
+          setMessage(typeof count === "string" ? count : `${count} verified card${count === 1 ? "" : "s"} combined into this Vault.`);
         } catch (cause) {
           setMessage(cause instanceof Error ? cause.message : "That Vault could not be added.");
         } finally {
@@ -59,7 +59,7 @@ export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onC
         setMessage("Verifying bearer custody with Receiz…");
         try {
           const count = await onClaimBearer(file);
-          setMessage(count === null
+          setMessage(typeof count === "string" ? count : count === null
             ? "Bearer claim cancelled. Nothing changed."
             : `${count} claimed card${count === 1 ? "" : "s"} admitted and saved with the new ownership artifact.`);
         } catch (cause) {

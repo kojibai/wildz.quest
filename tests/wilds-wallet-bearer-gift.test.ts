@@ -278,3 +278,52 @@ test("fresh-device recovery cannot retire a card from delivery messages without 
   assert.equal(releases, 0);
   assert.equal((await readTransferMemory(database, [creature])).heads.size, 0);
 });
+
+test("a standalone card locates only its own one-creature gift and accepts the saved Original once", async () => {
+  const {createWildsWalletGiftAgreement} = await import("../src/features/play/wallet/wilds-wallet-trade");
+  const {createWildsWalletStagedTradePlan} = await import("../src/features/play/wallet/wilds-wallet-staged-trade-types");
+  const {openUploadedCreatureGift} = await import("../src/features/play/wallet/wilds-uploaded-creature-gift");
+  const f = await protocolFixture();
+  const agreement = createWildsWalletGiftAgreement(leg.senderHandle,leg.request);
+  const plan = createWildsWalletStagedTradePlan(agreement);
+  const stage = plan.legs[0]!;
+  assert.ok(stage.kind === "asset");
+  const descriptor = {...f.descriptor,legId:stage.legId};
+  const auth = {...authority,plan};
+  const controller = createWildsWalletBearerGiftController({...f.input,readMessages:async()=>[
+    {senderHandle:stage.senderHandle,recipientHandle:stage.recipientHandle,context:{
+      kind:"trade-bearer-source", tradeId:plan.tradeId,legId:stage.legId,original:f.f.original,
+      projectionOriginal:f.f.projectionOriginal,originProof:{fixture:true}
+    }}
+  ]});
+  let approvals=0;
+  const inspection = {kind:"card-vault",assets:[creature]} as unknown as import("../src/lib/receiz/wildz-artifact-codec").WildzArtifactInspection;
+  const input = {owner:leg.recipientHandle,inspection,current:()=>true,confirm:()=>true,
+    inbox:[{id:plan.tradeId,agreement,senderHandle:leg.senderHandle,giftSource:descriptor}],
+    incoming:[{tradeId:plan.tradeId,leg:stage,descriptor,authority:auth,status:"offered" as const}],
+    approve:async()=>{approvals++;return {status:"awaiting-peer" as const,message:"waiting"};},
+    accept:async(id:string)=>{
+      assert.equal(id,stage.legId);
+      const result=await controller.acceptSource(stage,descriptor,auth);
+      assert.equal(result.status,"accepted");
+      return {status:"completed" as const,message:"ok"};
+    }};
+  const native = (ownerReceizId:string,artifactBasisSha256:string) => ({...inspection,
+    proofObject:{compatibility:"current-native",ownerReceizId,artifactBasisSha256}} as typeof inspection);
+  const original = native(leg.senderHandle,descriptor.sourceArtifactSha256);
+  assert.equal(await openUploadedCreatureGift({...input,owner:"wrong.receiz.id"}),undefined);
+  assert.equal(await openUploadedCreatureGift({...input,inspection:native(leg.recipientHandle,descriptor.sourceArtifactSha256)}),undefined);
+  assert.equal(await openUploadedCreatureGift({...input,inspection:native(leg.senderHandle,"0".repeat(64))}),undefined);
+  await assert.rejects(openUploadedCreatureGift({...input,incoming:[...input.incoming,...input.incoming]}),/exact gift/);
+  assert.match((await openUploadedCreatureGift({...input,incoming:[{...input.incoming[0]!,status:"pending"}]}))!,/pending/);
+  assert.equal(await openUploadedCreatureGift({...input,inbox:[],incoming:[{...input.incoming[0]!,descriptor:{...descriptor,projectionCardDigest:"0".repeat(64)}}]}),undefined);
+  await assert.rejects(openUploadedCreatureGift({...input,current:()=>false}),/identity_changed/);
+  await assert.rejects(openUploadedCreatureGift({...input,confirm:()=>false}),/confirmation_required/);
+  assert.match((await openUploadedCreatureGift({...input,incoming:[]}))!,/approved/);
+  assert.equal(approvals,1);
+  assert.equal(f.claims,0);
+  assert.match((await openUploadedCreatureGift({...input,inspection:original}))!,/received/);
+  assert.match((await openUploadedCreatureGift(input))!,/received/);
+  assert.equal(f.claims,1);
+  assert.equal(f.restores,1);
+});

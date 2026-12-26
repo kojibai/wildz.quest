@@ -225,3 +225,40 @@ test("opening the Vault for breeding still allows explicit Save on the first pai
     assert.equal(f.saves(), 1);
   } finally { panel.unmount(); runtime.restore(); }
 });
+
+test("Vault Send double tap starts one username gift without exporting a backup", async () => {
+  const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
+  const originals = ["document","HTMLElement"].map(key => [key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+  const sent: import("../src/features/play/wallet/wilds-wallet-asset-send").WildsWalletAssetSendRequest[] = [];
+  const props = {...f.props, onSendGift: async (request: typeof sent[number]) => {
+    sent.push(request);
+    return {status:"sent" as const, message:"Sent"};
+  }};
+  try {
+    Object.defineProperty(globalThis,"document",{configurable:true,value:{activeElement:null}});
+    Object.defineProperty(globalThis,"HTMLElement",{configurable:true,value:class {}});
+    let confirmed = 0;
+    window.confirm = () => { confirmed++; return true; };
+    const controls = () => panelElements(panel.render(props));
+    const target = controls().find(e => e.props["aria-label"] === "Receiz username or email to send this card");
+    assert.ok(target);
+    (target.props.onChange as (event:unknown)=>void)({target:{value:"@other_keeper"}});
+    const send = controls().find(e => e.type === "button" && e.props.children === "Send card");
+    assert.ok(send);
+    const tap = send.props.onClick as ()=>void;
+    tap(); tap();
+    await flush();
+    assert.equal(confirmed,1);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0]?.recipientHandle,"other_keeper.receiz.id");
+    assert.deepEqual(sent[0]?.asset,{kind:"creature",assetId:f.asset.id});
+    assert.equal(f.saves(),0);
+    assert.deepEqual(f.counts(),{hashes:0,preparations:0});
+  } finally {
+    for (const [key,descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis,key,descriptor);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+    panel.unmount(); runtime.restore();
+  }
+});

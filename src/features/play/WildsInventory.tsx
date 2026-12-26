@@ -93,6 +93,7 @@ export function WildsInventory({
   onInput,
   onListAsset,
   marketListedAssetIds = [],
+  onSendGift,
   onRestoreArtifact,
   readCrewHistory
 }: {
@@ -120,11 +121,12 @@ export function WildsInventory({
   onInput: (input: WildsInput) => void;
   onListAsset?: (asset: PlayState["inventory"][number], priceCents: number) => Promise<PlayState["inventory"][number] | null>;
   marketListedAssetIds?: readonly string[];
+  onSendGift?: import("./wallet/wilds-wallet-asset-send").WildsWalletAssetSend;
   onRestoreArtifact: (
     file: File,
     confirmCardOnly: WildzCardOnlyConfirmation,
     currentPlayState: PlayState
-  ) => Promise<WildzCommittedArtifactRestore>;
+  ) => Promise<WildzCommittedArtifactRestore | {giftMessage:string;playState:PlayState}>;
 }) {
   const [query, setQuery] = useState("");
   const [rarity, setRarity] = useState("all");
@@ -158,6 +160,8 @@ export function WildsInventory({
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const suppressCardClick = useRef(false);
   const saveResetTimer = useRef<number | null>(null);
+  const sendInFlight = useRef(false);
+  const giftAttempt = useRef<{key:string; id:string} | null>(null);
   const cardSaveInFlight = useRef(false);
   const lastPreviewId = useRef<string | undefined>(undefined);
   const preparedIdentityCard = useRef<WildzPreparedIdentityOwnedCard | null>(null);
@@ -390,11 +394,30 @@ export function WildsInventory({
     changePage(page + pageDelta);
   };
   const sendPortableCardToTarget = async () => {
-    if (!selected) return;
+    if (!selected || selectedRetired || sendInFlight.current) return;
+    sendInFlight.current = true;
     setCardSending(true);
     setSendMessage("Preparing verified card send package…");
     try {
       const draft = createWildsCardSendDraft(selected, sendTarget, origin);
+      if (draft.target.kind === "receiz-username" && onSendGift) {
+        if (!window.confirm(`Offer ${selected.manifest.name} to ${draft.target.label}? They can accept the gift in Wildz. Your companion stays with you until the transfer is verified.`)) {
+          setSendMessage("");
+          return;
+        }
+        const {createWildsWalletAssetSendReview} = await import("./wallet/wilds-wallet-asset-send");
+        if (selectedCardRef.current?.id !== selected.id || selectedCardRef.current.proof.digest !== selected.proof.digest)
+          throw Error("Choose the companion again before sending.");
+        const key = JSON.stringify([ownerReceizId,selected.id,selected.proof.digest,draft.target.value]);
+        if (giftAttempt.current?.key !== key) giftAttempt.current = {key,id:`wallet:asset-send:${crypto.randomUUID()}`};
+        const review = createWildsWalletAssetSendReview({
+          id:selected.id, label:selected.manifest.name, quantity:1,
+          asset:{kind:"creature",assetId:selected.id}
+        },draft.target.value,1,giftAttempt.current.id,ownerReceizId);
+        const result = await onSendGift(review.request);
+        setSendMessage(result.message);
+        return;
+      }
       const artifact = await preparedCardArtifacts.prepare(selected);
       const blob = new Blob([artifact.bytes.slice().buffer], { type: artifact.mimeType });
       const file = new File([blob], artifact.filename, { type: artifact.mimeType });
@@ -424,6 +447,7 @@ export function WildsInventory({
     } catch (error) {
       setSendMessage(error instanceof Error ? `Card send failed: ${error.message}` : "Card send failed. Try again.");
     } finally {
+      sendInFlight.current = false;
       setCardSending(false);
     }
   };
@@ -528,6 +552,7 @@ export function WildsInventory({
             let imported = 0;
             let updated = 0;
             const preserved = new Set<string>();
+            const giftMessages: string[] = [];
             let rejected = 0;
             let rejectionMessage = "";
             let currentPlayState = state;
@@ -539,6 +564,11 @@ export function WildsInventory({
                   const outcome = await onRestoreArtifact(file, () => window.confirm(
                     "Add every verified card from this file to the current Vault? The proven card history stays intact, and bearer ownership reconciles through Receiz when connected."
                   ), currentPlayState);
+                  if ("giftMessage" in outcome) {
+                    currentPlayState = outcome.playState;
+                    giftMessages.push(outcome.giftMessage);
+                    continue;
+                  }
                   const summary = summarizeWildzInventoryImport(currentPlayState, outcome);
                   currentPlayState = outcome.playState;
                   imported += summary.addedAssetIds.length;
@@ -555,8 +585,9 @@ export function WildsInventory({
               input.value = "";
               setImporting(false);
             }
-            setImportMessage(imported || updated || preserved.size
+            setImportMessage(imported || updated || preserved.size || giftMessages.length
               ? [
+                  ...giftMessages,
                   imported ? `${imported} verified card${imported === 1 ? "" : "s"} added` : "",
                   updated ? `${updated} verified card${updated === 1 ? "" : "s"} updated` : "",
                   preserved.size ? `${preserved.size} retirement record${preserved.size === 1 ? "" : "s"} preserved; verification pending` : "",

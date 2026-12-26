@@ -614,6 +614,7 @@ export function PlayCampaign({
   onPrepareVault,
   vaultAdmission, admittedProofObjects,
   onRestoreArtifact,
+  uploadedGiftRef,
   onRestoreRoamingCapture
 }: {
   campaignName?: string;
@@ -664,11 +665,12 @@ export function PlayCampaign({
   vaultAdmission: WildzVaultCardAdmission | null;
   admittedProofObjects?: import("../../lib/receiz/wildz-vault-card-admission").WildzAdmittedVaultProofObjects;
   onRestoreRoamingCapture: (file: File, currentCard: PortableCardAsset, currentPlayState: PlayState) => Promise<WildzCommittedArtifactRestore>;
+  uploadedGiftRef?: { current: import("./wallet/wilds-uploaded-creature-gift").UploadedGiftHandler | null };
   onRestoreArtifact: (
     file: File,
     confirmCardOnly: WildzCardOnlyConfirmation,
     currentPlayState: PlayState
-  ) => Promise<WildzCommittedArtifactRestore>;
+  ) => Promise<WildzCommittedArtifactRestore | {giftMessage:string}>;
 }) {
   const creationRuntime=useRef<Omit<WorldCreationControllerInput,'project'>|null>(null);
   const creationCommitContexts=useRef(new Map<string, { surface: "world" | "atlas"; context: CreationCompileContext }>());
@@ -1661,12 +1663,18 @@ export function PlayCampaign({
         if (!step) throw Error("The received creature needs its exact transfer proof.");
         await retainTransferredCard(runtime.database, admitted.card, step);
         currentIdentity();
-        const next = applyWildsInput(walletSourceLive.current.state, {type: "import-card", asset: admitted.card});
+        const before = walletSourceLive.current.state;
+        const next = applyWildsInput(before, {type: "import-card", asset: admitted.card});
         const custody = mergeWildzCrewCustody(capturedActor, [walletSourceLive.current.crewCustody, admitted.crewCustody], next.inventory);
         await retainWildzCrewCustodyMemory(runtime.database, {keyId, actorId: capturedActor}, custody, next.inventory);
         currentIdentity();
         setReceivedCrewCustody({keyId, owner: capturedActor, token: custody!});
-        setState(current => applyWildsInput(current, {type: "import-card", asset: admitted.card}));
+        const live = walletSourceLive.current;
+        const base = live.state;
+        const merged = before === base ? next : applyWildsInput(base, {type: "import-card", asset: admitted.card});
+        // The next file in the same picker batch can start before React commits.
+        walletSourceLive.current = {...live, state:merged, crewCustody:custody};
+        setState(current => current === base ? merged : applyWildsInput(current, {type: "import-card", asset: admitted.card}));
       },
       onAcceptedOutgoing: async (leg, source, runtime, accepted) => {
         currentIdentity();
@@ -2038,6 +2046,27 @@ export function PlayCampaign({
   const stagedWalletInbox = useMemo(() => walletTradeOwnerHandle
     ? projectWildsWalletStagedTradeInbox(messenger.conversations, walletTradeOwnerHandle) : [],
   [messenger.conversations, walletTradeOwnerHandle]);
+  // Both Vault surfaces use the same live Wallet and its private, verified
+  // acceptance path. Never open a second wallet for a file picker.
+  const {incomingAssets, acceptIncomingAsset} = stagedWalletTrade;
+  useLayoutEffect(() => {
+    if (!uploadedGiftRef || !walletTradeOwnerHandle ||
+      (!incomingAssets.length && !stagedWalletInbox.some(item => item.giftSource))) return;
+    const identity = walletTradeIdentityRef.current;
+    const handler: NonNullable<typeof uploadedGiftRef.current> = async (inspection,stillCurrent) => {
+      const {openUploadedCreatureGift} = await import("./wallet/wilds-uploaded-creature-gift");
+      return openUploadedCreatureGift({
+        inspection, owner:walletTradeOwnerHandle, inbox:stagedWalletInbox, incoming:incomingAssets,
+        current:()=>stillCurrent() && identity.keyId === walletTradeIdentityRef.current.keyId &&
+          identity.incarnation === walletTradeIdentityRef.current.incarnation &&
+          identity.ownerHandle === walletTradeIdentityRef.current.ownerHandle,
+        confirm:message=>window.confirm(message), approve:approveWalletAgreement, accept:acceptIncomingAsset
+      });
+    };
+    uploadedGiftRef.current = handler;
+    return () => { if (uploadedGiftRef.current === handler) uploadedGiftRef.current = null; };
+  }, [uploadedGiftRef, walletTradeOwnerHandle, walletReadIdentityKey, walletObservationEpoch,
+    incomingAssets, stagedWalletInbox, approveWalletAgreement, acceptIncomingAsset]);
   const receivedWalletNotices = useRef<{owner: string | null; keyId: string | undefined; ids: Set<string>}>({owner: null, keyId: undefined, ids: new Set()});
   useEffect(() => {
     const identity = walletTradeIdentityRef.current;
@@ -5558,6 +5587,7 @@ export function PlayCampaign({
             <button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button>
           </div>
           <WildsInventory
+            onSendGift={sendWalletAsset}
             journalKey={journalScope}
             initialBreeding={openBreeding}
             buyBeans={beanOwner ? setBeanCount : undefined}
@@ -5584,6 +5614,7 @@ export function PlayCampaign({
             marketListedAssetIds={currentMarketListedCardIds}
             onRestoreArtifact={async (file, confirmCardOnly, currentPlayState) => {
               const outcome = await onRestoreArtifact(file, confirmCardOnly, currentPlayState);
+              if ("giftMessage" in outcome) return {...outcome, playState:walletSourceLive.current.state};
               const verifiedAssetIds = new Set(outcome.verifiedAssetIds);
               const restoredPlayState = {
                 ...outcome.playState,

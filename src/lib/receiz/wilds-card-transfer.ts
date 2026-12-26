@@ -1,3 +1,4 @@
+import { matchesWildsCardTransferReceipt } from "./wilds-card-transfer-receipt";
 import { createHash } from "node:crypto";
 import {
   decodeReceizSubjectNamespaceBytes,
@@ -255,7 +256,7 @@ export async function issueWildsCardTransfer(input: Readonly<{
 export async function claimWildsCardTransfer(input: Readonly<{
   authority: WildsWalletReadAuthority;
   offer: WildsCardTransferOffer;
-  rail: BearerRail;
+  rail: BearerRail & Pick<ReceizCommerceAdapter,"resolveWorldSubject">;
 }>): Promise<WildsCardTransferAdmission> {
   const { card, sourceHandle, targetHandle, instrument } = validateWildsCardTransferOffer(input.offer);
   if (!sameWildzPlayerCoordinate(targetHandle, input.authority.profileHandle)) {
@@ -275,14 +276,17 @@ export async function claimWildsCardTransfer(input: Readonly<{
     capabilityDigest: capabilityDigest(input.authority)
   });
   if (!result.ok) throw new Error(`wilds_card_transfer_${result.code.toLowerCase()}`);
-  if (result.receipt.transferId !== instrument.plan.transferId
-    || result.receipt.instrumentDigest !== instrument.artifactDigest
-    || result.receipt.priorSubjectHead !== instrument.plan.expectedSubjectHead
-    || result.receipt.priorOwnershipHead !== instrument.plan.expectedOwnershipHead
-    || result.receipt.subjectId !== input.offer.subjectId
-    || result.receipt.priorOwnerReceizId !== instrument.plan.currentOwnerReceizId
-    || result.receipt.nextOwnerReceizId !== input.authority.ownerReceizId) {
+  if (!matchesWildsCardTransferReceipt(instrument,result.receipt,input.authority.ownerReceizId)) {
     throw new Error("wilds_card_transfer_receipt_binding_invalid");
+  }
+  // Idempotency can return a historical success after a later onward gift.
+  // Reopen the current subject only on replay, never on a first acceptance.
+  if (result.idempotent) {
+    const latest = await input.rail.resolveWorldSubject(input.offer.subjectId);
+    if (!verifyReceizSubjectArtifactV1(latest) || latest.subject.subjectId !== input.offer.subjectId
+      || latest.subject.ownershipHead !== result.receipt.nextOwnershipHead
+      || latest.subject.currentOwnerReceizId !== input.authority.ownerReceizId)
+      throw Error("wilds_card_transfer_ownership_changed");
   }
   // Force canonical serialization here so malformed or cyclic client input can
   // never enter the private conversation projection after admission.

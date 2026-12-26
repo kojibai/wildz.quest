@@ -1333,12 +1333,17 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     // Seal imports perform the same hash, network, and persistence work twice.
   }, [restoreArtifact, standaloneMarket]);
 
+  const uploadedGiftRef = useRef<import("../play/wallet/wilds-uploaded-creature-gift").UploadedGiftHandler | null>(null);
   const claimAndRestoreVaultArtifact = useCallback(async (
     file: File,
     confirmCardOnly: WildzCardOnlyConfirmation,
     currentPlayState?: PlayState
-  ): Promise<WildzUiArtifactRestore> => {
+  ): Promise<WildzUiArtifactRestore | {giftMessage:string}> => {
+    const started = continuityRef.current;
     const prepared = await prepareWildzRestore(file);
+    const stillCurrent = () => !!started && started.session.keyId === continuityRef.current?.session.keyId
+      && started.session.actorId === continuityRef.current?.session.actorId && started.restoreEpoch === continuityRef.current?.restoreEpoch;
+    if (!stillCurrent()) throw Error("wildz_identity_changed");
     const inspection = prepared.inspection;
     if (inspection.kind === "invalid"
       || inspection.kind === "unsupported"
@@ -1346,8 +1351,14 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     if (inspection.kind !== "card-vault" && inspection.kind !== "commerce-vault") {
       throw new Error("Choose a sealed card or Vault image here. Identity Records activate from Profile.");
     }
+    if (inspection.assets.length === 1 && uploadedGiftRef.current) {
+      const giftMessage = await uploadedGiftRef.current(inspection, stillCurrent);
+      if (giftMessage) return {giftMessage};
+      if (!stillCurrent()) throw Error("wildz_identity_changed");
+    }
     const confirmed = typeof confirmCardOnly === "function" ? await confirmCardOnly() : confirmCardOnly;
     if (!confirmed) throw new Error("wildz_restore_confirmation_required");
+    if (!stillCurrent()) throw Error("wildz_identity_changed");
 
     const current = continuityRef.current;
     if (!current) throw new Error("wildz_restore_identity_missing");
@@ -1457,16 +1468,18 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     return outcome;
   }, [restoreArtifact]);
 
-  const claimBearerArtifact = useCallback(async (file: File): Promise<number | null> => {
-    if (!window.confirm(
-      "Claim this complete bearer artifact? This creates and downloads a new Receiz ownership artifact; the original witnessed history is preserved."
-    )) return null;
-    const outcome = await claimAndRestoreVaultArtifact(
-      file,
-      true,
-      continuityRef.current?.playState ?? undefined
-    );
-    return outcome.verifiedAssetIds.length;
+  const claimBearerArtifact = useCallback(async (file: File): Promise<number | string | null> => {
+    try {
+      const outcome = await claimAndRestoreVaultArtifact(
+        file,
+        () => window.confirm("Claim this complete bearer artifact? This creates and downloads a new Receiz ownership artifact and preserves the original history."),
+        continuityRef.current?.playState ?? undefined
+      );
+      return "giftMessage" in outcome ? outcome.giftMessage : outcome.verifiedAssetIds.length;
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "wildz_restore_confirmation_required") return null;
+      throw cause;
+    }
   }, [claimAndRestoreVaultArtifact]);
 
   const queueGlobalPlayerStateSync = useCallback((snapshot: WildzContinuitySnapshot) => {
@@ -1865,6 +1878,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           onPrepareVault={prewarmCombinedVault}
           vaultAdmission={vaultAdmission}
           admittedProofObjects={admittedProofObjects}
+          uploadedGiftRef={uploadedGiftRef}
           onRestoreArtifact={claimAndRestoreVaultArtifact}
           onRestoreRoamingCapture={restoreRoamingCapture}
           onOpenProfile={(origin) => openShellOverlay({ kind: "profile", username: `@${ownerUsername}` }, origin)}
@@ -1959,9 +1973,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             title="Card Vault"
             onAddVault={async (file) => {
               const outcome = await claimAndRestoreVaultArtifact(file, () => window.confirm(
-                "Claim and combine every verified card from this Vault? Receiz will create and download a new ownership artifact; the original history stays preserved."
+                "Add the verified cards to your Vault? Any new ownership record will be saved with the original history."
               ), continuityRef.current?.playState ?? undefined);
-              return outcome.verifiedAssetIds.length;
+              return "giftMessage" in outcome ? outcome.giftMessage : outcome.verifiedAssetIds.length;
             }}
             onClaimBearer={proofSessionConnected ? claimBearerArtifact : undefined}
             onSaveVault={saveCombinedVault}

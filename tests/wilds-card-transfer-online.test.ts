@@ -36,37 +36,30 @@ async function fixture() {
     causalParents: [], accessKeyHead: null, replay: { appendCursor: "genesis", eventCursor: "genesis" },
     authority: { stateIsProofAuthority: false as const, strongerTruth: "sealed-receiz-proof-object" as const }, stateDigest: "6".repeat(64)
   });
-  let instrument: any;
-  let committedReceipt: any;
+  const {createReceizLivingSubjectRuntime, RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST} = await import("@receiz/sdk");
+  const runtime = createReceizLivingSubjectRuntime({registryDigest:RECEIZ_V123_REGISTRY_DIGEST,
+    reducerDigest:RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST, initialKai:"100"});
+  runtime.admitSubject({subjectId:projected.subjectId, proofObjectId:"proof:"+card.id,
+    subjectType:"wildz.creature", ownerReceizId:sender.ownerReceizId});
   const rail = {
     wildzWorld: { resolveRecipientIdentity: async ({ profileHandle }: { profileHandle: string }) => ({ verified: true, profileHandle, receizActorId: receiver.ownerReceizId }) },
     subjectStateV122: async () => state(),
     admitSubjectV122: async () => { throw new Error("existing source must not be re-admitted"); },
-    previewBearerTransfer: async ({ subjectId, policy }: any) => ({
-      schema: "receiz.bearer.transfer_plan.v1", transferId: "a".repeat(64), transferDigest: "a".repeat(64), subjectId,
-      subjectDigest: projected.admittedProofDigest, expectedSubjectHead: state().head, expectedOwnershipHead: state().ownershipHead,
-      currentOwnerReceizId: ownerReceizId, policy, policyDigest: "b".repeat(64), registryDigest: RECEIZ_V123_REGISTRY_DIGEST, reducerDigest: "3".repeat(64)
-    }),
-    issueBearerTransferInstrument: async ({ plan }: any) => {
+    previewBearerTransfer: async (input: Parameters<typeof runtime.bearer.previewTransfer>[0]) =>
+      runtime.bearer.previewTransfer(input),
+    issueBearerTransferInstrument: async (input: Parameters<typeof runtime.bearer.issueTransferInstrument>[0]) => {
       issued = true;
-      instrument = { schema: "receiz.bearer.instrument.v1", plan, oneTimeClaimDigest: "c".repeat(64), issuedAtKai: "100", exactBytesB64u: "ZXhhY3Q", artifactDigest: "d".repeat(64), status: "pending-acceptance" };
-      return instrument;
+      return runtime.bearer.issueTransferInstrument(input);
     },
-    inspectBearerTransferInstrument: async () => ({ valid: true, offlineVerified: true, instrument, sourcePrimitive: "receiz.bearer.instrument.v1", registryDigest: RECEIZ_V123_REGISTRY_DIGEST, reducerDigest: "3".repeat(64) }),
-    claimBearerTransferInstrument: async (_instrument: any, capability: any) => {
-      if (committedReceipt) return { ok: true, receipt: committedReceipt, idempotent: true };
-      claims += 1;
-      ownerReceizId = capability.receizId;
-      committedReceipt = {
-        schema: "receiz.bearer.transfer_receipt.v1", receiptId: "receipt:" + "e".repeat(32), transferId: instrument.plan.transferId,
-        instrumentDigest: instrument.artifactDigest, subjectId: projected.subjectId, identityDigest: "f".repeat(64),
-        priorOwnerReceizId: sender.ownerReceizId, nextOwnerReceizId: receiver.ownerReceizId,
-        priorSubjectHead: "2".repeat(64), nextSubjectHead: "7".repeat(64), priorOwnershipHead: "5".repeat(64), nextOwnershipHead: "8".repeat(64),
-        eventIds: [], revokedMandateDigests: [], revokedCapabilityDigests: [], cancelledRuntimeJobIds: [],
-        inventoryDispositionDigest: "9".repeat(64), memoryPolicyDigest: "0".repeat(64), sealedArtifact: {}, kai: "101",
-        registryDigest: RECEIZ_V123_REGISTRY_DIGEST, reducerDigest: "3".repeat(64)
-      };
-      return { ok: true, receipt: committedReceipt, idempotent: false };
+    resolveWorldSubject: async (id:string) => runtime.subjects.resolve(id),
+    inspectBearerTransferInstrument: runtime.bearer.inspectInstrument,
+    claimBearerTransferInstrument: async (...args: Parameters<typeof runtime.bearer.claimInstrument>) => {
+      const result = runtime.bearer.claimInstrument(...args);
+      if (result.ok && !result.idempotent) {
+        claims++;
+        ownerReceizId = result.receipt.nextOwnerReceizId;
+      }
+      return result;
     }
   };
   return { senderVault, card, rail, metrics: () => ({ ownerReceizId, claims, issued }) };
@@ -162,9 +155,9 @@ describe("online proof-native card transfer", () => {
 
   it("preserves historical private open-bearer offers for their original target", async () => {
     const f = await fixture();
-    const bound = await issueWildsCardTransfer({ authority: sender, card: f.card, targetHandle: receiver.profileHandle, rail: f.rail as never });
-    const legacy = { ...bound, instrument: { ...bound.instrument, plan: { ...bound.instrument.plan, policy: { ...bound.instrument.plan.policy, openBearer: true, recipientReceizId: null } } } };
-    f.rail.inspectBearerTransferInstrument = async () => ({ valid: true, offlineVerified: true, instrument: legacy.instrument, sourcePrimitive: "receiz.bearer.instrument.v1", registryDigest: RECEIZ_V123_REGISTRY_DIGEST, reducerDigest: "3".repeat(64) });
+    const { wildzWorld: _unused, ...originalRail } = f.rail;
+    const legacy = await issueWildsCardTransfer({ authority: sender, card: f.card, targetHandle: receiver.profileHandle, rail: originalRail as never });
+    assert.equal(legacy.instrument.plan.policy.openBearer, true);
     assert.equal((await claimWildsCardTransfer({ authority: receiver, offer: legacy, rail: f.rail as never })).receipt.nextOwnerReceizId, receiver.ownerReceizId);
   });
 });
@@ -391,4 +384,35 @@ it("SDK appends remove every sent card, survive cold replay and permit a real re
   assert.deepEqual(await releasedWildzCardIds(db,third.actorId,ids),[]);
   assert.deepEqual((await withoutTransferredCards(db,sender.actorId,start)).inventory.map(c=>c.id),[card.id]);
   assert.equal(db.dump().artifacts.length,4,"all original transfers, the return and forwarding survive");
+});
+
+it("accepts the SDK reservation predecessor once and rejects a replay after onward transfer", async () => {
+  const {createReceizLivingSubjectRuntime, RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST} = await import("@receiz/sdk");
+  const runtime = createReceizLivingSubjectRuntime({registryDigest:RECEIZ_V123_REGISTRY_DIGEST,
+    reducerDigest:RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST,initialKai:"100"});
+  const f = await fixture();
+  const {subjectId} = await projectWildsCreatureSubjectAdmissionV122(f.card,sender.ownerReceizId);
+  runtime.admitSubject({subjectId,proofObjectId:"proof:"+f.card.id,subjectType:"wildz.creature",ownerReceizId:sender.ownerReceizId});
+  let reads = 0;
+  const rail = {...f.rail,previewBearerTransfer:runtime.bearer.previewTransfer,
+    issueBearerTransferInstrument:runtime.bearer.issueTransferInstrument,
+    inspectBearerTransferInstrument:runtime.bearer.inspectInstrument,claimBearerTransferInstrument:runtime.bearer.claimInstrument,
+    resolveWorldSubject:async (id:string)=>{reads++;return runtime.subjects.resolve(id);}};
+  const offer = await issueWildsCardTransfer({authority:sender,card:f.card,targetHandle:receiver.profileHandle,rail:rail as never,currentKai:100});
+  const pending = runtime.subjects.resolve(subjectId).subject.head;
+  assert.notEqual(pending,offer.instrument.plan.expectedSubjectHead);
+  const claim = ()=>claimWildsCardTransfer({authority:receiver,offer,rail:rail as never});
+  const result = await claim();
+  assert.equal(result.receipt.priorSubjectHead,pending);
+  assert.equal(reads,0);
+  const {matchesWildsCardTransferReceipt} = await import("../src/lib/receiz/wilds-card-transfer-receipt");
+  for(const field of ["priorSubjectHead","nextSubjectHead","priorOwnershipHead","nextOwnershipHead","instrumentDigest"]) {
+    assert.equal(matchesWildsCardTransferReceipt(offer.instrument,{...result.receipt,[field]:"a".repeat(64)},receiver.ownerReceizId),false);
+  }
+  assert.equal((await claim()).idempotent,true);
+  const plan = runtime.bearer.previewTransfer({subjectId,policy:{...offer.instrument.plan.policy,recipientReceizId:"receiz:third"}});
+  const onward = runtime.bearer.issueTransferInstrument({plan,ownerCapability:{receizId:receiver.ownerReceizId,capabilityDigest:"a".repeat(64)}});
+  assert.ok(runtime.bearer.claimInstrument(onward,{receizId:"receiz:third",capabilityDigest:"b".repeat(64)}).ok);
+  await assert.rejects(claim(),/ownership_changed/);
+  assert.equal(runtime.subjects.resolve(subjectId).subject.currentOwnerReceizId,"receiz:third");
 });
