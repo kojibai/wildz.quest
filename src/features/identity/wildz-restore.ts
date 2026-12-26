@@ -39,7 +39,7 @@ import {
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { extractVerifiedWildzCards } from "../../lib/receiz/wildz-cross-platform-cards";
 import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
-import { followsTransfer, nativeTransferSteps, readTransferMemory, releasedWildzCardIds, transferredCardError } from "./wildz-transfer-memory";
+import { followsTransfer, nativeTransferSteps, readTransferMemory, releasedWildzCardIds, reopenStandaloneCustody, standaloneSuccessorKey, transferredCardError } from "./wildz-transfer-memory";
 import { removeWildzAssetsFromActiveVault } from "./wildz-ownership-reconciliation";
 import { prepareCreationWorldCustody } from "../play/creation/world-worker-custody";
 
@@ -581,6 +581,22 @@ export async function restoreWildzArtifactForSurface(input: {
   const inspectedCustody = readWildzArtifactCrewCustody(inspection);
   const incoming = nativeTransferSteps(inspectedCustody, assets);
   const memory = await readTransferMemory(input.database, assets);
+  const standalone = shouldMergeIntoActiveVault && assets.length === 1 && !quarantinedAssets.length
+    && inspectedCustody && sameWildzPlayerCoordinate(inspectedCustody.owner, session.actorId)
+    && !memory.heads.has(assets[0]!.id) ? assets[0] : undefined;
+  if (standalone) {
+    const [source] = wildzCrewCustodySources(inspectedCustody);
+    const digest = source && await input.database.read<string>("meta", standaloneSuccessorKey(source.artifactSha256));
+    if (typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest)) {
+      const successor = await reopenStandaloneCustody(input.database, input.codec, digest);
+      const step = nativeTransferSteps(successor, assets).get(standalone.id);
+      if (step && transferredWildzCrewAssetIds(inspectedCustody, assets, successor).includes(standalone.id)) {
+        await memory.remember(standalone, step);
+        await input.database.transaction(["meta"], "readwrite", tx => memory.commit(tx));
+        throw Error(transferredCardError);
+      }
+    }
+  }
   const excluded = new Set<string>();
   for (const [id, held] of memory.heads) {
     const step = incoming.get(id);
@@ -613,6 +629,7 @@ export async function restoreWildzArtifactForSurface(input: {
     witness.previousArtifactSha256 && witness.priorHeadReference
     && !sameWildzPlayerCoordinate(witness.previousOwnerReceizId, session.actorId));
   const previousOwners: { scope: string; previous: StoredWildzOwnerState; custodyHead: unknown; lost: readonly string[] }[] = [];
+  let heldPreviousSource = false;
   if (transfers.length) {
     const keys = await input.database.transaction(["ownerStates"], "readonly", tx => tx.getAllKeys?.("ownerStates") ?? Promise.resolve([])).catch(() => []);
     for (const key of keys) {
@@ -628,6 +645,7 @@ export async function restoreWildzArtifactForSurface(input: {
           ?? await prepareWildsIncomingInventory(previous.playState.inventory);
         const custodyHead = await input.database.read("meta", wildzInventoryMemoryKey(previous, "crew-custody"));
         const held = await restoreWildzCrewCustodyMemory(input.database, previous, cards);
+        if (standalone && wildzCrewCustodySources(held).some(source => source.assetIds.includes(standalone.id))) heldPreviousSource = true;
         const lost = transferredWildzCrewAssetIds(held, cards, crewCustody);
         if (lost.length) previousOwners.push({scope: key, previous, custodyHead, lost});
       } catch {
@@ -637,6 +655,11 @@ export async function restoreWildzArtifactForSurface(input: {
   }
   const moved = new Set(previousOwners.flatMap(owner => owner.lost));
   for (const id of transferredWildzCrewAssetIds(input.claimedPredecessor, eligible, crewCustody)) moved.add(id);
+  const append = standalone && incoming.get(standalone.id);
+  if (standalone && append?.predecessor && !input.claimedPredecessor && !heldPreviousSource && !moved.has(standalone.id)) {
+    const prior = await reopenStandaloneCustody(input.database, input.codec, append.predecessor);
+    for (const id of transferredWildzCrewAssetIds(prior, eligible, crewCustody)) moved.add(id);
+  }
   for (const card of eligible) {
     const step = incoming.get(card.id);
     if (!step || quarantinedIds.has(card.id) || !sameWildzPlayerCoordinate(step.to, session.actorId)) continue;
@@ -646,6 +669,7 @@ export async function restoreWildzArtifactForSurface(input: {
   try {
     await input.database.transaction(["identities", "ownerStates", "meta"], "readwrite", async (tx) => {
       await memory.commit(tx);
+      if (append?.predecessor && !moved.size) await tx.put("meta", append.artifact, standaloneSuccessorKey(append.predecessor));
       const stored = await tx.get<unknown>("ownerStates", scope);
       const sameActiveOwner = active?.keyId === session.keyId && active.actorId === session.actorId;
       const sameActivePlayer = active

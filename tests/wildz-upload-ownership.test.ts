@@ -297,3 +297,59 @@ test("a new upload ID cannot reassign an already claimed source to the former ke
  await assert.rejects(upload("first_keeper"),/card_transferred/);
  assert.deepEqual(database.dump().meta,before);
 });
+
+test("an older exact upload stays consumed after a different file advances the head and after cold receipt recovery", async () => {
+ const upload = await import("../src/lib/receiz/wildz-upload-ownership");
+ const database = createMemoryWildzContinuityDatabase();
+ const card = sealCollectedCard({formId:"mintcub-1",ownerReceizId:"first_keeper",encounterId:"prior-file",capturedAt:"2026-09-09T11:00:00.000Z"});
+ const {keyFile} = await createReceizIdIdentity({username:"next_keeper",displayName:"Next"});
+ const sourceBytes = new Uint8Array([1,2,3]);
+ const input = {database,session:{keyId:keyFile.keyId,actorId:"next_keeper",localAuthority:"verified",remoteStatus:"offline"} as const,
+   keyFile,assets:[card],sourceBytes,attemptId:"old-file",kaiUPulse:"123000001",uploadedAt:"2026-10-12T12:00:00.000Z"};
+ const old = await upload.recordWildzUploadOwnershipClaims(input);
+ await assert.rejects(upload.recordWildzUploadOwnershipClaims({...input,sourceBytes:new Uint8Array([5])}), /attempt_conflict/);
+ // The existing installation still has the old receipt and head, but no index.
+ await database.transaction(["meta"],"readwrite",tx=>tx.delete("meta",JSON.stringify([
+   upload.WILDZ_UPLOAD_OWNERSHIP_SCHEMA,"source",old[0]!.claim.sourceArtifactSha256,card.id
+ ])));
+ const latest = await upload.recordWildzUploadOwnershipClaims({...input,attemptId:"new-file",sourceBytes:new Uint8Array([4]),kaiUPulse:"123000002"});
+ const former = await createReceizIdIdentity({username:"first_keeper",displayName:"First"});
+ const fresh = createMemoryWildzContinuityDatabase();
+ await upload.retainVerifiedWildzUploadOwnershipClaims(fresh,structuredClone([...latest,...old]));
+ for (const db of [database,fresh]) {
+  const before = db.dump().meta;
+  await assert.rejects(upload.assertFreshWildzUpload(db,"first_keeper",[card],sourceBytes),/card_transferred/);
+  await assert.rejects(upload.recordWildzUploadOwnershipClaims({...input,database:db,attemptId:"new-id",
+    session:{...input.session,actorId:"first_keeper",keyId:former.keyFile.keyId},keyFile:former.keyFile}),/card_transferred/);
+  await upload.assertFreshWildzUpload(db,"next_keeper",[card],sourceBytes);
+  await upload.assertFreshWildzUpload(db,"first_keeper",[card],new Uint8Array([5]));
+  assert.deepEqual(await upload.readWildzUploadOwnershipHeads(db,[card.id]),latest);
+  assert.deepEqual(await upload.readWildzUploadOwnershipAttempt(db,keyFile.keyId,card.id,"old-file"),old[0]);
+  assert.deepEqual(db.dump().meta,before);
+ }
+});
+
+test("upload lookup survives head loss, ignores a redirected locator and skips unchanged receipt writes", async () => {
+ const upload = await import("../src/lib/receiz/wildz-upload-ownership");
+ const database = createMemoryWildzContinuityDatabase();
+ const card = sealCollectedCard({formId:"mintcub-1",ownerReceizId:"first_keeper",encounterId:"source-only",capturedAt:"2026-09-09T11:00:00.000Z"});
+ const {keyFile} = await createReceizIdIdentity({username:"next_keeper",displayName:"Next"});
+ const sourceBytes = new Uint8Array([7,8,9]);
+ const receipt = await upload.recordWildzUploadOwnershipClaims({database,
+   session:{keyId:keyFile.keyId,actorId:"next_keeper",localAuthority:"verified",remoteStatus:"offline"},
+   keyFile,assets:[card],sourceBytes,attemptId:"retained",kaiUPulse:"123000001",uploadedAt:"2026-10-12T12:00:00.000Z"});
+ const observed: WildzContinuityDatabase = {...database, transaction(stores,mode,operation) {
+    assert.equal(mode,"readonly");
+    return database.transaction(stores,mode,operation);
+ }};
+ await upload.retainVerifiedWildzUploadOwnershipClaims(observed,structuredClone(receipt));
+ const schema = upload.WILDZ_UPLOAD_OWNERSHIP_SCHEMA;
+ await database.transaction(["meta"],"readwrite",tx=>tx.delete("meta",JSON.stringify([schema,"head",card.id])));
+ await assert.rejects(upload.assertFreshWildzUpload(database,"first_keeper",[card],sourceBytes),/card_transferred/);
+ const other = new Uint8Array([9,8,7]);
+ const {sha256WildzArtifactBytes} = await import("../src/lib/receiz/wildz-artifact-custody");
+ const digest = await sha256WildzArtifactBytes(other);
+ await database.transaction(["meta"],"readwrite",tx=>tx.put("meta",[{keyId:keyFile.keyId,attemptId:"retained"}],
+   JSON.stringify([schema,"source",digest,card.id])));
+ await upload.assertFreshWildzUpload(database,"first_keeper",[card],other);
+});

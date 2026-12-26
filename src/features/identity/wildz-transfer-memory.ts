@@ -1,7 +1,8 @@
 import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
 import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { wildzUploadCardRootDigest } from "../../lib/receiz/wildz-upload-ownership";
-import { transferredWildzCrewAssetIds, wildzCrewCustodySources, wildzCrewOwnershipWitnesses, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
+import { readWildzArtifactCrewCustody, transferredWildzCrewAssetIds, wildzCrewCustodySources, wildzCrewOwnershipWitnesses, type WildzArtifactCodec, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
+import { createWildzArtifactHistory } from "../../lib/receiz/wildz-artifact-history";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "../play/admitted-inventory";
 import type { PortableCardAsset } from "../play/portable-card";
 import { prepareWildzInventoryMemory, readWildzInventoryMemoryHead, wildzInventoryMemoryKey } from "./wildz-inventory-memory";
@@ -47,6 +48,21 @@ export function followsTransfer(held: TransferStep, next: TransferStep) {
   return held.source === next.source && held.object === next.object && held.head === next.prior
     && sameWildzPlayerCoordinate(held.to, next.from)
     && (next.source === "subject" || next.predecessor === held.artifact && next.count === held.count! + 1);
+}
+
+// A standalone successor may reach a new installation before its predecessor.
+// Keep just a location. It can never establish a transfer without both files.
+export const standaloneSuccessorKey = (digest: string) => "wildz:crew-successor:" + digest;
+
+export async function reopenStandaloneCustody(database: WildzContinuityDatabase, codec: WildzArtifactCodec, digest: string) {
+  try {
+    const file = await createWildzArtifactHistory(database).read(digest);
+    if (!file || file.artifactSha256 !== digest) return null;
+    const inspection = await codec.inspect({bytes:file.artifactBytes, mimeType:file.mimeType, name:file.filename});
+    if (inspection.kind !== "card-vault" && inspection.kind !== "commerce-vault") return null;
+    if (inspection.proofObject?.artifactBasisSha256 !== digest || inspection.assets.length !== 1) return null;
+    return readWildzArtifactCrewCustody(inspection);
+  } catch { return null; }
 }
 
 // A pre-transfer Identity Record may carry the card without the standalone

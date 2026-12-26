@@ -5,7 +5,7 @@ import {
 import {canonicalPortableCardJson,portableCardBaseProofAsset,sha256PortableBasis,verifyAnyWildsCard,type PortableCardAsset} from '../../features/play/portable-card';
 import {parseWildzPlayerCoordinate,sameWildzPlayerCoordinate} from './wildz-player-coordinate';
 import type {WildzIdentitySession} from './wildz-identity-repository';
-import type {WildzContinuityDatabase} from '../storage/wildz-indexed-db';
+import type {WildzContinuityDatabase,WildzContinuityTransaction} from '../storage/wildz-indexed-db';
 import type {WildzOwnershipSyncProjection} from './wildz-ownership-reconcile';
 
 export const WILDZ_UPLOAD_OWNERSHIP_SCHEMA='wildz.identity-upload-claim.v1';
@@ -29,6 +29,7 @@ const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 const closed=(value:Record<string,unknown>,keys:string)=>Object.keys(value).sort().join(',')===keys.split(',').sort().join(',');
 const SHA=/^[a-f0-9]{64}$/;
 const PROOF=/^sha256:[a-f0-9]{64}$/;
+const ATTEMPT=/^[a-zA-Z0-9:_-]{1,160}$/;
 const exactKai=/^(?:0|[1-9][0-9]{0,39})$/;
 
 /** The immutable birth/base proof is the root; growth and republishing never create a claim. */
@@ -44,7 +45,7 @@ function parseSignedUploadClaim(value:unknown):WildzSignedUploadOwnershipClaim|n
   ||typeof c.sourceArtifactSha256!=='string'||!SHA.test(c.sourceArtifactSha256)
   ||!record(c.cardRoot)||!verifyAnyWildsCard(c.cardRoot as PortableCardAsset).ok||(c.cardRoot as PortableCardAsset).id!==c.assetId||(c.cardRoot as PortableCardAsset).proof.digest!==c.cardRootDigest
   ||wildzUploadCardRootDigest(c.cardRoot as PortableCardAsset)!==c.cardRootDigest
-  ||typeof c.keyId!=='string'||!SHA.test(c.keyId)||typeof c.attemptId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(c.attemptId)
+  ||typeof c.keyId!=='string'||!SHA.test(c.keyId)||typeof c.attemptId!=='string'||!ATTEMPT.test(c.attemptId)
   ||typeof c.kaiUPulse!=='string'||!exactKai.test(c.kaiUPulse)||typeof c.uploadedAt!=='string'||!Number.isFinite(Date.parse(c.uploadedAt))
   ||typeof c.ownerReceizId!=='string'||parseWildzPlayerCoordinate(c.ownerReceizId)?.profileHandle!==c.ownerReceizId
   ||typeof c.previousOwnerReceizId!=='string'||parseWildzPlayerCoordinate(c.previousOwnerReceizId)?.profileHandle!==c.previousOwnerReceizId
@@ -132,6 +133,52 @@ export async function readWildzUploadOwnershipAttempt(database: WildzContinuityD
  return signed?.claim.keyId === keyId && signed.claim.assetId === assetId && signed.claim.attemptId === attemptId ? signed : null;
 }
 
+// A locator contains no proof or card data. Reopen the immutable signed attempt
+// before using it, even after a newer upload has displaced it from the head.
+const sourcePrefix = JSON.stringify([WILDZ_UPLOAD_OWNERSHIP_SCHEMA, "source"]).slice(0, -1) + ',';
+const sourceKey = (assetId: string, sha: string) => JSON.stringify([WILDZ_UPLOAD_OWNERSHIP_SCHEMA, "source", sha, assetId]);
+const receiptKey = ({claim}: WildzSignedUploadOwnershipClaim) => attemptKey(claim.keyId, claim.assetId, claim.attemptId);
+
+async function readUploadSource(tx: WildzContinuityTransaction, id: string, sha: string) {
+ const raw = await tx.get<unknown>("meta", sourceKey(id, sha));
+ const keys: string[] = [];
+ if (Array.isArray(raw)) for (const item of raw.slice(0, 2)) {
+   if (record(item) && typeof item.keyId === "string" && SHA.test(item.keyId)
+     && typeof item.attemptId === "string" && ATTEMPT.test(item.attemptId)) {
+     keys.push(attemptKey(item.keyId, id, item.attemptId));
+   }
+ }
+ const values = await Promise.all(keys.map(k => tx.get<unknown>("meta", k)));
+ return {raw, keys, values};
+}
+
+async function reopenUploadSource(source: Awaited<ReturnType<typeof readUploadSource>>, id: string, sha: string) {
+ const receipts: WildzSignedUploadOwnershipClaim[] = [];
+ for (const [i, value] of source.values.entries()) {
+   const [row] = await verifyWildzPublishedOwnershipClaims([value]);
+   if (row && row.claim.assetId === id && row.claim.sourceArtifactSha256 === sha && source.keys[i] === receiptKey(row)) receipts.push(row);
+ }
+ return receipts;
+}
+
+// At most two distinct uploaders are needed to detect a conflict for any
+// player. All original attempts remain individually available in history.
+function sourceLocators(existing: readonly WildzSignedUploadOwnershipClaim[], next: WildzSignedUploadOwnershipClaim) {
+ const owners = new Map<string, Pick<WildzUploadOwnershipClaim, "keyId" | "attemptId">>();
+ for (const {claim} of [...existing,next]) owners.set(claim.ownerReceizId, {keyId:claim.keyId, attemptId:claim.attemptId});
+ return [...owners.values()].slice(0, 2);
+}
+
+// Migrate a pre-index head when it is superseded without scanning the Vault.
+async function indexEarlierFiles(tx: WildzContinuityTransaction, prior: readonly WildzSignedUploadOwnershipClaim[], next: WildzUploadOwnershipClaim) {
+ for (const row of prior) {
+   const {assetId,sourceArtifactSha256} = row.claim;
+   if (assetId !== next.assetId || sourceArtifactSha256 === next.sourceArtifactSha256) continue;
+   const locator = sourceKey(assetId,sourceArtifactSha256);
+   if (await tx.get("meta",locator) === null) await tx.put("meta",sourceLocators([],row),locator);
+ }
+}
+
 // A known signed attempt consumes these exact bytes for another uploader.
 // This never grants title or removes a creature from a held Vault.
 function assertUnusedUpload(claims: readonly WildzSignedUploadOwnershipClaim[], owner: string, card: PortableCardAsset, sha: string) {
@@ -140,14 +187,33 @@ function assertUnusedUpload(claims: readonly WildzSignedUploadOwnershipClaim[], 
    throw Error("wildz_restore_card_transferred");
 }
 export async function assertFreshWildzUpload(database: WildzContinuityDatabase, owner: string, cards: readonly PortableCardAsset[], bytes: Uint8Array) {
+ if (!cards.length) return;
  const claims = await readWildzUploadOwnershipHeads(database, cards.map(card => card.id));
- if (!claims.length) return;
+ // A lost or unreadable head cannot hide independently held signed attempts.
+ // Skip hashing large first-time imports if no source index exists at all.
+ if (!claims.length && await database.transaction(["meta"], "readonly", async tx =>
+   (await tx.getAllKeysByPrefix?.("meta", sourcePrefix, 1))?.length === 0)) return;
  const {sha256WildzArtifactBytes} = await import("./wildz-artifact-custody");
  const sha = await sha256WildzArtifactBytes(bytes);
  const byId = new Map(cards.map(card => [card.id, card]));
  for (const row of claims) {
    const card = byId.get(row.claim.assetId);
    if (card) assertUnusedUpload([row], owner, card, sha);
+ }
+ const ids = [...byId.keys()];
+ const prefix = sourcePrefix + JSON.stringify(sha) + ",";
+ for (let start = 0; start < ids.length; start += 64) {
+   const batch = ids.slice(start, start + 64);
+   const sources = await database.transaction(["meta"], "readonly", async tx => {
+     const keys = batch.length >= 8 && tx.getAllKeysByPrefix ? await tx.getAllKeysByPrefix("meta",prefix,64) : null;
+     const present = keys && keys.length < 64 ? new Set(keys) : null;
+     return Promise.all(batch.map(id => present && !present.has(sourceKey(id,sha)) ? null : readUploadSource(tx, id, sha)));
+   });
+   for (const [i, source] of sources.entries()) {
+     if (!source) continue;
+     const id = batch[i]!, card = byId.get(id);
+     if (card) assertUnusedUpload(await reopenUploadSource(source, id, sha), owner, card, sha);
+   }
  }
 }
 
@@ -168,12 +234,14 @@ export async function recordWildzUploadOwnershipClaims(input:Readonly<{
  const accepted:WildzSignedUploadOwnershipClaim[]=[];
  for(const card of input.assets){
   if(!verifyAnyWildsCard(card).ok)throw Error('wildz_upload_claim_card_invalid');
-  const rawPrior=await database.read<unknown>('meta',headKey(card.id));
+  const key=attemptKey(session.keyId,card.id,input.attemptId);
+  const [rawPrior,source,held]=await database.transaction(['meta'],'readonly',tx=>Promise.all([
+   tx.get<unknown>('meta',headKey(card.id)),readUploadSource(tx,card.id,sourceArtifactSha256),tx.get<unknown>('meta',key)
+  ]));
   const priorHeads=await verifyWildzPublishedOwnershipClaims(Array.isArray(rawPrior)?rawPrior:[rawPrior]);
-  assertUnusedUpload(priorHeads, owner, card, sourceArtifactSha256);
+  const indexed=await reopenUploadSource(source,card.id,sourceArtifactSha256);
+  assertUnusedUpload([...priorHeads,...indexed], owner, card, sourceArtifactSha256);
   const prior=[...priorHeads].sort((a,b)=>BigInt(a.claim.kaiUPulse)>BigInt(b.claim.kaiUPulse)?-1:1)[0],root=wildzUploadCardRootDigest(card);
-  if(prior&&prior.claim.attemptId===input.attemptId&&prior.claim.keyId===session.keyId&&prior.claim.cardRootDigest===root&&sameWildzPlayerCoordinate(prior.claim.ownerReceizId,owner)){accepted.push(prior);continue;}
-  const key=attemptKey(session.keyId,card.id,input.attemptId),held=await database.read<unknown>('meta',key);
   let signed=(await verifyWildzPublishedOwnershipClaims([held]))[0];
   if(!signed){
    const previousOwnerReceizId=prior?.claim.cardRootDigest===root?prior.claim.ownerReceizId:parseWildzPlayerCoordinate(card.manifest.ownerReceizId)?.profileHandle;
@@ -184,7 +252,12 @@ export async function recordWildzUploadOwnershipClaims(input:Readonly<{
    signed={schema:'wildz.signed-identity-upload-claim.v1',claim,proof:{...proof,publicKeyRawB64u:keyFile.crypto.publicKeyRawB64u}};
    if(!(await verifyWildzPublishedOwnershipClaims([signed])).length)throw Error('wildz_upload_claim_signature_invalid');
   }
-  if(signed.claim.sourceArtifactSha256!==sourceArtifactSha256||signed.claim.cardRootDigest!==root||signed.claim.keyId!==session.keyId||signed.claim.ownerReceizId!==owner)throw Error('wildz_upload_claim_attempt_conflict');
+  if(receiptKey(signed)!==key||signed.claim.sourceArtifactSha256!==sourceArtifactSha256||signed.claim.cardRootDigest!==root||signed.claim.cardProofDigest!==card.proof.digest||signed.claim.ownerReceizId!==owner)throw Error('wildz_upload_claim_attempt_conflict');
+  if(held && indexed.some(row=>receiptKey(row)===key)){
+   input.assertCurrent?.();
+   accepted.push(signed);
+   continue;
+  }
   input.assertCurrent?.();
   const admitted=signed;
   await database.transaction(['meta'],'readwrite',async tx=>{
@@ -192,6 +265,10 @@ export async function recordWildzUploadOwnershipClaims(input:Readonly<{
    const existing=await tx.get<unknown>('meta',key),head=await tx.get<unknown>('meta',headKey(card.id));
    if(existing&&canonicalPortableCardJson(existing)!==canonicalPortableCardJson(admitted))throw Error('wildz_upload_claim_attempt_conflict');
    if(canonicalPortableCardJson(head)!==canonicalPortableCardJson(rawPrior))throw Error('wildz_upload_claim_head_changed');
+   const locator=sourceKey(card.id,sourceArtifactSha256);
+   if(canonicalPortableCardJson(await tx.get('meta',locator))!==canonicalPortableCardJson(source.raw))throw Error('wildz_upload_claim_head_changed');
+   await indexEarlierFiles(tx,priorHeads,admitted.claim);
+   await tx.put('meta',sourceLocators(indexed,admitted),locator);
    await tx.put('meta',admitted,key);await tx.put('meta',retainedClaimHead(priorHeads,admitted),headKey(card.id));
   });
   const [saved]=await verifyWildzPublishedOwnershipClaims([await database.read('meta',key)]);
@@ -217,13 +294,27 @@ export async function retainVerifiedWildzUploadOwnershipClaims(database:WildzCon
  for(const signed of claims){
   const {claim}=signed,key=attemptKey(claim.keyId,claim.assetId,claim.attemptId);
   for(let attempt=0;attempt<3;attempt++){
-   const raw=await database.read<unknown>('meta',headKey(claim.assetId));
+   const locator=sourceKey(claim.assetId,claim.sourceArtifactSha256);
+   const [raw,source]=await database.transaction(['meta'],'readonly',tx=>Promise.all([
+    tx.get<unknown>('meta',headKey(claim.assetId)),readUploadSource(tx,claim.assetId,claim.sourceArtifactSha256)
+   ]));
+   // A repeated restore of an identical, already verified signed receipt
+   // needs neither a second signature pass nor a write transaction.
+   const exact = source.keys.indexOf(key);
+   if (exact >= 0 && JSON.stringify(source.values[exact]) === JSON.stringify(signed)
+     && JSON.stringify(raw) === JSON.stringify(signed)) break;
+   const indexed=await reopenUploadSource(source,claim.assetId,claim.sourceArtifactSha256);
    const prior=await verifyWildzPublishedOwnershipClaims(Array.isArray(raw)?raw:[raw]),head=retainedClaimHead(prior,signed);
    const committed=await database.transaction(['meta'],'readwrite',async tx=>{
     if(canonicalPortableCardJson(await tx.get('meta',headKey(claim.assetId)))!==canonicalPortableCardJson(raw))return false;
+    if(canonicalPortableCardJson(await tx.get('meta',locator))!==canonicalPortableCardJson(source.raw))return false;
     const held=await tx.get<unknown>('meta',key);
     if(held&&canonicalPortableCardJson(held)!==canonicalPortableCardJson(signed))throw Error('wildz_upload_claim_attempt_conflict');
-    await tx.put('meta',signed,key);await tx.put('meta',head,headKey(claim.assetId));return true;
+    await indexEarlierFiles(tx,prior,claim);
+    if(!held)await tx.put('meta',signed,key);
+    if(!indexed.some(row=>row.claim.ownerReceizId===claim.ownerReceizId))await tx.put('meta',sourceLocators(indexed,signed),locator);
+    if(canonicalPortableCardJson(head)!==canonicalPortableCardJson(raw))await tx.put('meta',head,headKey(claim.assetId));
+    return true;
    });
    if(committed)break;
    if(attempt===2)throw Error('wildz_upload_claim_head_changed');
