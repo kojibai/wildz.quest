@@ -105,6 +105,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       // pits remain behind it while the exposed edge takes the light.
       float lip = vein * smoothstep(.21,.65,mineral) * (1.-lichen);
       diffuseColor.rgb += vec3(.15,.13,.097) * lip;
+      // Flaked edges beneath ledges and pale, exposed crystal faces.
+      float flake = fissure * (1. - smoothstep(.11,.38,mineral)) * (1.-lichen);
+      diffuseColor.rgb *= 1. - .24*flake;
+      diffuseColor.rgb += vec3(.14,.17,.19)*lip*smoothstep(.34,.73,mineral);
       float lichenRim = 4. * lichen * (1. - lichen);
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
@@ -116,6 +120,6 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip - .009 * flake);
     `);
 };

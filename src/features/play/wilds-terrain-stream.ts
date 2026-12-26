@@ -6,11 +6,12 @@ import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 import { WILDS_TERRAIN_TILE_SIZE as SIZE } from "./wilds-terrain-authority";
 import { cachedTerrainTile, terrainTileIndices, gradeWildsTerrainVertex } from "./wilds-terrain-rendering";
 
-type Center = { x: number; z: number; origin?: WildsWorldAddress };
+export const WILDS_SCENERY_RADIUS = 2;
+export type WildsSceneryCenter = { x: number; z: number; origin?: WildsWorldAddress };
 /** The smallest visible patch extends two tiles in every direction. Only an
  * adjacent crossing can reuse it during an urgent draw, leaving one full
  * tile of coverage. Teleports and frame changes always use the new center. */
-export function visibleTerrainCenter(current: Center, rendered: Center) {
+export function visibleTerrainCenter(current: WildsSceneryCenter, rendered: WildsSceneryCenter) {
   return sameOrigin(current.origin, rendered.origin)
     && Math.abs(current.x - rendered.x) <= 1 && Math.abs(current.z - rendered.z) <= 1
     ? rendered : current;

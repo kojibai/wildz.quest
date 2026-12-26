@@ -149,6 +149,11 @@ export function createWildsWaterSurface(river = false) {
             float backwash = smoothstep(.12,.86,facets-.37*crossWave);
             float turquoise = (through.b-through.r) * backwash;
             diffuseColor.rgb += turquoise * vec3(.018,.19,.138);
+            // Focus light in narrow moving ribbons in clear shallows.
+            // Use the crossing ripple slopes and the same optical path.
+            float focus = 1. - smoothstep(.025,.25,abs(ripple + .54*chop + .29*fleck));
+            float shallows = through.r * (1. - through.r) * detail;
+            diffuseColor.rgb += vec3(.19,.41,.32) * focus * shallows;
             if (depth < .48) {
               // A receding wash leaves a ragged second line over shallow sand.
               float wash = depth - .12 - .056*crest - .035*chop - .023*facets;

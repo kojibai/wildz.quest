@@ -27,7 +27,7 @@ import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsStepClearance, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
-import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop, wildsSoleGap, wildsSeamTilt, type WildsFootSurface } from "./wilds-explorer-footing";
+import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop, wildsSoleGap, wildsSeamTilt, wildsAnkleCorrection, wildsLandingApproach, type WildsFootSurface } from "./wilds-explorer-footing";
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from './wilds-explorer-trousers';
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds-explorer-swim-pose";
@@ -570,6 +570,8 @@ export function WildsExplorer({
     if (droppingGrip) climbing.attached = false;
     const jumpVelocity = vertical?.jumpVelocity;
     const jumping = !ledge && jumpVelocity !== undefined;
+    const approaching = jumping && !sleeping && !swimming && groundSurfaceAt !== undefined
+      && wildsLandingApproach(jumpVelocity, vertical!.offset);
     const jumpTuck = jumping ? THREE.MathUtils.clamp((jumpVelocity + 5) / 7.5, 0, 1) : 0;
     const grounded = !sleeping && !jumping && !swimming && aerialMode === "ground" && !ledge;
     const slide = grounded ? THREE.MathUtils.clamp(presenceMotion?.slide ?? 0, 0, 1) : 0;
@@ -755,7 +757,7 @@ export function WildsExplorer({
         writeWildsExplorerFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, drop, .23 * slide);
         leftBoot.current.rotation.x += .18 * slide;
         rightBoot.current.rotation.x -= .055 * slide;
-      } else if (!remote && !firstPerson && grounded && !wet) {
+      } else if (!remote && !firstPerson && (grounded || approaching) && !wet) {
         const scale = root.current.scale.x;
         const contact = footing.current;
         const { x, z } = worldPosition;
@@ -828,6 +830,13 @@ export function WildsExplorer({
             bank = contact.bank;
           }
         }
+        if (approaching) {
+          // The parent already includes this air gap. Only bend the leg
+          // whose support protrudes into the descending pose.
+          const air = vertical!.offset / scale;
+          left = Math.max(0, left - air);
+          right = Math.max(0, right - air);
+        }
         const lift = wildsStepClearance(sway, clearance, stop.lead, stop.lift);
         const leftLift = Math.max(0, -lift), rightLift = Math.max(0, lift);
         let leftTarget = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - left - leftLift;
@@ -837,10 +846,10 @@ export function WildsExplorer({
         const soleAngle = Math.atan(grade);
         const pelvisY = hips.current.position.y;
         let settle = 0, seamTilt = 0;
-        // One bounded correction after posing the actual shoes. Feed the
-        // residual back into the leg chains, preserving swing clearance and
-        // fixed bone lengths, even as the pelvis twists over a steep ridge.
-        for (let pass = 0; pass < 2; pass++) {
+        // Only a steep or split contact can need a second correction.
+        // Recheck the posed sole there after pelvis and ankle rotation.
+        const recheck = approaching || Math.abs(grade) > .45 || Math.abs(bank) > .24 || Math.abs(left - right) > .12;
+        for (let pass = 0; pass < 3; pass++) {
           settle = wildsPelvisDrop(leftTarget, rightTarget, reach);
           hips.current.position.y = pelvisY - settle;
           const leftDrop = leftTarget - settle, rightDrop = rightTarget - settle;
@@ -862,13 +871,13 @@ export function WildsExplorer({
           pose.grade = grade;
           pose.sway = sway; pose.running = running;
           pose.leftDrop = leftDrop; pose.rightDrop = rightDrop; pose.reach = reach;
-          if (pass || !surface || !loam) break;
+          if (!surface || !loam || pass === 2 || (pass === 1 && !recheck)) break;
           leftBoot.current.updateWorldMatrix(true, false);
           rightBoot.current.updateWorldMatrix(true, false);
           let l = wildsSoleGap(leftBoot.current.matrixWorld.elements, x, z, sceneFloorY, surface, loam);
           let r = wildsSoleGap(rightBoot.current.matrixWorld.elements, x, z, sceneFloorY, surface, loam);
           if (!Number.isFinite(l+r)) break;
-          const candidate = wildsSeamTilt(l, r, grade, bank, sway);
+          const candidate = pass || approaching ? 0 : wildsSeamTilt(l, r, grade, bank, sway);
           if (candidate) {
             // Test the narrower stance on the posed chain. The next pass
             // rewrites both rotations even if the candidate is rejected.
@@ -887,8 +896,9 @@ export function WildsExplorer({
           // Allow 2 mm of sole compression at rest and up to 5 mm in stride.
           // Limit the correction at a dropoff beyond the leg's reach.
           const compressionY = .002 + (moving ? .003 * motion : 0);
-          leftTarget += THREE.MathUtils.clamp((l+compressionY)/scale - leftLift, -.11, .11);
-          rightTarget += THREE.MathUtils.clamp((r+compressionY)/scale - rightLift, -.11, .11);
+          if (pass && Math.min(l, r) >= -compressionY - .0005) break;
+          if (!pass || l < -compressionY) leftTarget += wildsAnkleCorrection(l, compressionY, scale, leftLift, leftTarget, approaching);
+          if (!pass || r < -compressionY) rightTarget += wildsAnkleCorrection(r, compressionY, scale, rightLift, rightTarget, approaching);
         }
         if (spine.current) spine.current.position.y -= settle;
       } else {

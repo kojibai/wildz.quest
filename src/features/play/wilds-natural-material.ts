@@ -34,10 +34,15 @@ export function createWildsNaturalTextureData(role: Role) {
         const grain = .71 - .69*gap + .56*edge + .13*rings + .17*noise + .082*Math.sin(phase*37) + .075*scales
           - .38*split*split*split*split - .22*knot;
         const moss = Math.max(0,.98 - y*.027 + .28*fold + .33*scales);
+        // Pale torn edges catch light alongside dark crevices. Lichen
+        // breaks into little islands on damp plates near the roots.
+        const torn = edge * Math.max(0, 2*noise-1) * (1-split);
+        const lichen = Math.max(0, Math.min(1, 4*(moss+.28*noise-.64))) * (1-split);
+        const plate = grain + torn - .29*gap;
         const i = (y*size+x)*4;
-        data[i] = Math.min(1,Math.max(0,grain-.29*moss))*255;
-        data[i+1] = Math.min(1,Math.max(0,grain+.12*moss))*255;
-        data[i+2] = Math.min(255,Math.max(0,grain*242));
+        data[i] = Math.min(1,Math.max(0,plate-.29*moss+.085*lichen))*255;
+        data[i+1] = Math.min(1,Math.max(0,plate+.12*moss+.14*lichen))*255;
+        data[i+2] = Math.min(255,Math.max(0,plate*242-.048*255*lichen));
         data[i+3] = 255;
         continue;
       }
@@ -82,6 +87,10 @@ export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = shader => {
   shader.fragmentShader = wildsReliefGLSL + shader.fragmentShader.replace("#include <normal_fragment_maps>", `
     #include <normal_fragment_maps>
     #ifdef USE_MAP
-      normal = wildsRelief(normal, -vViewPosition, .022 * sampledDiffuseColor.r);
+      float bark = sampledDiffuseColor.r;
+      float groove = 1. - smoothstep(.037,.29,bark);
+      diffuseColor.rgb *= 1. - .21*groove;
+      roughnessFactor = mix(roughnessFactor,.67,groove);
+      normal = wildsRelief(normal, -vViewPosition, .022 * bark - .004 * groove);
     #endif`);
 };

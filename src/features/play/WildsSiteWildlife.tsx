@@ -41,12 +41,14 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
   },[site,runtime]);
   const work=useMemo(()=>({
     visitor:createVisitor(),group:createGathering(),body:new THREE.Object3D(),
-    tint:new THREE.Color(),point:new THREE.Vector3(),alarm:0,site:"",caption:"",palette:-1,painted:0
+    projection:new THREE.Matrix4(),frustum:new THREE.Frustum(),bounds:new THREE.Sphere(),
+    sources:new Int8Array(maxVisitors).fill(-1),
+    tint:new THREE.Color(),point:new THREE.Vector3(),alarm:0,site:"",caption:"",palette:-1
   }),[]);
   // A hidden pool must already have the instance color layout when the
   // background compiler sees it, before the first visitor enters range.
-  useLayoutEffect(() => { mesh.current?.setColorAt(0,work.tint); },[work]);
-  useFrame(({scene},dt)=>{
+  useLayoutEffect(() => { mesh.current?.setColorAt(0,work.tint); mesh.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage); },[work]);
+  useFrame(({scene,camera,gl},dt)=>{
     const batch=mesh.current;
     if(!batch)return;
     batch.visible=false;
@@ -62,16 +64,31 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
     const g=writeGathering(work.group,home,field.visualSeconds,distance,work.alarm);
     if(g.opacity<.02)return;
     if(reducedMotion){g.age=0;g.arrival=1;g.scatter=0;}
-    batch.visible=true;
+    // The pool is relative to the player and casts no shadows. A full
+    // shutter pass still gets the complete gathering for capture.
+    const capture=shutterRequests.has(gl.domElement);
+    if (!capture) {
+      camera.updateMatrixWorld();
+      work.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      work.frustum.setFromProjectionMatrix(work.projection,camera.coordinateSystem);
+    }
     batch.position.set(dx,0,dz);
-    batch.count=g.count*2;
+    let count=0;
     work.caption=g.open>.7 && g.opacity>.9 && (!home.underwater || field.swimming) ? home.name:"";
     const {body,tint}=work;
     const palette = home.color * 2 + Number(g.rare);
-    const repaint = palette !== work.palette || g.count > work.painted;
-    if (repaint) { work.palette = palette; work.painted = g.count; }
+    if (palette !== work.palette) { work.palette = palette; work.sources.fill(-1); }
+    let recolored=false;
     for(let i=0;i<g.count;i++){
       const v=writeVisitor(work.visitor,home,g,i,field.weather.windX,field.weather.windZ);
+      // 1.54 is the farthest fin vertex. Bound both hinged poses at
+      // every yaw, including the rare visitor's larger scale.
+      work.bounds.center.set(dx+v.x,v.y-elevation,dz+v.z);
+      work.bounds.radius=1.56*v.size;
+      if (!capture && !work.frustum.intersectsSphere(work.bounds)) continue;
+      const slot=count++;
+      const repaint=work.sources[slot]!==i;
+      if (repaint) { work.sources[slot]=i; recolored=true; }
       body.position.set(v.x,v.y-elevation,v.z);
       body.scale.set(v.size,v.size,v.size*(home.slim?.45:1));
       if (repaint) tint.setHex(i===0 && g.rare?0xfff3af:tints[home.color]!).multiplyScalar(.92+.36*(i%3));
@@ -79,14 +96,17 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
         const angle=reducedMotion?.42:v.flap;
         body.rotation.set(0,v.yaw,side?Math.PI-angle:angle,"YXZ");
         body.updateMatrix();
-        batch.setMatrixAt(2*i+side,body.matrix);
-        if (repaint) batch.setColorAt(2*i+side,tint);
+        batch.setMatrixAt(2*slot+side,body.matrix);
+        if (repaint) batch.setColorAt(2*slot+side,tint);
       }
     }
+    batch.count=count*2;
+    if (!count) return;
+    batch.visible=true;
     batch.instanceMatrix.clearUpdateRanges();
     batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
     batch.instanceMatrix.needsUpdate=true;
-    if (repaint) batch.instanceColor!.needsUpdate=true;
+    if (recolored) batch.instanceColor!.needsUpdate=true;
   });
   return <instancedMesh ref={mesh} name="visiting-wildlife" args={[undefined,undefined,maxVisitors*2]}
     frustumCulled={false} visible={false} onAfterRender={(renderer,_scene,camera)=>{

@@ -10,7 +10,7 @@ import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface } from "./wilds-water-surface";
 import { commitWildsTerrainPatch } from "./wilds-terrain-geometry";
-import { createWildsTerrainPatchStream, visibleTerrainCenter } from "./wilds-terrain-stream";
+import { createWildsTerrainPatchStream, WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsFlowerGeometry, createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
@@ -21,7 +21,7 @@ import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture, weatherWildsStone } from "./wilds-rock-material";
 
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
@@ -38,7 +38,7 @@ import { useWildsReadability, useWildsCompanionAnchor } from "@/features/play/Wi
 import { projectWildsEcologyInstance } from "@/features/play/wilds-ecology-placement";
 import { buildWildsTerrainRibbonProjection, buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, wildsTerrainRelativeElevation, type WildsTerrainWaterLayer } from "@/features/play/wilds-terrain-rendering";
 import { wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
-import { placeMeadowCover } from "./wilds-meadow-cover";
+import { MEADOW_INSTANCE_CAPACITY, placeMeadowCover } from "./wilds-meadow-cover";
 import { filterWildsBuildScenery, wildsBuildSceneryClearedAt, type WildsBuildSceneryFootprint } from './wilds-build-scenery';
 import { wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { createWildsResourcePlacementProjector } from "./wilds-resource-placements";
@@ -54,7 +54,7 @@ import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites"
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 
 export const WILDS_TILE_SIZE = 12;
-const STREAM_RADIUS = 2;
+const STREAM_RADIUS = WILDS_SCENERY_RADIUS;
 
 type Tile = WildsBiomeTile & { key: string; tileX: number; tileZ: number };
 type Placement = { x: number; z: number; scale: number; variant: number; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
@@ -218,6 +218,7 @@ function useInstances(
 }
 
 export function WildsEnvironment({
+  sceneryCenter,
   monumentLightState,
   constructionTerrainPads = EMPTY_VALUES,
   activeWorkSource,
@@ -234,6 +235,7 @@ export function WildsEnvironment({
   onSitePortal,
   onSelectOverlook
 }: {
+  sceneryCenter: WildsSceneryCenter;
   constructionTerrainPads?: readonly WildsConstructionTerrainPad[];
   monumentLightState?: WildsMonumentLightState | null;
   activeWorkSource?: WildsActiveWorkSource | null;
@@ -251,11 +253,7 @@ export function WildsEnvironment({
   onSelectOverlook: (overlookId: WildsOverlookId) => void;
 }) {
   const outer = siteSpace.spaceId === "wildz.space.outer.v1";
-  // Only the surrounding visual ring can trail the accepted step. The player,
-  // collision, camera, live construction pads and gameplay keep their current pose.
-  const x = Math.floor(player.x / WILDS_TILE_SIZE), z = Math.floor(player.z / WILDS_TILE_SIZE);
-  const center = useMemo(() => ({x, z, origin:player.origin}), [x, z, player.origin]);
-  const {x:centerX, z:centerZ} = visibleTerrainCenter(center, useDeferredValue(center));
+  const {x:centerX, z:centerZ} = sceneryCenter;
   const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(constructionTerrainPads,
     (centerX - 4) * WILDS_TILE_SIZE, (centerZ - 4) * WILDS_TILE_SIZE,
     (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [constructionTerrainPads, centerX, centerZ]);
@@ -594,7 +592,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
     {qualityProfile.tier !== "low" && <instancedMesh ref={cover} name="meadow-understory" raycast={() => {}}
-      args={[blades, undefined, 9 * 8 * 8]} receiveShadow
+      args={[blades, undefined, MEADOW_INSTANCE_CAPACITY]} receiveShadow
       position={[centerX * WILDS_TILE_SIZE - player.x, -terrainElevation, centerZ * WILDS_TILE_SIZE - player.z]}>
       <meshStandardMaterial vertexColors map={grassMap} alphaTest={.36} onBeforeCompile={foliageBreeze.cover} customProgramCacheKey={() => "wilds-grass"}
         side={THREE.DoubleSide} color="#89ae56" roughness={.96} />

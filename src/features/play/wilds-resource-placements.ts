@@ -1,5 +1,6 @@
 import { projectWildsObstaclePlacement, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
-import { projectWildsResourcePresentationAvailability, projectWildsResourceSourceForObstacle, type WildsResourceSource } from "./wilds-resource-authority";
+import { wildsBuildSceneryClearedAt, wildsObstacleCleared, type WildsBuildSceneryFootprint } from "./wilds-build-scenery";
+import { terrainObstacleFromResourceId, projectWildsResourcePresentationAvailability, projectWildsResourceSourceForObstacle, type WildsResourceSource } from "./wilds-resource-authority";
 import { projectWildsResourceBody, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import type { WildsWorldProjection } from "./wilds-world-state";
 
@@ -72,4 +73,18 @@ export function createWildsResourcePlacementProjector() {
     if (rocks.length !== nextRocks.length || rocks.some((item, index) => item !== nextRocks[index])) rocks = nextRocks;
     return { trees, rocks };
   };
+}
+
+// Projected sources are frozen. Keep the resolved terrain object across
+// movement, but always apply the current construction and site footprints.
+const parentObstacles = new WeakMap<WildsResourceSource, ReturnType<typeof terrainObstacleFromResourceId>>();
+export function wildsResourceCleared(source: WildsResourceSource, footprints?: readonly WildsBuildSceneryFootprint[]) {
+  if (!footprints?.length) return false;
+  let obstacle = parentObstacles.get(source);
+  if (obstacle === undefined) {
+    obstacle = terrainObstacleFromResourceId(source.sourceId, source.position);
+    if (Object.isFrozen(source) && Object.isFrozen(source.position)) parentObstacles.set(source, obstacle);
+  }
+  return obstacle ? wildsObstacleCleared(obstacle, footprints)
+    : wildsBuildSceneryClearedAt(footprints, source.position.x, source.position.z, .7);
 }

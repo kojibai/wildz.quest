@@ -27,3 +27,42 @@ export function observeWildsFirstFrame(scene: Scene, onReady: () => void) {
     if (scene.onAfterRender === afterRender) scene.onAfterRender = previous;
   };
 }
+
+/** Only resume a loop we actually stopped. This keeps network refresh,
+ * scene reconciliation and audio outside the visual wake-up path. */
+export function observeWildsWorldVisibility(
+  get: () => Pick<RootState, "frameloop" | "clock" | "setFrameloop" | "invalidate" | "gl" | "internal">,
+  page: Document = document, host: Window = window
+) {
+  let stopped: { clock: RootState["clock"]; elapsed: number } | undefined;
+  const hide = () => {
+    const root = get();
+    if (stopped || root.frameloop !== "always" || !root.internal.active || root.gl.xr.isPresenting) return;
+    stopped = {clock:root.clock, elapsed:root.clock.elapsedTime};
+    root.setFrameloop("never");
+  };
+  const show = () => {
+    if (!stopped || page.visibilityState !== "visible") return;
+    const root = get();
+    const prior = stopped;
+    stopped = undefined;
+    if (!root.internal.active || root.clock !== prior.clock || root.frameloop !== "never"
+      || root.gl.xr.isPresenting || root.gl.getContext().isContextLost()) return;
+    // Fiber restarts the clock at zero on a loop change. Carry animation
+    // time forward without integrating the interval the screen was dark.
+    root.setFrameloop("always");
+    root.clock.elapsedTime = prior.elapsed;
+    root.invalidate();
+  };
+  const visibility = () => page.visibilityState === "visible" ? show() : hide();
+  const capture = { capture:true };
+  page.addEventListener("visibilitychange",visibility,capture);
+  host.addEventListener("pagehide",hide,capture);
+  host.addEventListener("pageshow",show,capture);
+  return () => {
+    stopped = undefined;
+    page.removeEventListener("visibilitychange",visibility,capture);
+    host.removeEventListener("pagehide",hide,capture);
+    host.removeEventListener("pageshow",show,capture);
+  };
+}

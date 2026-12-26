@@ -34,6 +34,7 @@ import { createWildsLandingContact, recordWildsLandingContact, wildsQuarryContac
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 import {writeWildsEquipmentCameraOffset} from './wilds-equipment-camera';
 import type {WildsHandActionState} from "./wilds-player-actions";
+import { observeWildsWorldVisibility } from "./wilds-first-frame";
 import {WildsGraphicsLifecycle} from '../pwa/WildsGraphicsLifecycle';
 import { WildsNourishmentEnvironment, type WildsNourishmentEnvironmentProps } from './WildsNourishmentEnvironment';
 import { WildsEmbodiedAudioContext, useWildsEmbodiedSource } from './WildsEmbodiedAudioContext';
@@ -70,7 +71,7 @@ import type { WildsBlueprintPlacement } from "./wilds-world-construction";
 import { PrepareCapsuleFinish } from "./CapsuleFinish";
 import { CaptureCapsule } from "./CaptureCapsule";
 import { createBattleMeterLayout } from "./battle-meter-layout";
-import { createContext, startTransition, Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
+import { createContext, startTransition, Suspense, useDeferredValue, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import { Canvas, events as createPointerEvents, flushSync as flushCanvas, useFrame, useThree } from "@react-three/fiber";
 import type { WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { Html, OrbitControls, Sparkles } from "@react-three/drei";
@@ -89,6 +90,7 @@ import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-w
 import { roomBlend } from "./wilds-room-ambience";
 import { nearbyWildsCover } from "./wilds-grounded-movement";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
+import { visibleTerrainCenter, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
 import { ExplorerContact, WildsWalkingCrowd } from "./WildsWalkingCrowd";
@@ -428,6 +430,7 @@ export function WildsWorldCanvas({
       >
         <FieldContext.Provider value={field && { ...field, session, dive }}>
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
+        {startupPrepared && !suspended && !graphicsLost && <WorldVisibility />}
         <WildsGraphicsLifecycle surface="world" onLossChange={setGraphicsLost} />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
         <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"}>
@@ -441,6 +444,14 @@ export function WildsWorldCanvas({
       </Canvas>
     </div>
   );
+}
+
+// Subscribe inside the prepared world, independently of multiplayer state.
+// Modal suspension, initial preparation and context restoration own their loops.
+function WorldVisibility() {
+  const get = useThree(state => state.get);
+  useLayoutEffect(() => observeWildsWorldVisibility(get), [get]);
+  return null;
 }
 
 // Fiber's initial root update otherwise builds every mesh in one blocking
@@ -786,6 +797,11 @@ function WildsScene({
   const homeVisit = firstResident ? visit : undefined;
   const terrainTileX = Math.floor(state.player.x / WILDS_TERRAIN_TILE_SIZE);
   const terrainTileZ = Math.floor(state.player.z / WILDS_TERRAIN_TILE_SIZE);
+  // Fruit and its tree must stream in the same commit, including the
+  // urgent step where the previous terrain ring remains on screen.
+  const center = useMemo(() => ({ x: terrainTileX, z: terrainTileZ, origin: state.player.origin }),
+    [terrainTileX, terrainTileZ, state.player.origin]);
+  const sceneryCenter = visibleTerrainCenter(center, useDeferredValue(center));
   const terrainObstacleNeighborhood = useMemo(
     () => {
       if(siteSpace.spaceId!=="wildz.space.outer.v1")return EMPTY_AERIAL_OBSTACLE_NEIGHBORHOOD;
@@ -914,7 +930,7 @@ function WildsScene({
         <WildsGroundContactEffects boot={animatedSteps ? boot : undefined} landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
           floorY={activeFloorY} spaceId={siteSpace.spaceId} siteRuntime={siteRuntime} profile={qualityProfile} suspended={suspended} />
         {equipmentControlsRef?<WildsEquipmentEffects controls={equipmentControlsRef} player={state.player} floorY={activeFloorY}/>:null}
-        <SearchableTerrain
+        <SearchableTerrain sceneryCenter={sceneryCenter}
           constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState}
           activeWorkSource={activeWorkSource}
           kaiUPulse={kaiMoment.uPulse}
@@ -957,7 +973,7 @@ function WildsScene({
           terrainElevation={activeFloorY}
         />
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={playerTapEnabled ? onCollectClearance : undefined}/>:null}
-        {nourishment ? <WildsNourishmentEnvironment {...nourishment} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
+        {nourishment ? <WildsNourishmentEnvironment {...nourishment} sceneryCenter={sceneryCenter} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
         <EncounterSequence clueEnabled={searchEnabled && playerTapEnabled} motion={battleMotion?.capsuleMotion} battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}
@@ -2647,6 +2663,7 @@ function frameSeconds() {
 }
 
 function SearchableTerrain({
+  sceneryCenter,
   monumentLightState,
   constructionTerrainPads,
   activeWorkSource,
@@ -2665,6 +2682,7 @@ function SearchableTerrain({
   siteSpace,
   onSitePortal
 }: {
+  sceneryCenter: WildsSceneryCenter;
   constructionTerrainPads?: readonly WildsConstructionTerrainPad[];
   monumentLightState?:MonumentLightState;
   activeWorkSource?: WildsActiveWorkSource | null;
@@ -2697,12 +2715,13 @@ function SearchableTerrain({
         ));
       }}
     >
-      <StreamedTerrain constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />
+      <StreamedTerrain sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />
     </group>
   );
 }
 
 function StreamedTerrain({
+  sceneryCenter,
   monumentLightState,
   constructionTerrainPads,
   activeWorkSource,
@@ -2719,6 +2738,7 @@ function StreamedTerrain({
   siteSpace,
   onSitePortal
 }: {
+  sceneryCenter: WildsSceneryCenter;
   constructionTerrainPads?: readonly WildsConstructionTerrainPad[];
   monumentLightState?:MonumentLightState;
   activeWorkSource?: WildsActiveWorkSource | null;
@@ -2735,7 +2755,7 @@ function StreamedTerrain({
   siteSpace: WildsSiteSpaceState;
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
 }) {
-  return <WildsEnvironment constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />;
+  return <WildsEnvironment sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />;
 }
 
 function Creature({

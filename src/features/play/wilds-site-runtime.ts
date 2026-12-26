@@ -695,14 +695,23 @@ function bankContact(runtime:WildsSiteRuntimeProjection,ax:number,ay:number,az:n
 /** Keep the controls' desired pose. Use exact prepared triangles on mountains.
  * Only the unobstructed fraction of the sightline is damped on release. */
 export type OutdoorCameraArm = { fraction:number; delta:number; checkBanks:boolean; allowLift?:boolean };
-export function writeWildsMountainCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection,
-  spaceId: string, origin: Point3, target: Point3, arm?:OutdoorCameraArm) {
-  if(spaceId!==OUTER)return output;
+// OrbitControls publishes immediately for input. The next frame often
+// asks for the very same ray. Cache only the geometric intersection, never
+// the damped output, which still has to advance on every frame.
+const lastSightline = new WeakMap<OutdoorCameraArm, {
+  runtime: WildsSiteRuntimeProjection; banks: boolean;
+  ax:number; ay:number; az:number; dx:number; dy:number; dz:number; hit:number;
+}>();
+
+function mountainSightline(runtime: WildsSiteRuntimeProjection, spaceId: string,
+  ax:number, ay:number, az:number, dx:number, dy:number, dz:number, arm?:OutdoorCameraArm) {
+  const prior = arm && lastSightline.get(arm);
+  if (prior && prior.runtime === runtime && prior.banks === arm!.checkBanks &&
+    prior.ax === ax && prior.ay === ay && prior.az === az &&
+    prior.dx === dx && prior.dy === dy && prior.dz === dz) return prior.hit;
   const fields = indexFor(runtime);
   const index=fields.mountains.get(spaceId);
   const solids=fields.solids.get(spaceId);
-  const ax=origin.x+target.x, ay=origin.y+target.y, az=origin.z+target.z;
-  const dx=output.x-target.x, dy=output.y-target.y, dz=output.z-target.z;
   // Field extents and mesh vertices are independently quantized to micrometres.
   // Include both neighbors at a grid boundary rather than missing its triangle.
   const lowX=Math.min(ax,ax+dx)-.00001,highX=Math.max(ax,ax+dx)+.00001;
@@ -750,6 +759,22 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
     }
   }
   if (arm?.checkBanks) hit=bankContact(runtime,ax,ay,az,dx,dy,dz,hit);
+  if (arm) {
+    if (prior) {
+      prior.runtime = runtime; prior.banks = arm.checkBanks;
+      prior.ax = ax; prior.ay = ay; prior.az = az;
+      prior.dx = dx; prior.dy = dy; prior.dz = dz; prior.hit = hit;
+    } else lastSightline.set(arm, { runtime, banks:arm.checkBanks, ax,ay,az,dx,dy,dz,hit });
+  }
+  return hit;
+}
+
+export function writeWildsMountainCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection,
+  spaceId: string, origin: Point3, target: Point3, arm?:OutdoorCameraArm) {
+  if(spaceId!==OUTER)return output;
+  const ax=origin.x+target.x, ay=origin.y+target.y, az=origin.z+target.z;
+  const dx=output.x-target.x, dy=output.y-target.y, dz=output.z-target.z;
+  const hit = mountainSightline(runtime,spaceId,ax,ay,az,dx,dy,dz,arm);
   if (hit===1 && (!arm || arm.fraction===1)) return output;
   const distance=Math.hypot(dx,dy,dz);
   let safe=hit<1 ? Math.max(0,hit-(distance>0?.025/distance:0)) : 1;

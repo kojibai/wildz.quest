@@ -30,6 +30,7 @@ import { appendWildsFaunaBody } from './wilds-fauna-contact';
 
 export type WildsNourishmentEnvironmentProps = Readonly<{
   interactive?: boolean;
+  sceneryCenter?: import("./wilds-terrain-stream").WildsSceneryCenter;
   plants?: readonly WildsNourishmentPlantProjection[];
   animals?: readonly WildsWildAnimalProjection[];
   livestock?: readonly WildsOwnedLivestockProjection[];
@@ -123,8 +124,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const placedPlants = useMemo(() => {
     if (props.spaceId && props.spaceId !== "wildz.space.outer.v1") return [];
     return (props.plants ?? []).slice(0, DETAIL[quality].plants).map(plant =>
-      plantPlacement(plant, props.kaiUPulse, props.harvestedSources, props.siteRuntime));
-  }, [props.spaceId, props.plants, quality, plantPlacement, props.kaiUPulse, props.harvestedSources, props.siteRuntime]);
+      plantPlacement(plant, props.kaiUPulse, props.harvestedSources, props.siteRuntime, props.sceneryCenter));
+  }, [props.spaceId, props.sceneryCenter, props.plants, quality, plantPlacement, props.kaiUPulse, props.harvestedSources, props.siteRuntime]);
   const lastPlacement = useRef<typeof placedPlants | null>(null);
   const selectResidents = useMemo(() => createWildsResidentSelector(props.livestock ?? []), [props.livestock]);
   const residentLivestock = selectResidents(props.origin, props.spaceId ?? 'wildz.space.outer.v1', DETAIL[quality].livestock);

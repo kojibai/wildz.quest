@@ -111,7 +111,8 @@ function PreparedFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const plateau = route === 'highland' ? { x: 1137.4, z: -850.85 }
+    const plateau = route === 'apple-summit' ? { x:6952, z:-46124 }
+      : route === 'highland' ? { x: 1137.4, z: -850.85 }
       : route === 'moonwater-meadow' ? { x: 6130, z: -38339 } : undefined;
     const trainerStart = route === 'trainers' ? projectSagaTrainers({
       saga: projectWildsSaga({
@@ -182,7 +183,8 @@ function PreparedFixture() {
     })) : [];
     const roster = new URLSearchParams(location.search).get("largeRoster");
     if (roster !== null) {
-      const count = roster === "3000" ? 3000 : 500;
+      // The 100-card movement profile counts the leader and any route reserves.
+      const count = roster === "100" ? 99 - reserves.length : roster === "3000" ? 3000 : 500;
       for (let i = 0; i < count; i++) reserves.push(sealCollectedCard({
         formId: i % 2 ? "mintcub-1" : "titanseal-1", ownerReceizId: fixture.owner,
         encounterId: `fixture:large-roster:${i}`, capturedAt: "2026-10-09T00:00:00.000Z"

@@ -1,11 +1,10 @@
 "use client";
 
-import {wildsBuildSceneryClearedAt} from './wilds-build-scenery';
 import { useFrame } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { WildsResourceSource } from "./wilds-resource-authority";
-import { createWildsResourceCapacityReader } from "./wilds-resource-placements";
+import { createWildsResourceCapacityReader, wildsResourceCleared } from "./wilds-resource-placements";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsStructureV1 } from "./wilds-steward-construction";
 import { projectWildsTerrainActorPosition } from "./wilds-terrain-rendering";
@@ -111,7 +110,7 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
     const projected: Array<{ source: WildsResourceSource; availableCapacity: number }> = [];
     if (!nearbySources) return projected;
     for (const source of nearbySources) {
-      if(retired.has(source.sourceId)||wildsBuildSceneryClearedAt(siteRuntime.physical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;
+      if(retired.has(source.sourceId)||wildsResourceCleared(source,siteRuntime.physical.sceneryClearance))continue;
       projected.push({ source, availableCapacity: capacityAt(source, livingWorld?.harvestedSources[source.sourceId], kaiUPulse) });
     }
     return projected;

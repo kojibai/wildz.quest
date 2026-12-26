@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
 import { createWildsEnvironmentResponse, settleWildsPassages, type WildsEnvironmentResponse } from "./wilds-environment-response";
+import { MEADOW_EDGE_DISTANCE, MEADOW_FULL_DISTANCE } from "./wilds-meadow-cover";
 import { wildsPhiContour } from "./wilds-natural-form";
 import { writeWildsKaiWeather } from "./wilds-kai-wind";
 
@@ -24,8 +25,14 @@ export function createWildsFoliageBreeze() {
   const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
   const material = (blade: boolean, meadow=false, cover=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
     if (meadow) shader.uniforms.uWildsTracks = traces;
-    // Both grass materials share a program. Only the close cover fades.
-    if (blade) shader.uniforms.uCoverDrop = {value: cover ? .56 : 0};
+    // Only the distant meadow fringe thins. Roots and tips keep the same
+    // height at every distance. Both grass batches share this program.
+    if (blade) {
+      shader.uniforms.uMeadowFringe = {value: cover ? 1 : 0};
+      if (shader.fragmentShader) shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vMeadowFringe;")
+        .replace("#include <alphatest_fragment>", "diffuseColor.a -= vMeadowFringe;\n#include <alphatest_fragment>");
+    }
     shader.uniforms.uWildsWind = wind;
     shader.uniforms.uWildsPhase = phase;
     // Thin-sheet scattering for backlit petals, leaves and grass. A leaf
@@ -48,7 +55,7 @@ export function createWildsFoliageBreeze() {
       #include <opaque_fragment>`);
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
       ${meadow ? "uniform vec4 uWildsTracks[3];" : ""}
-      ${blade ? "uniform float uCoverDrop;" : ""}
+      ${blade ? "uniform float uMeadowFringe; varying float vMeadowFringe;" : ""}
       uniform vec2 uWildsWind;
       uniform float uWildsPhase;`)
       .replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", `
@@ -80,12 +87,17 @@ export function createWildsFoliageBreeze() {
             float influence = max(0., 1. - dot(offset.xz,offset.xz)*.58 - offset.y*offset.y*2.);
             bend += offset.xz * (.52 * track.w * flex * influence * influence);
           }` : ""}
+          // Neighbouring stems turn different faces to the light as
+          // they bend. The shadow at the root stays fixed.
+          #ifdef USE_COLOR
+            float crown = flex * (.94 + .06*gust);
+            vColor.rgb *= mix(vec3(.83,.87,.91),vec3(1.15,1.09,.94),crown);
+          #endif
           mvPosition.xz += bend;
           ${blade ? `
-          // Sink the last ring before the streamed batch changes tiles.
+          // Taper alpha only beyond 18 m, ahead of the tile boundary.
           vec2 root = (modelMatrix * instanceMatrix[3]).xz;
-          float fade = smoothstep(58.,132.,dot(root,root));
-          mvPosition.y -= fade * uCoverDrop;` : ""}
+          vMeadowFringe = uMeadowFringe * smoothstep(${(MEADOW_FULL_DISTANCE ** 2).toFixed(2)}, ${(MEADOW_EDGE_DISTANCE ** 2).toFixed(2)}, dot(root,root));` : ""}
 
         #endif
         mvPosition = modelViewMatrix * mvPosition;`));

@@ -4,7 +4,14 @@ import { WILDS_TERRAIN_TILE_SIZE as tileSize } from "./wilds-terrain-authority";
 import { GROUND_CLEARANCE } from "./wilds-natural-form";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 
-// One tuft per ordinary meadow cell within the central nine tiles. Sample
+// Keep two tiles ahead even as the player reaches a tile boundary. At
+// full resolution each of these tiles has at most eight cells per axis.
+const ring = 2;
+export const MEADOW_INSTANCE_CAPACITY = ((ring * 2 + 1) * 8) ** 2;
+export const MEADOW_FULL_DISTANCE = tileSize * 1.5;
+export const MEADOW_EDGE_DISTANCE = tileSize * ring - .5;
+
+// One tuft per ordinary meadow cell within the streamed ring. Sample
 // the displayed triangles, including their diagonal, without any new height
 // queries. Fine foundation grids never multiply the number of instances.
 export function placeMeadowCover(mesh: THREE.InstancedMesh, ground: THREE.BufferGeometry,
@@ -20,11 +27,15 @@ export function placeMeadowCover(mesh: THREE.InstancedMesh, ground: THREE.Buffer
     const a = indices[i]*3, b = indices[i+1]*3, c = indices[i+2]*3, d = indices[i+5]*3;
     if (colors[a] !== grassRed || colors[b] !== grassRed || colors[c] !== grassRed || colors[d] !== grassRed) continue;
     const x = positions[a] - center, z = positions[a+2] - center, step = positions[c] - positions[a];
-    if (step < 1 || x < -tileSize || z < -tileSize || x >= 2*tileSize || z >= 2*tileSize) continue;
+    if (step < 1 || x < -ring*tileSize || z < -ring*tileSize || x >= (ring+1)*tileSize || z >= (ring+1)*tileSize) continue;
     let seed = Math.imul((x+ox)*2,73856093) ^ Math.imul((z+oz)*2,19349663);
     seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0;
     const u = .1 + (seed & 255) / 320, v = .1 + ((seed >>> 8) & 255) / 320;
     const px = x + u*step, pz = z + v*step;
+    // Skip corners that cannot enter view from anywhere on the center
+    // tile. No per-step placement, distance sorting or instance uploads.
+    const gapX = Math.max(0,-px,px-tileSize), gapZ = Math.max(0,-pz,pz-tileSize);
+    if (gapX*gapX + gapZ*gapZ >= MEADOW_EDGE_DISTANCE ** 2) continue;
     if (clearance.length && wildsBuildSceneryClearedAt(clearance,px+ox,pz+oz,.55)) continue;
     const y = u+v <= 1
       ? positions[a+1]*(1-u-v) + positions[b+1]*v + positions[c+1]*u

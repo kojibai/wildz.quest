@@ -106,3 +106,39 @@ test("the first visible atlas draw advances its own prepared root once and waits
     if (mode !== "closed") component.unmount();
   }
 });
+
+test("returning to a retained world restarts the next draw exactly once, without replaying time away", async () => {
+  const { observeWildsWorldVisibility } = await import("../src/features/play/wilds-first-frame");
+  const page = Object.assign(new EventTarget(), { visibilityState:"visible" });
+  const host = new EventTarget();
+  const calls:string[]=[];
+  let lost=false;
+  const root = {
+    clock:{elapsedTime:37.25}, internal:{active:true}, frameloop:"always",
+    gl:{xr:{isPresenting:false},getContext:()=>({isContextLost:()=>lost})},
+    setFrameloop(mode:string) { calls.push(mode); this.frameloop=mode; this.clock.elapsedTime=0; },
+    invalidate(){calls.push("draw");}
+  };
+  const stop=observeWildsWorldVisibility(()=>root as unknown as ReturnType<Parameters<typeof observeWildsWorldVisibility>[0]>,
+    page as unknown as Document, host as unknown as Window);
+  const change=(state:string)=>{page.visibilityState=state;page.dispatchEvent(new Event("visibilitychange"));};
+  change("hidden");
+  host.dispatchEvent(new Event("pagehide"));
+  host.dispatchEvent(new Event("pageshow"));
+  assert.deepEqual(calls,["never"]);
+  change("visible");
+  host.dispatchEvent(new Event("pageshow"));
+  assert.deepEqual(calls,["never","always","draw"]);
+  assert.equal(root.clock.elapsedTime,37.25);
+  root.frameloop="never";
+  change("hidden");change("visible");
+  assert.equal(calls.length,3,"modal or pending preparation stays suspended");
+  root.frameloop="always";
+  change("hidden");lost=true;change("visible");
+  assert.equal(calls.length,4);
+  assert.equal(root.frameloop,"never","context restoration belongs to graphics lifecycle");
+  stop();
+  root.frameloop="always";lost=false;
+  change("hidden");change("visible");
+  assert.equal(calls.length,4);
+});

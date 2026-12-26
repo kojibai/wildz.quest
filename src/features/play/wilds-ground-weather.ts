@@ -239,7 +239,8 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal, -vViewPosition, (grain * .016 + .004 * grit * path + .009*shoulder - .013 * rut) * (1. - .76 * cover));
+      normal = wildsRelief(normal, -vViewPosition, ((grain * .016 + .004 * grit * path + .009*shoulder - .013 * rut)
+        * (1. - .76 * cover) - .004*hollow + .007*salt) * (1. - .56*film));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);

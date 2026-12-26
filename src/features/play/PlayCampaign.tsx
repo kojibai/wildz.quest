@@ -195,7 +195,7 @@ import { friendlyWildsGameplayError, isWildsTemporalContinuityError } from "@/fe
 import { kaiTransition, projectKaiWorldExpression, type KaiWorldExpression } from "@/features/play/kai-moment-expression";
 import { WildzCommandInsight } from "@/features/play/WildzCommandInsight";
 import { cameraRelativeMovement, WILDS_MOVEMENT_REPEAT_MS, type WildsMovementMode } from "@/features/play/wilds-movement";
-import { createWildsNourishmentPlantPlacement, projectWildsNourishmentPick, wildsNourishmentApproach } from './wilds-nourishment-visuals';
+import { wildsPlantCleared, createWildsNourishmentPlantPlacement, projectWildsNourishmentPick, wildsNourishmentApproach } from './wilds-nourishment-visuals';
 import { resolveWildsContextAction } from "@/features/play/wilds-context-action";
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "@/features/play/wilds-creature-mandate";
 import { admitWildsGroveAction, previewWildsGroveAction, type WildsGroveActionKind } from "@/features/play/wilds-regenerative-grove";
@@ -343,7 +343,7 @@ import { recentTrailContact } from "./wilds-trail-guidance";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { sampleWildsTerrain, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
-import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
+import { wildsResourceCleared } from './wilds-resource-placements';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
 import { wildsSummitAt, prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
@@ -2459,7 +2459,7 @@ export function PlayCampaign({
   const nourishmentKaiUPulse = Math.max(kaiUPulse, state.playerNourishment?.lastKaiUPulse ?? 0, state.playerLivestock?.lastKaiUPulse ?? 0);
   const nourishmentPlayer = useMemo(() => ({ ...state.player, y: verticalReadout.layer === 'ground' ? state.siteSpace.position.y : verticalTraversalRef.current.worldY }), [state.player, state.siteSpace.position.y, verticalReadout]);
   const retiredClearanceSources=useMemo(()=>new Set(Object.values(livingWorld.snapshot?.buildingClearances??{}).flatMap(clearance=>clearance.sources.map(source=>source.sourceId))),[livingWorld.snapshot?.buildingClearances]);
-  const nourishmentPlants = useMemo(() => projectWildsNourishmentPlants({ player: nourishmentPlayer, radius: 28, kaiUPulse:nourishmentKaiUPulse, sourceStates: state.playerNourishment?.sources, spaceId: state.siteSpace.spaceId }).filter(plant=>!retiredClearanceSources.has(plant.sourceId)&&!wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],plant.position.x,plant.position.z,.7)), [nourishmentPlayer, nourishmentKaiUPulse, state.playerNourishment?.sources, state.siteSpace.spaceId,sitePhysical.sceneryClearance,retiredClearanceSources]);
+  const nourishmentPlants = useMemo(() => projectWildsNourishmentPlants({ player: nourishmentPlayer, radius: 28, kaiUPulse:nourishmentKaiUPulse, sourceStates: state.playerNourishment?.sources, spaceId: state.siteSpace.spaceId }).filter(plant=>!retiredClearanceSources.has(plant.sourceId)&&!wildsPlantCleared(plant,sitePhysical.sceneryClearance)), [nourishmentPlayer, nourishmentKaiUPulse, state.playerNourishment?.sources, state.siteSpace.spaceId,sitePhysical.sceneryClearance,retiredClearanceSources]);
   const animalsInView = useMemo(createWildsAnimalView, []);
   const wildAnimals = useMemo(() => animalsInView({ player: nourishmentPlayer, radius: 28, kaiUPulse:nourishmentKaiUPulse, sourceStates: state.playerLivestock?.animals, spaceId: state.siteSpace.spaceId }), [animalsInView, nourishmentPlayer, nourishmentKaiUPulse, state.playerLivestock?.animals, state.siteSpace.spaceId]);
   const ownedLivestock = useMemo(() => livingWorld.snapshot ? projectWildsOwnedLivestock(state.playerLivestock, livingWorld.snapshot, nourishmentKaiUPulse) : [], [state.playerLivestock, livingWorld.snapshot, nourishmentKaiUPulse]);
@@ -3390,7 +3390,7 @@ export function PlayCampaign({
     if (wanted && constructionSourcesNear(state.player).some(source=>{
       const {x,z}=source.position;
       if (source.kind!==wanted || Math.hypot(x-state.player.x,z-state.player.z)>5.5 ||
-        retiredClearanceSources.has(source.sourceId) || wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],x,z,.7)) return false;
+        retiredClearanceSources.has(source.sourceId) || wildsResourceCleared(source,sitePhysical.sceneryClearance)) return false;
       const harvested=livingWorld.snapshot?.harvestedSources[source.sourceId];
       return projectWildsResourceAvailability(source,{admittedHarvestedCapacity:harvested?.harvestedCapacity??0,
         lastHarvestKaiPulse:harvested?.lastHarvestKaiPulse??"0",currentKaiPulse:String(kaiUPulse)}).availableCapacity>0;
@@ -3642,7 +3642,7 @@ export function PlayCampaign({
       return hay;
     })() : constructionSourcesNear(state.player, projectWildsResourceRegion);
     for (const source of sources) {
-      if(retiredClearanceSources.has(source.sourceId)||wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;
+      if(retiredClearanceSources.has(source.sourceId)||wildsResourceCleared(source,sitePhysical.sceneryClearance))continue;
       const harvested = livingWorld.snapshot?.harvestedSources[source.sourceId];
       const availability = projectWildsResourceAvailability(source, {
         admittedHarvestedCapacity: harvested?.harvestedCapacity ?? 0,
@@ -4550,7 +4550,7 @@ export function PlayCampaign({
         for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const source of projectWildsResourceRegion(region.x+dx,region.z+dz,state.player.origin)){
           // A source outside the hand's horizontal reach cannot pass the 3D test.
           if (Math.abs(source.position.x - actor.x) > 3 || Math.abs(source.position.z - actor.z) > 3) continue;
-          if(retiredClearanceSources.has(source.sourceId)||wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;
+          if(retiredClearanceSources.has(source.sourceId)||wildsResourceCleared(source,sitePhysical.sceneryClearance))continue;
           if(intent==='use'&&equipmentControls?.toolMode==='axe'&&source.kind!=='timber'||intent==='use'&&equipmentControls?.toolMode==='pickaxe'&&source.kind!=='stone')continue;
           const harvested=livingWorld.snapshot?.harvestedSources[source.sourceId],available=projectWildsResourceAvailability(source,{admittedHarvestedCapacity:harvested?.harvestedCapacity??0,lastHarvestKaiPulse:harvested?.lastHarvestKaiPulse??'0',currentKaiPulse:String(actionKai)});
           const family = source.requirements.creature;

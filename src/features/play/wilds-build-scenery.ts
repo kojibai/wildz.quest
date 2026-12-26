@@ -41,9 +41,15 @@ export function wildsBuildSceneryClearedAt(footprints: readonly WildsBuildScener
   return false;
 }
 
+/** Resource markers and attached fruit share the clearance of the parent
+ * obstacle. A small point test can survive where the canopy was removed. */
+export function wildsObstacleCleared(obstacle: WildsTerrainObstacle, footprints: readonly WildsBuildSceneryFootprint[]) {
+  return footprints.length > 0 && isWildsNaturalSceneryId(obstacle.id)
+    && wildsBuildSceneryClearedAt(footprints, obstacle.position.x, obstacle.position.z,
+      obstacle.kind === 'tree' ? Math.max(obstacle.radius, obstacle.visualScale * 1.4) : obstacle.radius);
+}
+
 export function filterWildsBuildScenery(obstacles: readonly WildsTerrainObstacle[], footprints: readonly WildsBuildSceneryFootprint[]) {
   if (!footprints.length) return obstacles;
-  return obstacles.filter(obstacle => !isWildsNaturalSceneryId(obstacle.id)
-    || !wildsBuildSceneryClearedAt(footprints,obstacle.position.x,obstacle.position.z,
-      Math.max(obstacle.radius,obstacle.kind==='tree'?obstacle.visualScale*1.4:obstacle.radius)));
+  return obstacles.filter(obstacle => !wildsObstacleCleared(obstacle, footprints));
 }

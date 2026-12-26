@@ -71,3 +71,25 @@ test('swim and flight camera shorten the shifted sightline, then ease only outwa
   for(let i=0;i<60;i++)pose(1);
   assert.equal(arm.fraction,1);
 });
+
+test('repeated orbit rays keep easing, and changes to ground, banks or the view take effect immediately',()=>{
+  const physical=admitWildsDiscoveryPhysicalNeighborhood(0,0);
+  const empty=prepareWildsSiteRuntime({...physical,mountainFields:[]});
+  const filled=prepareWildsSiteRuntime(physical);
+  const space='wildz.space.outer.v1', target={x:0,y:.9,z:0};
+  const arm={fraction:1,delta:1/60,checkBanks:true,allowLift:true};
+  const origin={x:0,y:30,z:0};
+  for(const current of [empty,filled,empty]) {
+    for(const [x,y,z,banks] of [[2,-50,3,true],[2,-50,3,false],[2,-50,3,true],[2,1,3,true],[3,1,2,true]] as const) {
+      arm.checkBanks=banks;
+      for(let frame=0;frame<4;frame++){
+        const actual={x,y,z}, expected={...actual}, reference={...arm};
+        writeWildsMountainCameraPosition(actual,current,space,origin,target,arm);
+        writeWildsMountainCameraPosition(expected,current,space,origin,target,reference);
+        assert.deepEqual(actual,expected);
+        assert.equal(arm.fraction,reference.fraction);
+      }
+    }
+    origin.x+=1;
+  }
+});

@@ -114,6 +114,21 @@ export function wildsPelvisDrop(left: number, right: number, reach: number) {
 type Ground = (x: number, z: number) => number;
 export type WildsFootSurface = (x: number, z: number, visibleLoam?: Ground, floor?: number) => number;
 
+/** A descending boot can hit the uphill face before the body reaches the
+ * landing height. Use only the clearance already supplied by traversal. */
+export function wildsLandingApproach(velocity: number | undefined, offset: number) {
+  return velocity !== undefined && velocity < 0 && offset >= 0 && offset <= .25;
+}
+
+/** Positive correction extends the leg, negative correction bends the knee.
+ * A cliff limits extension. The same limit on flexion buried the uphill
+ * boot as the pelvis settled to reach its downhill partner. */
+export function wildsAnkleCorrection(gap: number, compression: number, scale: number,
+  lift: number, target: number, descending: boolean) {
+  const delta = (gap + compression) / scale - lift;
+  return Math.max(Math.min(0, .22 - target), -.26, Math.min(descending ? 0 : .11, delta));
+}
+
 // Use actual vertices of the 12 x 8 boot, including the flattened sole,
 // tapered heel and widened toe. Bake the mesh's scale and offset once.
 // Both ankles can stand on flat dirt while the outside of a boot

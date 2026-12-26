@@ -2,7 +2,9 @@ import type { WildsNourishmentPlant, projectWildsNourishmentPlants } from './wil
 import { projectWildsTreePart } from './wilds-tree-structure';
 import type { projectWildsObstaclePlacement } from './wilds-terrain-obstacles';
 import type { WildsResourceBodyProjection } from './wilds-work-presentation';
+import { wildsBuildSceneryClearedAt, wildsObstacleCleared, type WildsBuildSceneryFootprint } from './wilds-build-scenery';
 import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
+import { WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { createWildsResourcePlacementProjector } from './wilds-resource-placements';
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
@@ -16,6 +18,25 @@ export type WildsNourishmentPlantRenderRow = Readonly<{
   tree?: TreePlacement;
 }>;
 
+type ParentTree = ReturnType<typeof wildsTerrainObstaclesForTile>[number];
+const parents = new WeakMap<WildsNourishmentPlant["position"], ParentTree>();
+function fruitTree(plant: WildsNourishmentPlant) {
+  const p = plant.position;
+  if (!plant.terrainTreeId || Math.hypot(p.x,p.z) < 13.6) return;
+  const prior = parents.get(p);
+  if (prior?.id === plant.terrainTreeId) return prior;
+  const tree = wildsTerrainObstaclesForTile(Math.floor(p.x/WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z/WILDS_TERRAIN_TILE_SIZE),p.origin)
+    .find(item => item.kind === 'tree' && item.id === plant.terrainTreeId && item.position.x === p.x && item.position.z === p.z);
+  if (tree && Object.isFrozen(p)) parents.set(p,tree);
+  return tree;
+}
+
+export function wildsPlantCleared(plant: WildsNourishmentPlant, footprints?: readonly WildsBuildSceneryFootprint[]) {
+  if (plant.kind !== 'fruit-tree') return !!footprints?.length && wildsBuildSceneryClearedAt(footprints,plant.position.x,plant.position.z,.7);
+  const tree = fruitTree(plant);
+  return !tree || (!!footprints && wildsObstacleCleared(tree,footprints));
+}
+
 export function createWildsNourishmentPlantPlacement() {
   const project = createWildsResourcePlacementProjector();
   type Location = {
@@ -24,7 +45,7 @@ export function createWildsNourishmentPlantPlacement() {
   };
   let runtime: WildsSiteRuntimeProjection | undefined;
   let locations = new WeakMap<WildsNourishmentPlant['position'], Location>();
-  return (plant: WildsNourishmentPlantRenderRow['plant'], kai: number, harvested: WildsWorldProjection['harvestedSources'] | undefined, site?: WildsSiteRuntimeProjection) => {
+  return (plant: WildsNourishmentPlantRenderRow['plant'], kai: number, harvested: WildsWorldProjection['harvestedSources'] | undefined, site?: WildsSiteRuntimeProjection, center?: WildsSceneryCenter) => {
     const p = plant.position;
     // The generated position survives movement while distance, reach and crop
     // heads change. Only reuse geometry within the same physical projection.
@@ -35,14 +56,16 @@ export function createWildsNourishmentPlantPlacement() {
     let location = locations.get(p);
     if (!location || location.kind !== plant.kind || location.treeId !== plant.terrainTreeId) {
       const groundY = site ? wildsSiteRuntimeGroundY(site, 'wildz.space.outer.v1', p.x, p.z, p.y) : p.y;
-      const obstacle = plant.kind === 'fruit-tree'
-        ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE),p.origin).find(item => item.id === plant.terrainTreeId)
-        : undefined;
+      const obstacle = plant.kind === 'fruit-tree' ? fruitTree(plant) : undefined;
       location = {kind: plant.kind, treeId: plant.terrainTreeId, groundY, obstacle};
       if (Object.isFrozen(p)) locations.set(p, location);
     }
     const {groundY, obstacle} = location;
-    return { plant, groundY, tree: obstacle ? project([obstacle], harvested, kai, null).trees[0] : undefined, trunkRadius: obstacle?.radius ?? 0 };
+    const inView = !center || (Math.abs(Math.floor(p.x/WILDS_TERRAIN_TILE_SIZE)-center.x) <= WILDS_SCENERY_RADIUS
+      && Math.abs(Math.floor(p.z/WILDS_TERRAIN_TILE_SIZE)-center.z) <= WILDS_SCENERY_RADIUS);
+    const tree = obstacle && inView && !wildsPlantCleared(plant,site?.physical.sceneryClearance)
+      ? project([obstacle], harvested, kai, null).trees[0] : undefined;
+    return { plant, groundY, tree, trunkRadius: obstacle?.radius ?? 0 };
   };
 }
 

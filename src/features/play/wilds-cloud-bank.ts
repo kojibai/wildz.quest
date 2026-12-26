@@ -73,6 +73,9 @@ void main() {
   float towardSun = pow(max(0., dot(ray, uLight)), 6.);
   vec3 shade = mix(uZenith, uMist, .52) * (.67 - .24 * uRain);
   vec3 lit = mix(uMist, vec3(1.), .5 * (1. - uNight)) + uGlow * (.64 + towardSun * .68);
+  // Diffuse skylight lifts the shaded core in fair weather. Heavy
+  // banks retain a cooler base. Calculate once per ray.
+  vec3 skylight = uZenith * (.13 * (1. - uRain) * (1. - uNight));
   vec4 sum = vec4(0.);
   float depthMoment = 0.;
   for (int i=0; i<CLOUD_STEPS; ++i) {
@@ -88,7 +91,7 @@ void main() {
     // Dense cores cool in self-shadow. On the sun-facing edge a thin
     // illuminated layer scatters through the bank. Reuse the same ray taps.
     float wisp = 1. - smoothstep(.0,.12,density);
-    vec3 interior = shade * mix(vec3(.79,.86,.98),vec3(1.),rim);
+    vec3 interior = (shade + skylight * (1.-wisp)) * mix(vec3(.79,.86,.98),vec3(1.),rim);
     float silver = towardSun * wisp * (.46 + rim * .42);
     vec3 color = mix(interior, lit, rim) + uGlow * silver;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;

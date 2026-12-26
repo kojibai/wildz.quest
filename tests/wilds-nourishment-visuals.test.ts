@@ -153,3 +153,49 @@ test('a changing plant neighborhood moves only departing slots and keeps fruit p
   for(let i=0;i<96;i++) assert.ok(mesh.instanceMatrix.updateRanges.some(r=>r.start<=i && i<r.start+r.count));
   mesh.dispose();
 });
+
+test("the cleared tree at the climbing summit has no fruit, pick or timber marker", async () => {
+  const { admitWildsDiscoveryPhysicalNeighborhood } = await import('../src/features/play/wilds-discovery-sites');
+  const { prepareWildsSiteRuntime } = await import('../src/features/play/wilds-site-runtime');
+  const { projectWildsNourishmentPlants } = await import('../src/features/play/wilds-nourishment');
+  const { wildsResourceCleared } = await import('../src/features/play/wilds-resource-placements');
+  const { filterWildsBuildScenery, wildsBuildSceneryClearedAt } = await import('../src/features/play/wilds-build-scenery');
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(54,-361);
+  const site = prepareWildsSiteRuntime(physical);
+  const player = {x:6952,z:-46124};
+  const kaiUPulse = 10000001;
+  const plants = projectWildsNourishmentPlants({player,radius:28,kaiUPulse});
+  const placement = visuals.createWildsNourishmentPlantPlacement();
+  const clear = physical.sceneryClearance!;
+  let hidden = 0, visible = 0;
+  for (const plant of plants) {
+    if (plant.kind !== "fruit-tree") continue;
+    const {x,z} = plant.position;
+    const tx=Math.floor(x/12), tz=Math.floor(z/12);
+    const parent = wildsTerrainObstaclesForTile(tx,tz).find(tree => tree.id===plant.terrainTreeId)!;
+    const removed = filterWildsBuildScenery([parent],clear).length===0;
+    const row = placement(plant,kaiUPulse,undefined,site);
+    assert.equal(visuals.wildsPlantCleared(plant,clear),removed);
+    assert.equal(wildsResourceCleared(projectWildsResourceSourceForObstacle(parent),clear),removed);
+    assert.equal(Boolean(row.tree),!removed);
+    if (removed) {
+      hidden++;
+      assert.equal(visuals.projectWildsNourishmentPick(row,player),null);
+    } else {
+      visible++;
+      assert.equal(projectWildsFruitAttachments(plant,row.tree!,plant.remaining).length,plant.remaining);
+      assert.equal(placement(plant,kaiUPulse,undefined,site,{x:tx+3,z:tz}).tree,undefined);
+      assert.equal(placement(plant,kaiUPulse,undefined,site,{x:tx+2,z:tz}).tree,row.tree);
+    }
+    if (plant.distance < 1) {
+      assert.equal(plant.remaining,3);
+      assert.equal(wildsBuildSceneryClearedAt(clear,x,z,.7),false);
+      assert.ok(removed);
+      const intact = prepareWildsSiteRuntime({...physical,sceneryClearance:[]});
+      assert.ok(placement(plant,kaiUPulse,undefined,intact).tree);
+      assert.equal(placement(plant,kaiUPulse,undefined,site).tree,undefined);
+    }
+  }
+  assert.ok(plants.some(p=>p.kind==='fruit-tree'&&p.distance<1));
+  assert.ok(hidden>0 && visible>0);
+});

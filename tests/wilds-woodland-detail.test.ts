@@ -48,7 +48,7 @@ test("shrubs and trunks stay inside their geometry budgets with closed cut ends"
   trunk.dispose();
 });
 
-test("the meadow and flower beds share identical grass programs with separate edge falloff", async () => {
+test("meadow roots never rise on approach and only the distant meadow fringe thins", async () => {
   const {createWildsFoliageBreeze} = await import("../src/features/play/use-wilds-foliage-breeze");
   const breeze = createWildsFoliageBreeze();
   function program(compile: THREE.Material["onBeforeCompile"]) {
@@ -61,6 +61,67 @@ test("the meadow and flower beds share identical grass programs with separate ed
   assert.equal(close.vertexShader,field.vertexShader);
   assert.equal(close.fragmentShader,field.fragmentShader);
   assert.equal(close.uniforms.uWildsTracks,field.uniforms.uWildsTracks);
-  assert.equal(field.uniforms.uCoverDrop!.value,0);
-  assert.ok(close.uniforms.uCoverDrop!.value>.5);
+  assert.equal(field.uniforms.uMeadowFringe!.value,0);
+  assert.equal(close.uniforms.uMeadowFringe!.value,1);
+  assert.doesNotMatch(close.vertexShader,/uCoverDrop|mvPosition\.y\s*[-+]=/);
+  assert.match(close.vertexShader,/smoothstep\(324\.00, 552\.25, dot\(root,root\)\)/);
+  assert.match(close.fragmentShader,/diffuseColor\.a -= vMeadowFringe;\s*#include <alphatest_fragment>/);
+});
+
+test("a full meadow keeps every visible tuft across straight and diagonal tile boundaries", async () => {
+  const { placeMeadowCover, MEADOW_EDGE_DISTANCE, MEADOW_INSTANCE_CAPACITY } = await import("../src/features/play/wilds-meadow-cover");
+  const { wildsTerrainSurfaceTint } = await import("../src/features/play/wilds-place-presentation");
+  const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial(),MEADOW_INSTANCE_CAPACITY);
+  for (const segments of [6,8]) {
+    const geometry = new THREE.BufferGeometry();
+    const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    const cells = 5*segments, spacing = 12/segments;
+    const tint = wildsTerrainSurfaceTint("grass");
+    for (let z=0; z<=cells; z++) for (let x=0; x<=cells; x++) {
+      positions.push(x*spacing,0,z*spacing);
+      colors.push(...tint);
+      if (x<cells && z<cells) {
+        const a = z*(cells+1)+x, b = a+cells+1;
+        indices.push(a,b,a+1,b,a+1,b+1);
+      }
+    }
+    geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+    geometry.setIndex(indices);
+    function read(x: number,z: number,px: number,pz: number) {
+      placeMeadowCover(mesh,geometry,x,z,2,[]);
+      assert.ok(mesh.count>9*segments**2 && mesh.count<MEADOW_INSTANCE_CAPACITY);
+      const visible = new Map<string,{dx:number;dz:number;pose:number[]}>();
+      const matrix = new THREE.Matrix4();
+      for (let i=0; i<mesh.count; ++i) {
+        mesh.getMatrixAt(i,matrix);
+        const m = matrix.elements;
+        const dx = m[12]+x*12-px, dz = m[14]+z*12-pz;
+        if (Math.hypot(dx,dz)<MEADOW_EDGE_DISTANCE) {
+          const cell = Math.floor((dx+px)/spacing)+","+Math.floor((dz+pz)/spacing);
+          assert.ok(!visible.has(cell));
+          visible.set(cell,{dx,dz,pose:m.slice(0,12)});
+        }
+      }
+      return visible;
+    }
+    for (const [x,z] of [[1,0],[0,-1],[1,-1],[-1,1]]) {
+      const px=6+6*x, pz=6+6*z;
+      const before = read(0,0,px,pz);
+      assert.ok(before.size>400);
+      const after = read(x,z,px,pz);
+      assert.equal(after.size,before.size);
+      for (const [cell,root] of before) {
+        const moved = after.get(cell);
+        assert.ok(moved);
+        // Tile-local positions are uploaded as Float32, including at 36 m.
+        assert.ok(Math.hypot(moved.dx-root.dx,moved.dz-root.dz)<.000004);
+        assert.deepEqual(moved.pose,root.pose);
+      }
+    }
+    geometry.dispose();
+  }
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  mesh.dispose();
 });

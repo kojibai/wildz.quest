@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { wildsStepClearance, wildsWalkingFootLift } from "../src/features/play/wilds-explorer-gait";
-import { wildsSeamTilt, wildsSoleGap } from "../src/features/play/wilds-explorer-footing";
+import { wildsSeamTilt, wildsSoleGap, wildsAnkleCorrection, wildsLandingApproach } from "../src/features/play/wilds-explorer-footing";
 
 test("planted soles measure signed clearance against rotated steep ramps at world scale", () => {
   const boot = new THREE.SphereGeometry(1, 12, 8).getAttribute("position");
@@ -88,4 +88,24 @@ test("level ankles still meet a rising ridge under the outside edge of the right
   assert.ok(Math.abs(insetGap) < .008, String(insetGap));
   pose.elements[13] -= insetGap + .002;
   assert.ok(Math.abs(wildsSoleGap(pose.elements, x, z, floor, support) + .002) < 1e-6);
+});
+
+test("the first summit step clears the lip without extending the downhill leg over the cliff", () => {
+  // Initial right sole distance, scale and swing from the 5830, -34212 departure.
+  const scale = .8093, gap = -.1059, lift = .0245;
+  const delta = wildsAnkleCorrection(gap, .005, scale, lift, .7751, false);
+  assert.ok(delta < -.11);
+  assert.ok(Math.abs(gap - delta * scale - (lift * scale - .005)) < 1e-7);
+  assert.equal(wildsAnkleCorrection(3, .005, scale, 0, .5, false), .11);
+  assert.ok(.31 + wildsAnkleCorrection(-.8,.002,scale,0,.31,false) >= .22);
+});
+
+test("a falling knee absorbs uphill contact before landing with no downward reach into air", () => {
+  assert.equal(wildsLandingApproach(-30, .024), true);
+  assert.equal(wildsLandingApproach(-30, .51), false);
+  assert.equal(wildsLandingApproach(2, .024), false);
+  assert.equal(wildsLandingApproach(undefined, 0), false);
+  const delta = wildsAnkleCorrection(-.17, .002, .81, 0, .61, true);
+  assert.ok(Math.abs(-.17 - .81 * delta + .002) < 1e-7);
+  assert.equal(wildsAnkleCorrection(.062,.002,.81,0,.61,true),0);
 });
