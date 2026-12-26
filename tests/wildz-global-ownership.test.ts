@@ -269,6 +269,18 @@ test("restoring into another keeper preserves the old Vault until the exact nati
   assert.deepEqual(await read(former), before, "a signed append for a different predecessor cannot prune this card");
   const nextInspection = await codec.inspect({bytes: successorBytes, mimeType: "application/json"});
   const issued = readWildzArtifactCrewCustody(nextInspection);
+  const {recoverWildzTransferPredecessors} = await import("../src/features/identity/wildz-transfer-memory");
+  const recover = (open: Parameters<typeof recoverWildzTransferPredecessors>[4]) =>
+    recoverWildzTransferPredecessors(former.actorId, null, [card], issued, open);
+  assert.deepEqual(await recover(async () => null), []);
+  assert.deepEqual(await recover(async () => ({...old.crewCustody!})), []);
+  assert.deepEqual(await recover(async () => issued), []);
+  assert.deepEqual(await recover(async digest => {
+    assert.equal(digest, priorSha);
+    return readWildzArtifactCrewCustody(await codec.inspect({bytes: priorBytes, mimeType: "application/json"}));
+  }), [card.id], "the exact delivered predecessor works without importing it into a fresh Vault");
+  assert.deepEqual(await recoverWildzTransferPredecessors(former.actorId, old.crewCustody, [card], issued,
+    async () => assert.fail("never replace or reread an existing predecessor")), []);
   assert.deepEqual(transferredWildzCrewAssetIds(old.crewCustody, [card], {...issued!}), [], "a copied token has no admission");
   const transferred = await restore(successorBytes);
   assert.deepEqual(transferred.playState.inventory.find(asset => asset.id === card.id)?.proof, before.playState.inventory.find(asset => asset.id === card.id)?.proof);

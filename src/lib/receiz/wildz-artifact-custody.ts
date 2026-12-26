@@ -246,27 +246,32 @@ export async function downloadAndReopenWildzArtifact(
   artifact: ReceizSealedArtifact,
   port: WildzArtifactPort
 ): Promise<WildzAdmittedArtifact> {
-  let evidence;
-  try {
-    evidence = await port.download(artifact);
-  } catch {
-    throw new Error("wildz_artifact_download_failed");
+  // SDK download dispatches a browser save. A route already holds the Blob
+  // and must reopen those bytes even when there is no browser document.
+  if (typeof document !== "undefined") {
+    let evidence;
+    try {
+      evidence = await port.download(artifact);
+    } catch {
+      throw new Error("wildz_artifact_download_failed");
+    }
+    if (!evidence.ok || evidence.size !== artifact.artifact.size
+      || evidence.artifactSha256 !== artifact.artifactSha256) {
+      throw new Error("wildz_artifact_download_digest_mismatch");
+    }
   }
-  const artifactBytes = new Uint8Array(await artifact.artifact.arrayBuffer());
-  const artifactSha256 = await sha256WildzArtifactBytes(artifactBytes);
-  if (!evidence.ok
-    || evidence.size !== artifactBytes.byteLength
-    || evidence.artifactSha256 !== artifact.artifactSha256
-    || artifactSha256 !== artifact.artifactSha256) {
+  const admitted = await openWildzArtifact(artifact.artifact, artifact.filename, port).catch(cause => {
+    if (cause instanceof Error && cause.message === "wildz_artifact_digest_mismatch")
+      throw Error("wildz_artifact_download_digest_mismatch");
+    throw cause;
+  });
+  if (admitted.artifactSha256 !== artifact.artifactSha256 || admitted.artifactBytes.length !== artifact.artifact.size) {
     throw new Error("wildz_artifact_download_digest_mismatch");
   }
-  const admitted = await openWildzArtifact(
-    new Blob([strictArrayBuffer(artifactBytes)], { type: artifact.mimeType }),
-    artifact.filename,
-    port
-  );
   if (admitted.compatibility !== "current-native"
-    || admitted.artifactSha256 !== artifact.artifactSha256
+    || admitted.ownerReceizId !== artifact.continuity.ownerReceizId
+    || admitted.claimId !== artifact.continuity.claimId
+    || admitted.recordId !== artifact.continuity.recordId
     || admitted.payloadSha256 !== artifact.payloadSha256) {
     throw new Error("wildz_artifact_round_trip_failed");
   }

@@ -1,7 +1,7 @@
 import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
 import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { wildzUploadCardRootDigest } from "../../lib/receiz/wildz-upload-ownership";
-import { wildzCrewOwnershipWitnesses, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
+import { transferredWildzCrewAssetIds, wildzCrewCustodySources, wildzCrewOwnershipWitnesses, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "../play/admitted-inventory";
 import type { PortableCardAsset } from "../play/portable-card";
 import { prepareWildzInventoryMemory, readWildzInventoryMemoryHead, wildzInventoryMemoryKey } from "./wildz-inventory-memory";
@@ -47,6 +47,32 @@ export function followsTransfer(held: TransferStep, next: TransferStep) {
   return held.source === next.source && held.object === next.object && held.head === next.prior
     && sameWildzPlayerCoordinate(held.to, next.from)
     && (next.source === "subject" || next.predecessor === held.artifact && next.count === held.count! + 1);
+}
+
+// A pre-transfer Identity Record may carry the card without the standalone
+// bearer. Reopen its exact predecessor without importing it into the Vault.
+// Never substitute a different predecessor for custody already held here.
+export async function recoverWildzTransferPredecessors(
+  owner: string, held: WildzCrewCustody | null | undefined, cards: readonly PortableCardAsset[],
+  successor: WildzCrewCustody | null, open: (digest: string) => Promise<WildzCrewCustody | null>
+) {
+  const known = new Set(wildzCrewCustodySources(held).flatMap(source => source.assetIds));
+  const missing = new Map<string, PortableCardAsset[]>();
+  const steps = nativeTransferSteps(successor, cards);
+  for (const card of cards) {
+    const step = steps.get(card.id);
+    if (!step?.predecessor || known.has(card.id) || !sameWildzPlayerCoordinate(step.from, owner)) continue;
+    const group = missing.get(step.predecessor) ?? [];
+    group.push(card);
+    missing.set(step.predecessor, group);
+  }
+  const lost: string[] = [];
+  for (const [digest, group] of missing) {
+    const prior = await open(digest);
+    if (prior && sameWildzPlayerCoordinate(prior.owner, owner))
+      lost.push(...transferredWildzCrewAssetIds(prior, group, successor));
+  }
+  return lost;
 }
 
 // A single sparse probe on a normal large Vault. Never open unrelated cards.

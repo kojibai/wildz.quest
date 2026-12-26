@@ -243,3 +243,38 @@ test("resource descriptors never reach a native creature claim",async()=>{
  const receiver=createWildsWalletBearerGiftController(f.input);
  assert.equal((await receiver.acceptSource(resourceLeg,f.descriptor,authority)).status,"pending");assert.equal(f.claims,0);
 });
+
+test("fresh-device recovery cannot retire a card from delivery messages without verified approvals", async () => {
+  const {recoverDeliveredWildsGifts} = await import("../src/features/play/wallet/wilds-wallet-gift-restore");
+  const {createWildsWalletGiftAgreement} = await import("../src/features/play/wallet/wilds-wallet-trade");
+  const {createWildsWalletStagedTradePlan} = await import("../src/features/play/wallet/wilds-wallet-staged-trade-types");
+  const {readTransferMemory} = await import("../src/features/identity/wildz-transfer-memory");
+  const database = createMemoryWildzContinuityDatabase();
+  const plan = createWildsWalletStagedTradePlan(createWildsWalletGiftAgreement(leg.senderHandle, leg.request));
+  const gift = plan.legs[0]!;
+  assert.equal(gift.kind, "asset");
+  const f = await fixture();
+  const {descriptor} = await verifyWildsWalletBearerGiftSource({leg: gift, original: f.original,
+    projectionOriginal: f.projectionOriginal, artifacts: f.artifacts, assertSelection: async () => {}});
+  const message = (outgoing: boolean, context: unknown) => ({
+    senderHandle: outgoing ? leg.senderHandle : leg.recipientHandle,
+    recipientHandle: outgoing ? leg.recipientHandle : leg.senderHandle, context
+  }) as import("../src/features/play/wilds-messenger-core").WildsDirectMessage;
+  const approval = (outgoing: boolean) => message(outgoing, {kind:"trade-staged-approval", plan,
+    approval: {keyId:"key:alice", ownerHandle: outgoing ? leg.senderHandle : leg.recipientHandle,
+      sourceHeads: outgoing ? [descriptor] : [], evidence:{}}});
+  const route = {tradeId: plan.tradeId, legId: gift.legId};
+  const source = message(true, {...route, kind:"trade-bearer-source", original:f.original, projectionOriginal:f.projectionOriginal, originProof:{}});
+  const accepted = message(false, {...route, kind:"trade-bearer-accepted", original:f.successor, sourceArtifactSha256:f.original.artifactSha256});
+  let reads = 0, releases = 0;
+  const input = {database, owner: leg.senderHandle, keyId:"key:alice", current: () => true, custody: () => null,
+    card: () => { reads++; return creature; }, release: () => { releases++; }};
+  const messages = [accepted, approval(false), approval(true), source];
+  await recoverDeliveredWildsGifts({...input, messages, current: () => false});
+  await recoverDeliveredWildsGifts({...input, messages: messages.slice(0, 3)});
+  assert.equal(reads, 0);
+  await recoverDeliveredWildsGifts({...input, messages});
+  assert.equal(reads, 1);
+  assert.equal(releases, 0);
+  assert.equal((await readTransferMemory(database, [creature])).heads.size, 0);
+});

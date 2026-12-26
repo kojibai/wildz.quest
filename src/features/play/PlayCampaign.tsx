@@ -1660,6 +1660,27 @@ export function PlayCampaign({
     });
   }, [walletReadIdentityKey, walletTradeOwnerHandle, ownerReceizId, readTradeConversations, sendBearerGift, sendResourceSource, walletObservationEpoch, walletIdentityKey]);
   walletAssetPortRuntimeRef.current = walletAssetPort?.openRuntime ?? null;
+  useEffect(() => {
+    const owner = walletTradeOwnerHandle, keyId = walletReadIdentityKey;
+    if (!owner || !keyId || !sameWildzPlayerCoordinate(owner, ownerReceizId)) return;
+    const threads = messenger.conversations.filter(thread => thread.messages.some(m =>
+      m.context?.kind === "trade-bearer-accepted" && sameWildzPlayerCoordinate(m.recipientHandle, owner)));
+    if (!threads.length) return;
+    let active = true;
+    void import("./wallet/wilds-wallet-gift-restore").then(({recoverDeliveredWildsGifts}) =>
+      recoverDeliveredWildsGifts({
+        database: walletObservationDatabase, owner, keyId,
+        messages: threads.flatMap(thread => thread.messages),
+        current: () => active && walletTradeIdentityRef.current.keyId === keyId
+          && walletTradeIdentityRef.current.ownerHandle === owner
+          && walletTradeIdentityRef.current.incarnation === (walletObservationEpoch ?? "legacy"),
+        custody: () => walletSourceLive.current.crewCustody,
+        card: id => walletSourceLive.current.state.inventory.find(card => card.id === id),
+        release: card => setState(current => current.inventory.includes(card)
+          ? applyWildsInput(current, {type: "transfer-card-out", assetId: card.id}) : current)
+      })).catch(() => { /* Retry when private delivery resumes. */ });
+    return () => { active = false; };
+  }, [messenger.conversations, ownerReceizId, walletTradeOwnerHandle, walletReadIdentityKey, walletObservationEpoch]);
   const walletSourceStore = useMemo(() => {
     if (!walletAssetPort || !walletReadIdentityKey || !walletTradeOwnerHandle) return null;
     return createWildsWalletResourceProjectionStoreV128({actorId: walletIdentityKey, keyId: walletReadIdentityKey, ownerHandle: walletTradeOwnerHandle, incarnation: walletObservationEpoch ?? "legacy",

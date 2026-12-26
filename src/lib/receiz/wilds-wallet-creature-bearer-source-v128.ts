@@ -12,7 +12,8 @@ import { matchesWildzOwnedCardExport } from "./wildz-owned-card-export";
 import { openWildzSealedCard } from "./wildz-sealed-card";
 import { unpackWildzCardSealPayload, packWildzCardSealPayload } from "./wildz-card-seal-payload";
 import { prepareWildsPortableDocumentV128 } from "./wilds-portable-document-v128";
-import { verifyWildsResourceCardOriginProofV128, type createWildsResourcePackageExchangeV128, type WildsResourceSourceProofV128 } from "./wilds-resource-exchange-v128";
+import { verifyWildsResourceCardOriginProofV128, verifyWildsResourceSourceProofV128, type createWildsResourcePackageExchangeV128, type WildsResourceSourceProofV128 } from "./wilds-resource-exchange-v128";
+import { restoreWildsResourceSourceReferenceV128 } from "./wilds-resource-source-archive-v128";
 import { admitWildsWalletBearerOriginal, openWildsWalletBearerOriginal, readWildsWalletCreatureProjectionV128, type WildsWalletBearerGiftLeg, type WildsWalletBearerSelectionVerifier } from "../../features/play/wallet/wilds-wallet-bearer-gift-proof";
 import { isVerifiedWildzCardDescendant } from "./wildz-card-descendant";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
@@ -136,6 +137,22 @@ export async function readWildsWalletCreatureBearerV128(original: ReceizPortable
   const origin = await verifyWildsResourceCardOriginProofV128(sdk, originProof, { applicationId, assetId: card.id, payloadSha256: payload.payloadSha256, provenanceRoot: payload.provenanceRoot, original: sourceOriginal });
   assertCreatureOrigin(opened, origin);
   return { ...opened, origin };
+}
+
+/** Historical evidence for an already accepted outbound gift. This returns no
+ * current custody, authority or spendable selection. Sending and accepting
+ * still require the live source checks in readWildsWalletCreatureBearerV128. */
+export async function verifyWildsPastGiftOrigin(source: WildsWalletBearerGiftSource, sdk: ReceizClient, applicationId: string) {
+  const opened = await readWildsWalletCreaturePayloadV128(source.original, sdk);
+  const proof = (source.originProof as {schema?: string})?.schema === "wildz.resource-source-reference.v128"
+    ? await restoreWildsResourceSourceReferenceV128(sdk, source.originProof)
+    : source.originProof as WildsResourceSourceProofV128;
+  const history = await verifyWildsResourceSourceProofV128(sdk, proof, {
+    applicationId, historical: true, original: opened.sourceOriginal
+  });
+  const origin = history.state.cardOrigins[opened.card.id];
+  if (!origin) throw Error("The creature origin is missing from the carried history.");
+  assertCreatureOrigin(opened, origin);
 }
 
 type OpenedCreature = Awaited<ReturnType<typeof readWildsWalletCreaturePayloadV128>>;

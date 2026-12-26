@@ -1708,26 +1708,34 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           removeLostVaultAssets(released);
           for (const id of released) pending.delete(id);
         }
-        if (!pending.size || !current.crewCustody) return;
+        if (!pending.size) return;
+        const openSource = async (sha: string) => {
+          if (!isCurrent()) return null;
+          const source = await defaultWildzProofSourceRepository.read(sha);
+          if (!source || !isCurrent()) return null;
+          const artifact = source.artifact;
+          const file = new File([receizBase64UrlDecode(artifact.exactBytesB64u).slice().buffer], artifact.filename, { type: artifact.mimeType });
+          const { inspection } = await prepareWildzRestore(file);
+          return readWildzArtifactCrewCustody(inspection);
+        };
         const seen=new Set<string>();
         const examine=async(sha:string)=>{
           if(!isCurrent() || !pending.size || seen.has(sha))return;
           seen.add(sha);
           try {
-            const source = await defaultWildzProofSourceRepository.read(sha);
-            if (!source || !isCurrent()) return;
-            const artifact = source.artifact;
-            const file = new File([receizBase64UrlDecode(artifact.exactBytesB64u).slice().buffer], artifact.filename, { type: artifact.mimeType });
-            const { inspection } = await prepareWildzRestore(file);
-            if (!isCurrent()) return;
+            const successor = await openSource(sha);
+            if (!successor || !isCurrent()) return;
             const live = continuityRef.current;
             if (!live?.playState) return;
-            const lost = transferredWildzCrewAssetIds(live.crewCustody, live.playState.inventory.filter(card => pending.has(card.id)),
-              readWildzArtifactCrewCustody(inspection));
+            const cards = live.playState.inventory.filter(card => pending.has(card.id));
+            const lost = transferredWildzCrewAssetIds(live.crewCustody, cards, successor);
+            const {nativeTransferSteps, retainTransferredCard, recoverWildzTransferPredecessors} = await import("../identity/wildz-transfer-memory");
+            if (lost.length < cards.length) lost.push(...await recoverWildzTransferPredecessors(
+              live.session.actorId, live.crewCustody, cards, successor, openSource));
+            if (!isCurrent() || continuityRef.current?.crewCustody !== live.crewCustody) return;
             if (!lost.length) return;
-            const {nativeTransferSteps, retainTransferredCard} = await import("../identity/wildz-transfer-memory");
-            const steps = nativeTransferSteps(readWildzArtifactCrewCustody(inspection), live.playState.inventory);
-            for (const card of live.playState.inventory) {
+            const steps = nativeTransferSteps(successor, cards);
+            for (const card of cards) {
               const step = steps.get(card.id);
               if (step && lost.includes(card.id)) await retainTransferredCard(defaultContinuityDatabase, card, step);
             }

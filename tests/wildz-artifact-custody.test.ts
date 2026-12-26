@@ -124,6 +124,21 @@ test("download requires exact bytes and a successful reopen", async () => {
   );
 });
 
+test("server delivery reopens the issued Blob without dispatching a browser download and checks its continuity", async () => {
+  const value = await fixture();
+  const port: WildzArtifactPort = {
+    async verifyAndOpen(file) { assert.equal(file, value.sealedArtifact.artifact); return value.opened; },
+    async download() { assert.fail("browser-only download on the server"); }
+  };
+  const admitted = await downloadAndReopenWildzArtifact(value.sealedArtifact, port);
+  assert.deepEqual(admitted.artifactBytes, value.artifactBytes);
+  for (const field of ["claimId", "ownerReceizId", "recordId"]) {
+    const continuity = {...value.sealedArtifact.continuity, [field]: "another"};
+    await assert.rejects(downloadAndReopenWildzArtifact({...value.sealedArtifact, continuity}, port),
+      /wildz_artifact_round_trip_failed/);
+  }
+});
+
 test("the production adapter exposes only current v120 artifact custody operations", () => {
   const adapter = createReceizCommerceAdapter();
   const artifactOperations = adapter as unknown as Record<string, unknown>;
