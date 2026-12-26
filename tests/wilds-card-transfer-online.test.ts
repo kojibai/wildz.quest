@@ -168,3 +168,83 @@ describe("online proof-native card transfer", () => {
     assert.equal((await claimWildsCardTransfer({ authority: receiver, offer: legacy, rail: f.rail as never })).receipt.nextOwnerReceizId, receiver.ownerReceizId);
   });
 });
+
+it("rejects a valid card substituted into someone else's offer before the one-use claim", async () => {
+  const f = await fixture();
+  const offer = await issueWildsCardTransfer({authority: sender, card:f.card, targetHandle:receiver.profileHandle, rail:f.rail as never, currentKai:100});
+  const other = createOwnerBoundInitialPlayState(receiver.profileHandle).inventory[0]!;
+  await assert.rejects(claimWildsCardTransfer({authority:receiver, offer:{...offer,card:other}, rail:f.rail as never}), /subject_invalid/);
+  assert.equal(f.metrics().claims, 0);
+});
+
+it("SDK appends remove every sent card, survive cold replay and permit a real return", async () => {
+  const {createReceizLivingSubjectRuntime, RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST} = await import("@receiz/sdk");
+  const {resolveCardTransfers, retainClaimedCard} = await import("../src/lib/receiz/wilds-card-transfer-projection");
+  const {withoutTransferredCards} = await import("../src/features/identity/wildz-restore");
+  const {releasedWildzCardIds} = await import("../src/features/identity/wildz-transfer-memory");
+  const {createMemoryWildzContinuityDatabase} = await import("./support/memory-wildz-continuity-database");
+  const {sealCollectedCard} = await import("../src/features/play/portable-card");
+  const db = createMemoryWildzContinuityDatabase(), recipientDb = createMemoryWildzContinuityDatabase();
+  const runtime = createReceizLivingSubjectRuntime({registryDigest:RECEIZ_V123_REGISTRY_DIGEST, reducerDigest:RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST, initialKai:"100"});
+  const {senderVault, card} = await fixture();
+  const second = sealCollectedCard({formId:"mintcub-1",ownerReceizId:sender.profileHandle,encounterId:"second-transfer",capturedAt:"2026-08-23T20:00:01.000Z"});
+  const start = applyWildsInput(senderVault, {type:"import-card",asset:second});
+  const transfer = async (asset:typeof card, from:typeof sender, to:typeof sender) => {
+    const {subjectId} = await projectWildsCreatureSubjectAdmissionV122(asset, from.ownerReceizId);
+    if (from === sender) runtime.admitSubject({subjectId, proofObjectId:"proof:"+asset.id, subjectType:"wildz.creature", ownerReceizId:from.ownerReceizId});
+    const plan = runtime.bearer.previewTransfer({subjectId,policy:{recipientReceizId:to.ownerReceizId,openBearer:false,expiresAtKai:"50000",requiresRecipientAcceptance:true,priorOwnerConversationPolicy:"encrypted-evidence",inventoryDisposition:{}}});
+    const instrument = runtime.bearer.issueTransferInstrument({plan,ownerCapability:{receizId:from.ownerReceizId,capabilityDigest:"c".repeat(64)}});
+    const result = runtime.bearer.claimInstrument(instrument,{receizId:to.ownerReceizId,capabilityDigest:"a".repeat(64)});
+    assert.ok(result.ok);
+    const {receipt} = result;
+    const admission = {schema:"receiz.wilds.card-transfer-admission.v1" as const, card:asset,sourceHandle:from.profileHandle,targetHandle:to.profileHandle,subjectId,receipt,idempotent:false};
+    const context = {...admission,kind:"card-transfer",status:"claimed",...receipt};
+    return {admission, message:{senderHandle:to.profileHandle,recipientHandle:from.profileHandle,context} as unknown as import("../src/features/play/wilds-messenger-core").WildsDirectMessage};
+  };
+  const first = await transfer(card,sender,receiver), other = await transfer(second,sender,receiver);
+  const messages = [first.message,other.message];
+  const ids = [card.id,second.id];
+  const {createOwnerPublicWildzProfile} = await import("../src/features/profile/public-profile");
+  const {publishCurrentWildzProfile} = await import("../src/lib/receiz/wildz-profile-adapter");
+  const profileFor = (state:typeof start) => createOwnerPublicWildzProfile({username:sender.actorId,
+    displayName:"Sender", assets:state.inventory, raidEvents:state.raidEvents, hearttreeReceipts:state.hearttreeReceipts});
+  let visible = profileFor(start);
+  assert.equal(visible.vault.length,2);
+  const publish = (state:typeof start) => publishCurrentWildzProfile(profileFor(state), state.inventory,
+    async () => Response.json({ok:true,profile:visible}), {
+      confirmExisting:true,
+      transferredIds: missing => releasedWildzCardIds(db,sender.actorId,missing),
+      publishSourceProfile: async value => { visible = value; return value; }
+    });
+  const offline = async () => { throw Error("offline"); };
+  const open = async ({subjectId}:{subjectId:string}) => ({artifact: runtime.subjects.resolve(subjectId), viewer:sender.ownerReceizId});
+  assert.equal((await resolveCardTransfers(db,sender.profileHandle,messages,()=>true,offline))(start),start);
+  await assert.rejects(publish({...start,inventory:[]}), /publication_superseded/);
+  assert.equal(visible.vault.length,2);
+  await retainClaimedCard(recipientDb, first.admission);
+  const sent = (await resolveCardTransfers(db,sender.profileHandle,messages,()=>true,open))(start);
+  assert.ok(!sent.inventory.some(asset=>ids.includes(asset.id)));
+  assert.deepEqual(new Set(await releasedWildzCardIds(db,sender.actorId,ids)),new Set(ids));
+  await publish(sent);
+  assert.deepEqual(visible.vault,[]);
+  assert.equal(visible.activeCompanion,null);
+  assert.deepEqual(sent.discoveredCardIds,start.discoveredCardIds);
+  assert.deepEqual((await withoutTransferredCards(db,sender.actorId,start)).inventory,sent.inventory);
+  const {serializePlayState,restorePlayState} = await import("../src/features/play/game-state");
+  const cold = restorePlayState(serializePlayState(sent),sender.profileHandle);
+  assert.deepEqual(cold.inventory, []);
+  assert.deepEqual(cold.discoveredCardIds, start.discoveredCardIds);
+  const back = await transfer(card,receiver,sender);
+  const returned = (await resolveCardTransfers(db,sender.profileHandle,[back.message,...messages],()=>true,open))(sent);
+  assert.equal(returned.inventory.filter(c=>c.id===card.id).length,1);
+  assert.equal((await resolveCardTransfers(db,sender.profileHandle,messages,()=>true,offline))(returned),returned);
+  assert.deepEqual(await releasedWildzCardIds(db,sender.actorId,ids),[second.id]);
+  const third = { ...receiver, actorId:"third", profileHandle:"third.receiz.id", ownerReceizId:"receiz:third" };
+  const forwarded = await transfer(second, receiver, third);
+  await retainClaimedCard(db, forwarded.admission);
+  assert.deepEqual(await releasedWildzCardIds(db,sender.actorId,ids),[second.id]);
+  assert.deepEqual(new Set(await releasedWildzCardIds(db,receiver.actorId,ids)),new Set(ids));
+  assert.deepEqual(await releasedWildzCardIds(db,third.actorId,ids),[]);
+  assert.deepEqual((await withoutTransferredCards(db,sender.actorId,start)).inventory.map(c=>c.id),[card.id]);
+  assert.equal(db.dump().artifacts.length,4,"all original transfers, the return and forwarding survive");
+});

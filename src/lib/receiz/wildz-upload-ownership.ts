@@ -132,6 +132,25 @@ export async function readWildzUploadOwnershipAttempt(database: WildzContinuityD
  return signed?.claim.keyId === keyId && signed.claim.assetId === assetId && signed.claim.attemptId === attemptId ? signed : null;
 }
 
+// A known signed attempt consumes these exact bytes for another uploader.
+// This never grants title or removes a creature from a held Vault.
+function assertUnusedUpload(claims: readonly WildzSignedUploadOwnershipClaim[], owner: string, card: PortableCardAsset, sha: string) {
+ if (claims.some(({claim}) => claim.assetId === card.id && claim.sourceArtifactSha256 === sha
+   && claim.cardRootDigest === wildzUploadCardRootDigest(card) && !sameWildzPlayerCoordinate(claim.ownerReceizId, owner)))
+   throw Error("wildz_restore_card_transferred");
+}
+export async function assertFreshWildzUpload(database: WildzContinuityDatabase, owner: string, cards: readonly PortableCardAsset[], bytes: Uint8Array) {
+ const claims = await readWildzUploadOwnershipHeads(database, cards.map(card => card.id));
+ if (!claims.length) return;
+ const {sha256WildzArtifactBytes} = await import("./wildz-artifact-custody");
+ const sha = await sha256WildzArtifactBytes(bytes);
+ const byId = new Map(cards.map(card => [card.id, card]));
+ for (const row of claims) {
+   const card = byId.get(row.claim.assetId);
+   if (card) assertUnusedUpload([row], owner, card, sha);
+ }
+}
+
 /** Call only after an explicit card/Vault upload has durably admitted its exact
  * cards. Keep each immutable attempt and exact coordinate through every retry. */
 export async function recordWildzUploadOwnershipClaims(input:Readonly<{
@@ -143,11 +162,15 @@ export async function recordWildzUploadOwnershipClaims(input:Readonly<{
   ||session.remoteStatus!=='connected'&&!sameWildzPlayerCoordinate(keyFile.owner.username??'',owner))throw Error('wildz_upload_claim_identity_mismatch');
  input.assertCurrent?.();
  const sourceArtifactSha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',input.sourceBytes.slice().buffer)),b=>b.toString(16).padStart(2,'0')).join('');
+ const {readTransferMemory, transferredCardError} = await import("../../features/identity/wildz-transfer-memory");
+ const transfers = await readTransferMemory(database, input.assets);
+ if ([...transfers.heads.values()].some(step => !sameWildzPlayerCoordinate(step.to, owner))) throw Error(transferredCardError);
  const accepted:WildzSignedUploadOwnershipClaim[]=[];
  for(const card of input.assets){
   if(!verifyAnyWildsCard(card).ok)throw Error('wildz_upload_claim_card_invalid');
   const rawPrior=await database.read<unknown>('meta',headKey(card.id));
   const priorHeads=await verifyWildzPublishedOwnershipClaims(Array.isArray(rawPrior)?rawPrior:[rawPrior]);
+  assertUnusedUpload(priorHeads, owner, card, sourceArtifactSha256);
   const prior=[...priorHeads].sort((a,b)=>BigInt(a.claim.kaiUPulse)>BigInt(b.claim.kaiUPulse)?-1:1)[0],root=wildzUploadCardRootDigest(card);
   if(prior&&prior.claim.attemptId===input.attemptId&&prior.claim.keyId===session.keyId&&prior.claim.cardRootDigest===root&&sameWildzPlayerCoordinate(prior.claim.ownerReceizId,owner)){accepted.push(prior);continue;}
   const key=attemptKey(session.keyId,card.id,input.attemptId),held=await database.read<unknown>('meta',key);
@@ -165,6 +188,7 @@ export async function recordWildzUploadOwnershipClaims(input:Readonly<{
   input.assertCurrent?.();
   const admitted=signed;
   await database.transaction(['meta'],'readwrite',async tx=>{
+   await transfers.commit(tx);
    const existing=await tx.get<unknown>('meta',key),head=await tx.get<unknown>('meta',headKey(card.id));
    if(existing&&canonicalPortableCardJson(existing)!==canonicalPortableCardJson(admitted))throw Error('wildz_upload_claim_attempt_conflict');
    if(canonicalPortableCardJson(head)!==canonicalPortableCardJson(rawPrior))throw Error('wildz_upload_claim_head_changed');

@@ -126,6 +126,13 @@ export async function authenticatedInventoryHistories(memory: Memory, inventory:
  * Its bytes and key remain durable, independently of service-worker caches. */
 export async function retainWildzInventoryMemory(database: WildzContinuityDatabase, owner: Owner,
   inventory: readonly PortableCardAsset[], options: { kind: "crew-custody"; coordinates: readonly string[] } | undefined = undefined) {
+  const memory = await prepareWildzInventoryMemory(database, owner, inventory, options);
+  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", memory, wildzInventoryMemoryKey(owner, memory.kind)));
+}
+
+/** Prepare outside IndexedDB so a transfer and its authenticated custody checkpoint commit together. */
+export async function prepareWildzInventoryMemory(database: WildzContinuityDatabase, owner: Owner,
+  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] }) {
   if (!Array.isArray(inventory) || !inventory.every(isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
   const captured = Object.freeze([...inventory]);
   let key = await database.read<unknown>("wrappingKeys", KEY);
@@ -150,13 +157,14 @@ export async function retainWildzInventoryMemory(database: WildzContinuityDataba
   const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));
-  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", { ...basis, signature }, wildzInventoryMemoryKey(owner, basis.kind)));
+  return { ...basis, signature };
 }
 
-export async function readWildzInventoryMemoryHead(database: WildzContinuityDatabase, owner: Owner, kind = "inventory") {
+export async function readWildzInventoryMemoryHead(database: WildzContinuityDatabase, owner: Owner, kind = "inventory",
+  storageKey = wildzInventoryMemoryKey(owner, kind)) {
   try {
     const [source, key] = await database.transaction(["meta", "wrappingKeys"], "readonly", tx =>
-      Promise.all([tx.get<Memory>("meta", wildzInventoryMemoryKey(owner, kind)), tx.get<unknown>("wrappingKeys", KEY)]));
+      Promise.all([tx.get<Memory>("meta", storageKey), tx.get<unknown>("wrappingKeys", KEY)]));
     if (!source || source.schema !== SCHEMA || source.verifier !== VERIFIER || source.kind !== kind || source.keyId !== owner.keyId
       || source.actorId !== owner.actorId || !/^[a-f0-9]{64}$/.test(source.digest) || !Array.isArray(source.coordinates)
       || source.coordinates.some(value => typeof value !== "string" || value.length > MAX_COORDINATE_CHARS)

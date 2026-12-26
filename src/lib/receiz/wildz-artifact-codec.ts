@@ -138,7 +138,7 @@ export function wildzCrewOwnershipWitnesses(token: WildzCrewCustody | null | und
     const card = firstById.get(entry.card.id);
     return entry.ownershipWitness && sameWildzPlayerCoordinate(entry.ownershipWitness.ownerReceizId, token.owner)
       && card && crewEntryAdmitsCard(entry, card)
-      ? [{assetId: card.id, witness: entry.ownershipWitness}] : [];
+      ? [{assetId: card.id, artifactSha256: entry.artifactSha256, witness: entry.ownershipWitness}] : [];
   });
 }
 

@@ -11,7 +11,7 @@ import { recordWildzUploadOwnershipClaims, retainVerifiedWildzUploadOwnershipCla
 import { readWildzOwnerPublishedOwnershipClaims } from "../../lib/receiz/wildz-published-ownership";
 import { receizBase64UrlDecode } from "@receiz/sdk";
 import { readWildzIdentityForSigning } from "../../lib/receiz/wildz-identity-signing-read";
-import { saveWildzRestoredPlayState } from "../identity/wildz-restore";
+import { saveWildzRestoredPlayState, withoutTransferredCards } from "../identity/wildz-restore";
 import { observeWildsKaiUPulse } from "../play/wilds-kai-runtime";
 import {createWildzCreationLibrary} from "@/lib/receiz/wildz-creation-library";
 import {featuredChanged,readFeaturedPrints} from "../profile/featured-prints";
@@ -883,7 +883,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           signal,
           onProgress: progress,
           confirmExisting: true,
-          transferredIds: ids => locallyTransferredWildzAssetIds(window.localStorage,publicationSession.actorId,ids),
+          transferredIds: async ids => {
+            const {releasedWildzCardIds} = await import("../identity/wildz-transfer-memory");
+            return releasedWildzCardIds(defaultContinuityDatabase, publicationSession.actorId, ids);
+          },
           recoverAppearance: publicationSession.localAuthority === "verified" ? async existing=>{
             const explorer=projectWildzContinuityExplorer(publicationContinuity)?.character;
             if(!explorer || !isCurrentWildzGameplaySource(continuityRef.current,publicationContinuity))return true;
@@ -1041,6 +1044,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         actorId: snapshot.session.actorId,
         playState: checkpointBaseline
       });
+      if (snapshot.playState.inventory !== checkpointBaseline.inventory) {
+        snapshot.playState = await withoutTransferredCards(defaultContinuityDatabase, snapshot.session.actorId, snapshot.playState);
+      }
       const initialLook = await openingLook;
       if (!active) return;
       // Keep the complete initial projection together. React may yield
@@ -1209,7 +1215,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     intent: WildzRestoreIntent = surface === "genesis" ? "activate-identity" : "merge-vault",
     prepared?: WildzPreparedRestore,
     roamingCaptureCard?: PortableCardAsset,
-    beforeVisible?: (outcome: WildzUiArtifactRestore) => Promise<void>
+    beforeVisible?: (outcome: WildzUiArtifactRestore) => Promise<void>,
+    claimedPredecessor?: ReturnType<typeof readWildzArtifactCrewCustody>
   ): Promise<WildzUiArtifactRestore> => {
     const current = continuityRef.current;
     if (!current) throw new Error("wildz_restore_identity_missing");
@@ -1221,7 +1228,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       currentPlayState ?? current.playState,
       intent,
       prepared,
-      roamingCaptureCard
+      roamingCaptureCard,
+      claimedPredecessor
     );
     if (roamingCaptureCard) {
       const latest = continuityRef.current;
@@ -1240,9 +1248,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       ]);
       if(!isCurrentWildzGameplaySource(continuityRef.current,current))throw Error("wildz_identity_changed");
       if(hasLaterWildsPlayerLedger(checkpoint,outcome.playState)) {
-        next.playState=checkpoint;
-        outcome.playState=checkpoint;
-        await saveWildzContinuityPlayState(next,checkpoint,outcome.playerContinuity,next.character);
+        const resumed = await withoutTransferredCards(defaultContinuityDatabase, next.session.actorId, checkpoint);
+        next.playState = resumed;
+        outcome.playState = resumed;
+        await saveWildzContinuityPlayState(next,resumed,outcome.playerContinuity,next.character);
         if(!isCurrentWildzGameplaySource(continuityRef.current,current))throw Error("wildz_identity_changed");
       }
       if(opened){setWorn(opened);setRestoredAvatar(opened.photo);}
@@ -1350,6 +1359,14 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             throw new Error("The card was saved for its keeper. Reopen that account to finish its upload claim.");
         };
         assertCurrent();
+        if (inspection.proofObject?.compatibility === "current-native") {
+          const {nativeTransferSteps} = await import("../identity/wildz-transfer-memory");
+          const steps = nativeTransferSteps(readWildzArtifactCrewCustody(inspection), inspection.assets);
+          try {
+            for (const [id, step] of steps) recordLocalWildzOwnershipTransfer(window.localStorage, step.to, [id], undefined, "published", step.artifact);
+          } catch { /* The source remains available without browser hints. */ }
+          return;
+        }
         const ids = new Set(outcome.verifiedAssetIds);
         const keyFile = await readWildzIdentityForSigning(current.session.keyId);
         const uploadedAt = new Date().toISOString();
@@ -1371,6 +1388,11 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         publishedProfileRef.current = "";
         setProfileRetryRevision(revision => revision + 1);
       });
+    }
+    const {readTransferMemory, transferredCardError} = await import("../identity/wildz-transfer-memory");
+    const {heads} = await readTransferMemory(defaultContinuityDatabase, inspection.assets);
+    for (const held of heads.values()) {
+      if (held.artifact !== inspection.proofObject?.artifactBasisSha256) throw Error(transferredCardError);
     }
     // Foreign custody changes only after native Record -> Seal succeeds. Awaiting
     // this action keeps rendering live and avoids restoring/resealing twice.
@@ -1423,7 +1445,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           witnessedAt, response.headers.get("x-wildz-ownership-sync") === "admitted" ? "published" : "pending",
           opened.artifactSha256);
       } catch { /* A disabled hint cache cannot undo an admitted transfer. */ }
-    });
+    }, readWildzArtifactCrewCustody(inspection));
     publishedProfileRef.current = "";
     setProfileRetryRevision(revision => revision + 1);
     return outcome;
@@ -1568,6 +1590,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           ()=>readWildzIdentityForSigning(source.session.keyId,signal))) : null;
         if(!current())return;
         if(next) {
+          next.playState = await withoutTransferredCards(defaultContinuityDatabase, source.session.actorId, next.playState);
+          if (!current()) return;
           const active={...continuityRef.current!,playState:next.playState,playerContinuity:next.playerContinuity,character:next.character};
           acceptSnapshot(active);
           await saveWildzContinuityPlayState(active,next.playState,next.playerContinuity,next.character);
@@ -1666,7 +1690,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     let reconcileInFlight = false;
     const reconcileActiveVaultOwnership = async () => {
       const current = continuityRef.current;
-      if (disposed || reconcileInFlight || !current?.crewCustody || !current.playState) return;
+      if (disposed || reconcileInFlight || !current?.playState) return;
       const locations=new Map<string,string>();
       const assetIds = locallyTransferredWildzAssetIds(window.localStorage, current.session.actorId,
         current.playState.inventory.map(card => card.id),locations);
@@ -1675,7 +1699,16 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         && current.session.actorId === continuityRef.current?.session.actorId && current.restoreEpoch === continuityRef.current?.restoreEpoch;
       reconcileInFlight = true;
       try {
+        const {readTransferMemory, releasedWildzCardIds} = await import("../identity/wildz-transfer-memory");
         const pending=new Set(assetIds);
+        const {heads} = await readTransferMemory(defaultContinuityDatabase, current.playState.inventory.filter(card => pending.has(card.id)));
+        const released = await releasedWildzCardIds(defaultContinuityDatabase, current.session.actorId, [...heads.keys()], heads);
+        if (!isCurrent()) return;
+        if (released.length) {
+          removeLostVaultAssets(released);
+          for (const id of released) pending.delete(id);
+        }
+        if (!pending.size || !current.crewCustody) return;
         const seen=new Set<string>();
         const examine=async(sha:string)=>{
           if(!isCurrent() || !pending.size || seen.has(sha))return;
@@ -1692,6 +1725,13 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             const lost = transferredWildzCrewAssetIds(live.crewCustody, live.playState.inventory.filter(card => pending.has(card.id)),
               readWildzArtifactCrewCustody(inspection));
             if (!lost.length) return;
+            const {nativeTransferSteps, retainTransferredCard} = await import("../identity/wildz-transfer-memory");
+            const steps = nativeTransferSteps(readWildzArtifactCrewCustody(inspection), live.playState.inventory);
+            for (const card of live.playState.inventory) {
+              const step = steps.get(card.id);
+              if (step && lost.includes(card.id)) await retainTransferredCard(defaultContinuityDatabase, card, step);
+            }
+            if (!isCurrent()) return;
             removeLostVaultAssets(lost);
             for(const id of lost)pending.delete(id);
           } catch { /* A stale locator cannot invalidate held custody or block the next source. */ }

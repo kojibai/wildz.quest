@@ -39,6 +39,7 @@ import {
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { extractVerifiedWildzCards } from "../../lib/receiz/wildz-cross-platform-cards";
 import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
+import { followsTransfer, nativeTransferSteps, readTransferMemory, releasedWildzCardIds, transferredCardError } from "./wildz-transfer-memory";
 import { removeWildzAssetsFromActiveVault } from "./wildz-ownership-reconciliation";
 import { prepareCreationWorldCustody } from "../play/creation/world-worker-custody";
 
@@ -95,6 +96,8 @@ export function friendlyWildzRestoreError(cause: unknown) {
   if (code === "wildz_restore_card_proof_invalid" || code === "wildz_restore_player_digest_invalid") return "This Vault did not pass its Wildz proof checks, so nothing was restored.";
   if (code === "wildz_restore_artifact_too_large") return "This restore artifact is larger than the 64 MiB safety limit.";
   if (code === "wildz_artifact_unsupported" || code === "wildz_restore_schema_unsupported") return "This file is not a supported Receiz Identity Record or verified Vault.";
+  if (code === transferredCardError) return "This card has changed keepers. Ask the current keeper to send it to you.";
+  if (code === "wildz_restore_ownership_changed") return "Your Vault changed during the restore. Please try again.";
   if (code === "wildz_restore_storage_failed") return "Wildz could not commit this restore. Nothing was changed; please try again.";
   return code;
 }
@@ -406,6 +409,12 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   return null;
 }
 
+export async function withoutTransferredCards(database: WildzContinuityDatabase, actor: string, state: PlayState) {
+  const {heads} = await readTransferMemory(database, state.inventory);
+  const lost = await releasedWildzCardIds(database, actor, [...heads.keys()], heads);
+  return lost.length ? removeWildzAssetsFromActiveVault(state, lost) : state;
+}
+
 export async function loadWildzRestoredOwnerState(input: {
   database: WildzContinuityDatabase;
   session: WildzIdentitySession;
@@ -429,7 +438,10 @@ export async function loadWildzRestoredOwnerState(input: {
       if (!remembered && inventory.length === record.playState.inventory.length) {
         await retainWildzInventoryMemory(input.database, input.session, inventory).catch(() => undefined);
       }
-      return storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
+      const stored = storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
+      if (!stored) return null;
+      const state = await withoutTransferredCards(input.database, input.session.actorId, stored.playState);
+      return state === stored.playState ? stored : {...stored, playState: state};
     }
   }
   return storedOwnerState(value, input.session);
@@ -499,6 +511,7 @@ export async function restoreWildzArtifactForSurface(input: {
   carryCurrentVault?: boolean;
   proofSealedPlayer?: boolean;
   roamingCaptureCard?: PortableCardAsset;
+  claimedPredecessor?: WildzCrewCustody | null;
 }): Promise<WildzCommittedArtifactRestore> {
   const inspection = input.inspection ?? await input.codec.inspect({
     bytes: input.bytes,
@@ -565,9 +578,25 @@ export async function restoreWildzArtifactForSurface(input: {
         receipts: player.receipts
       })
     : player;
-  const crewCustody = mergeWildzCrewCustody(session.actorId, [readWildzArtifactCrewCustody(inspection)], assets);
+  const inspectedCustody = readWildzArtifactCrewCustody(inspection);
+  const incoming = nativeTransferSteps(inspectedCustody, assets);
+  const memory = await readTransferMemory(input.database, assets);
+  const excluded = new Set<string>();
+  for (const [id, held] of memory.heads) {
+    const step = incoming.get(id);
+    if (step && followsTransfer(held, step) && sameWildzPlayerCoordinate(step.to, session.actorId)) continue;
+    if (!sameWildzPlayerCoordinate(held.to, session.actorId) || step && step.artifact !== held.artifact) excluded.add(id);
+  }
+  if (excluded.size && shouldMergeIntoActiveVault && assets.every(card => excluded.has(card.id))) throw Error(transferredCardError);
+  if (shouldMergeIntoActiveVault && !inspectedCustody && assets.length) {
+    const {assertFreshWildzUpload} = await import("../../lib/receiz/wildz-upload-ownership");
+    await assertFreshWildzUpload(input.database, session.actorId, assets, input.bytes);
+  }
+  const released = new Set(await releasedWildzCardIds(input.database, session.actorId, [...excluded], memory.heads));
+  const eligible = excluded.size ? assets.filter(card => !excluded.has(card.id)) : assets;
+  const crewCustody = mergeWildzCrewCustody(session.actorId, [inspectedCustody], eligible);
   const quarantinedIds = new Set(quarantinedAssets.map(asset => asset.id));
-  const verifiedAssetIds = [...new Set(assets.filter(asset => !quarantinedIds.has(asset.id)).map((asset) => asset.id))].sort();
+  const verifiedAssetIds = [...new Set(eligible.filter(asset => !quarantinedIds.has(asset.id)).map((asset) => asset.id))].sort();
   const scope = wildzOwnerScope(session.keyId, session.actorId);
   let applyAppearance: ((tx: WildzContinuityTransaction, advance: boolean) => Promise<void>) | undefined;
   if (verifiedIdentity && !shouldMergeIntoActiveVault && player?.appearance
@@ -606,9 +635,17 @@ export async function restoreWildzArtifactForSurface(input: {
       }
     }
   }
+  const moved = new Set(previousOwners.flatMap(owner => owner.lost));
+  for (const id of transferredWildzCrewAssetIds(input.claimedPredecessor, eligible, crewCustody)) moved.add(id);
+  for (const card of eligible) {
+    const step = incoming.get(card.id);
+    if (!step || quarantinedIds.has(card.id) || !sameWildzPlayerCoordinate(step.to, session.actorId)) continue;
+    if (moved.has(card.id) || memory.heads.has(card.id)) await memory.remember(card, step);
+  }
   let committedOwnerState: StoredWildzOwnerState | null = null;
   try {
     await input.database.transaction(["identities", "ownerStates", "meta"], "readwrite", async (tx) => {
+      await memory.commit(tx);
       const stored = await tx.get<unknown>("ownerStates", scope);
       const sameActiveOwner = active?.keyId === session.keyId && active.actorId === session.actorId;
       const sameActivePlayer = active
@@ -639,13 +676,13 @@ export async function restoreWildzArtifactForSurface(input: {
       // complete inventory, so it must not be reconciled into gameplay here.
       const merged = importingWithQuarantine
         ? (() => {
-            const imported = importAssets(mergeBase, assets.filter(asset => !quarantinedIds.has(asset.id)));
+            const imported = importAssets(mergeBase, eligible.filter(asset => !quarantinedIds.has(asset.id)));
             const selected = imported.inventory.find(asset => asset.id === mergeBase.selectedAssetId);
             return selected ? { ...imported, selectedAssetId: selected.id, selectedCardId: selected.manifest.familyId } : imported;
           })()
         : importingSingleCard
         ? (() => {
-            const imported = importAssets(mergeBase, assets);
+            const imported = importAssets(mergeBase, eligible);
             if (!playerForSession) return imported;
             const selected = imported.inventory.find((asset) => asset.id === mergeBase.selectedAssetId);
             return selected ? {
@@ -669,7 +706,7 @@ export async function restoreWildzArtifactForSurface(input: {
           : prepareWildzPlayerPlayState(playerForSession, assets)
         : importAssets(
             mergeBase,
-            assets
+            eligible
           );
       const sameWorld = Boolean(activatesVerifiedIdentity && !shouldMergeIntoActiveVault && (previous || sameActiveOwner));
       const advance = sameWorld && Boolean(playerForSession) && hasLaterWildsPlayerLedger(merged, current);
@@ -700,6 +737,13 @@ export async function restoreWildzArtifactForSurface(input: {
         await tx.put("meta", { bytes: input.bytes.slice(), mimeType: input.mimeType, name: input.name },
           `wildz:retirement-quarantine:v1:${scope}:${quarantinedAssets.map(card => card.proof.digest).join(":")}`);
       }
+      // The signed player still binds the complete original inventory. Filter
+      // only its active projection after validation, preserving every receipt.
+      if (excluded.size) {
+        const keep = new Set(current.inventory.filter(card => excluded.has(card.id)
+          && !released.has(card.id)).map(card => card.id));
+        next = removeWildzAssetsFromActiveVault(next, [...excluded].filter(id => !keep.has(id)));
+      }
       const localContinuity = (!resumeStored && (sameActiveOwner || shouldCarryCurrentVault || shouldMergeIntoActiveVault)
         ? input.currentPlayerContinuity : null) ?? (previous ? continuityFromOwner(previous) : null);
       const localCharacter = resumeStored ? previous!.character : input.currentCharacter ?? previous?.character ?? null;
@@ -727,7 +771,7 @@ export async function restoreWildzArtifactForSurface(input: {
         const held = await tx.get<StoredWildzOwnerState>("ownerStates", owner.scope);
         if (!held || held.updatedAt !== owner.previous.updatedAt
           || JSON.stringify(owner.custodyHead) !== JSON.stringify(await tx.get("meta", wildzInventoryMemoryKey(held, "crew-custody")))
-          || canonicalPortableCardJson(held.playState.inventory) !== canonicalPortableCardJson(owner.previous.playState.inventory)) continue;
+          || canonicalPortableCardJson(held.playState.inventory) !== canonicalPortableCardJson(owner.previous.playState.inventory)) throw Error("wildz_restore_ownership_changed");
         const reconciled = removeWildzAssetsFromActiveVault(held.playState, owner.lost);
         if (reconciled !== held.playState) await tx.put("ownerStates", {...held, playState: reconciled, updatedAt: new Date().toISOString()}, owner.scope);
       }

@@ -199,6 +199,8 @@ export async function claimWildsCardTransfer(input: Readonly<{
   }
   if (instrument.plan.policy.recipientReceizId !== null
     && instrument.plan.policy.recipientReceizId !== input.authority.ownerReceizId) throw Error("wilds_card_transfer_recipient_invalid");
+  const projected = await projectWildsCreatureSubjectAdmissionV122(card, instrument.plan.currentOwnerReceizId);
+  if (projected.subjectId !== instrument.plan.subjectId) throw new WildsCardTransferZeroWriteError("wilds_card_transfer_subject_invalid");
   const inspection = await input.rail.inspectBearerTransferInstrument(instrument);
   if (!inspection.valid || !inspection.offlineVerified
     || inspection.instrument.artifactDigest !== instrument.artifactDigest) {
@@ -210,6 +212,9 @@ export async function claimWildsCardTransfer(input: Readonly<{
   });
   if (!result.ok) throw new Error(`wilds_card_transfer_${result.code.toLowerCase()}`);
   if (result.receipt.transferId !== instrument.plan.transferId
+    || result.receipt.instrumentDigest !== instrument.artifactDigest
+    || result.receipt.priorSubjectHead !== instrument.plan.expectedSubjectHead
+    || result.receipt.priorOwnershipHead !== instrument.plan.expectedOwnershipHead
     || result.receipt.subjectId !== input.offer.subjectId
     || result.receipt.priorOwnerReceizId !== instrument.plan.currentOwnerReceizId
     || result.receipt.nextOwnerReceizId !== input.authority.ownerReceizId) {

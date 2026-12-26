@@ -64,6 +64,8 @@ export type WildsDirectMessage = {
     targetHandle: string;
     priorOwnerReceizId: string;
     nextOwnerReceizId: string;
+    priorOwnershipHead?: string;
+    nextOwnershipHead?: string;
     status: "claimed";
   } | {
     kind: "portable-claim";

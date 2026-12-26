@@ -25,7 +25,7 @@ export type WildsWalletCreatureAssetPortInputV128 = Readonly<{
   readMessages: WildsWalletBearerGiftControllerInput["readMessages"];
   publish: WildsWalletBearerGiftControllerInput["publish"];
   restoreAccepted?(leg: WildsWalletBearerGiftLeg, source: WildsWalletBearerGiftSource, runtime: WildsWalletCreatureRuntimeV128): Promise<void>;
-  onAcceptedOutgoing?(leg: WildsWalletBearerGiftLeg, source: WildsWalletBearerGiftSource, runtime: WildsWalletCreatureRuntimeV128): Promise<void>;
+  onAcceptedOutgoing?(leg: WildsWalletBearerGiftLeg, source: WildsWalletBearerGiftSource, runtime: WildsWalletCreatureRuntimeV128, accepted: Parameters<NonNullable<WildsWalletBearerGiftControllerInput["onAcceptedOutgoing"]>>[2]): Promise<void>;
 }>;
 
 /** Construction does no work. The runtime, native source and keeper projection
@@ -58,9 +58,9 @@ export function createWildsWalletCreatureAssetPortV128(input: WildsWalletCreatur
       await producer.retainCurrent(source); current();
       if(input.restoreAccepted) await input.restoreAccepted(leg,source,runtime); current();
     },
-    onAcceptedOutgoing: async (leg,source) => {
+    onAcceptedOutgoing: async (leg,source,accepted) => {
       const {runtime,producer}=await open(); await producer.retainSuccessor(source); current();
-      if(input.onAcceptedOutgoing) await input.onAcceptedOutgoing(leg,source,runtime); current();
+      if(input.onAcceptedOutgoing) await input.onAcceptedOutgoing(leg,source,runtime,accepted); current();
     },
   });
   async function qualifyValueProof(asset: WildsWalletAssetSendAsset, summary?: string, options?: {allowPrompt?: boolean}) {

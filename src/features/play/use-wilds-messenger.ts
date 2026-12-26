@@ -684,6 +684,10 @@ export function useWildsMessenger(input: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "claim", offer })
     });
+    const [{retainClaimedCard}, {defaultContinuityDatabase}] = await Promise.all([
+      import("../../lib/receiz/wilds-card-transfer-projection"), import("../../lib/receiz/wildz-active-identity")
+    ]);
+    await retainClaimedCard(defaultContinuityDatabase, result.admission);
     setConversations((current) => admitConversationState(current, result.conversation));
     return result.admission;
   }, []);

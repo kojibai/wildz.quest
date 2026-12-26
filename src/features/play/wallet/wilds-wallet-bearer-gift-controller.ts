@@ -29,7 +29,7 @@ export type WildsWalletBearerGiftControllerInput = Readonly<{
   publish(message: WildsWalletBearerGiftMessage, recipientHandle: string): Promise<boolean>;
   /** Must idempotently import these exact verified successor bytes, by SHA. */
   restoreAccepted?(leg: WildsWalletBearerGiftLeg, original: ReceizPortableSealedArtifactV124, originProof: unknown, projectionOriginal: ReceizPortableSealedArtifactV124): Promise<void>;
-  onAcceptedOutgoing?(leg: WildsWalletBearerGiftLeg, source: WildsWalletBearerGiftSource): Promise<void>;
+  onAcceptedOutgoing?(leg: WildsWalletBearerGiftLeg, source: WildsWalletBearerGiftSource, accepted: Awaited<ReturnType<typeof verifyWildsWalletBearerGiftAccepted>>): Promise<void>;
   store?: WildsWalletBearerGiftRecoveryStore;
   artifacts?: WildsWalletBearerOpenPort;
   claim?(input: Readonly<{ leg: WildsWalletBearerGiftLeg; source: WildsWalletBearerGiftSource; authority: WildsWalletStagedTradeAssetAuthority }>): Promise<ReceizPortableSealedArtifactV124>;
@@ -149,13 +149,13 @@ export function createWildsWalletBearerGiftController(input: WildsWalletBearerGi
         assertNativeCreature(leg, descriptor);
         assertCurrent(); const source = await messageSource(leg, descriptor);
         const tryAccepted = async (successor: ReceizPortableSealedArtifactV124) => {
-          await verifyAccepted(leg, descriptor, source, successor, authority);
+          const verified = await verifyAccepted(leg, descriptor, source, successor, authority);
           const acceptedSource = { original: successor, originProof: source.originProof, projectionOriginal: source.projectionOriginal };
           await retain(acceptedSource);
           const saved = await checkpoint(leg);
           if (saved) await save({ ...saved, state: "accepted", successorArtifactSha256: successor.artifactSha256 });
           if (leg.recipientHandle === input.ownerHandle && saved) return finish({ ...saved, state: "accepted", successorArtifactSha256: successor.artifactSha256 },source,successor);
-          if (leg.senderHandle === input.ownerHandle && input.onAcceptedOutgoing) { await input.onAcceptedOutgoing(leg, acceptedSource); assertCurrent(); }
+          if (leg.senderHandle === input.ownerHandle && input.onAcceptedOutgoing) { await input.onAcceptedOutgoing(leg, acceptedSource, verified); assertCurrent(); }
           return { status: "accepted" as const, receipt: receipt(leg, source, successor) };
         };
         if (locator !== undefined) {

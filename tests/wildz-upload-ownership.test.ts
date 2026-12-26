@@ -280,3 +280,20 @@ test('unchanged profile waits for exact directory claims and history without rep
  await assert.rejects(publishCurrentWildzProfile(empty,[],historyFetcher,historyOptions),/publication_unconfirmed/);assert.equal(historyWrites,1);
  historyReady=true;assert.deepEqual(await publishCurrentWildzProfile(empty,[],historyFetcher,historyOptions),empty);assert.equal(historyWrites,1);
 });
+
+test("a new upload ID cannot reassign an already claimed source to the former keeper", async () => {
+ const database = createMemoryWildzContinuityDatabase();
+ const {recordWildzUploadOwnershipClaims,assertFreshWildzUpload} = await import("../src/lib/receiz/wildz-upload-ownership");
+ const card=sealCollectedCard({formId:"mintcub-1",ownerReceizId:"first_keeper",encounterId:"spent",capturedAt:"2026-09-09T11:00:00.000Z"});
+ const sourceBytes = new Uint8Array([1,2,3]);
+ const upload = async (actorId:string) => {
+  const {keyFile}=await createReceizIdIdentity({username:actorId,displayName:actorId});
+  return recordWildzUploadOwnershipClaims({database,session:{keyId:keyFile.keyId,actorId,localAuthority:"verified",remoteStatus:"offline"},
+   keyFile,assets:[card],sourceBytes,attemptId:"attempt-"+actorId,kaiUPulse:"123000001",uploadedAt:"2026-10-12T12:00:00.000Z"});
+ };
+ await upload("next_keeper");
+ const before=database.dump().meta;
+ await assert.rejects(assertFreshWildzUpload(database,"first_keeper",[card],sourceBytes),/card_transferred/);
+ await assert.rejects(upload("first_keeper"),/card_transferred/);
+ assert.deepEqual(database.dump().meta,before);
+});

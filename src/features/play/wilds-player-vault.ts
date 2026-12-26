@@ -264,6 +264,8 @@ export function mergeWildsPlayerPlayStates(input: {
     achievements: mergeRecords(input.local.achievements, restoredPlayState.achievements),
     completedMissionIds: mergeRecords(input.local.completedMissionIds, restoredPlayState.completedMissionIds),
     discoveredCardIds: mergeRecords(input.local.discoveredCardIds, restoredPlayState.discoveredCardIds),
+    ...(input.local.transferredFamilyIds?.length || restoredPlayState.transferredFamilyIds?.length
+      ? {transferredFamilyIds: mergeRecords(input.local.transferredFamilyIds, restoredPlayState.transferredFamilyIds)} : {}),
     capturedHotspotIds: mergeRecords(input.local.capturedHotspotIds, restoredPlayState.capturedHotspotIds),
     pendingSyncAssetIds: mergeRecords(input.local.pendingSyncAssetIds, restoredPlayState.pendingSyncAssetIds),
     civicEvents: mergeRecords(input.local.civicEvents, restoredPlayState.civicEvents),

@@ -269,6 +269,8 @@ export type PlayState = {
   completedMissionIds: string[];
   capturedHotspotIds: string[];
   discoveredCardIds: string[];
+  /** Historical discoveries already represented by a real card. Never mint a legacy substitute after a gift. */
+  transferredFamilyIds?: string[];
   energy: number;
   encounter: EncounterState;
   inventory: PortableCardAsset[];
@@ -790,12 +792,14 @@ function restorePlayStateSource(
     const migratedAssetIds = new Map(restoredInventory.map((asset, index) => [asset.id, ownerScopedInventory[index]?.id ?? asset.id]));
     // The admitted session already has the exact list. Only legacy recovery
     // needs family membership, including quarantined and newly sealed entries.
+    const transferredFamilyIds = new Set(Array.isArray(saved.transferredFamilyIds)
+      ? saved.transferredFamilyIds.filter(id => discoveredCardIds.includes(id)) : []);
     let inventoryWithMigrations = ownerScopedInventory;
     if (!sameSessionInventory && discoveredCardIds.length) {
       const families = new Set(ownerScopedInventory.map(asset => asset.manifest.familyId));
       for (const asset of quarantinedInventory) families.add(asset.manifest.familyId);
       discoveredCardIds.forEach((cardId, index) => {
-        if (families.has(cardId)) return;
+        if (families.has(cardId) || transferredFamilyIds.has(cardId)) return;
         const sealed = sealCollectedCard({
           formId: `${cardId}-1`,
           ownerReceizId: ownerReceizId ?? LEGACY_PLACEHOLDER_OWNER,
@@ -936,6 +940,7 @@ function restorePlayStateSource(
         ? Array.from(new Set(saved.completedMissionIds.filter((id): id is string => typeof id === "string" && id.length > 0))).slice(-2_048)
         : [],
       discoveredCardIds,
+      ...(transferredFamilyIds.size ? {transferredFamilyIds: [...transferredFamilyIds]} : {}),
       inventory: migratedInventory,
       ...(quarantinedInventory.length ? { quarantinedInventory } : {}),
       selectedAssetId: restoredSelectedAssetId,
@@ -1501,6 +1506,35 @@ export function advanceWildsCapturePresentation(state: PlayState, kaiUPulse: num
   const retry = applyWildsInput(next, action);
   if (retry.encounter.phase !== "capsule") return retry;
   return { ...applyWildsInput(retry, { type: "dismiss-reveal" }), lastEvent: "The capsule opened. Try this discovery again." };
+}
+
+/** Project only active membership. Keep the proofs, discoveries and event history intact. */
+export function removeWildzAssetsFromActiveVault(state: PlayState, assetIds: readonly string[]): PlayState {
+  const removed = new Set(assetIds);
+  if (!removed.size) return state;
+  const families = new Set(state.transferredFamilyIds);
+  const inventory = state.inventory.filter(card => {
+    if (!removed.has(card.id)) return true;
+    families.add(card.manifest.familyId);
+    return false;
+  });
+  if (inventory.length === state.inventory.length) return state;
+  const replace = removed.has(state.selectedAssetId);
+  const leader = replace ? inventory.find(card => {
+    if (state.adventureConditions[card.id]?.life === "dead") return false;
+    const life = isLivingCardAsset(card) ? currentRevision(card).growth.life : null;
+    return !life || (!life.retired && life.vitality > 0);
+  }) : null;
+  return {
+    ...state, inventory: retainAdmittedWildsInventory(inventory), transferredFamilyIds: [...families],
+    crewPreferences: state.crewPreferences && {...state.crewPreferences,
+      byAssetId: Object.fromEntries(Object.entries(state.crewPreferences.byAssetId).filter(([id]) => !removed.has(id)))},
+    pendingSyncAssetIds: state.pendingSyncAssetIds.filter(id => !removed.has(id)),
+    selectedAssetId: replace ? leader?.id ?? "" : state.selectedAssetId,
+    selectedCardId: replace ? leader?.manifest.familyId ?? "" : state.selectedCardId,
+    supportAssetIds: state.supportAssetIds.map(id => id && (removed.has(id) || id === leader?.id) ? null : id) as [string | null, string | null],
+    hearttreeSquadAssetIds: state.hearttreeSquadAssetIds.filter(id => !removed.has(id))
+  };
 }
 
 export function applyWildsInput(state: PlayState, input: WildsInput): PlayState {
@@ -2152,17 +2186,10 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "transfer-card-out") {
-    if (!state.inventory.some((asset) => asset.id === input.assetId)) return state;
-    const inventory = retainAdmittedWildsInventory(state.inventory.filter((asset) => asset.id !== input.assetId));
-    const selected = inventory[0] ?? null;
+    const next = removeWildzAssetsFromActiveVault(state, [input.assetId]);
+    if (next === state) return state;
     return {
-      ...state,
-      inventory,
-      pendingSyncAssetIds: state.pendingSyncAssetIds.filter((id) => id !== input.assetId),
-      selectedAssetId: state.selectedAssetId === input.assetId ? selected?.id ?? "" : state.selectedAssetId,
-      selectedCardId: state.selectedAssetId === input.assetId ? selected?.manifest.familyId ?? "" : state.selectedCardId,
-      supportAssetIds: state.supportAssetIds.map((id) => id === input.assetId ? null : id) as [string | null, string | null],
-      hearttreeSquadAssetIds: state.hearttreeSquadAssetIds.filter((id) => id !== input.assetId),
+      ...next,
       lastEvent: "A claimed bearer transfer moved that card out of this Vault. Its permanent proof history remains preserved."
     };
   }

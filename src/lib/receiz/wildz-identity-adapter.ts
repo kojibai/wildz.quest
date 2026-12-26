@@ -5,7 +5,7 @@ import { prepareWildzGameImage } from "./wildz-game-image-export";
 import { openWildzSealedCard, verifyWildzSealedCard } from "./wildz-sealed-card";
 import { createWildzIdentityPlayerVaultPreparer, savePreparedWildzIdentityPlayerVault } from "./wildz-prepared-player-vault";
 export { savePreparedWildzIdentityPlayerVault, type WildzPreparedIdentityPlayerVault } from "./wildz-prepared-player-vault";
-import { mergeWildzCrewCustody, readWildzArtifactCrewCustody, restoreWildzCrewCustodyMemory, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "./wildz-artifact-codec";
+import { mergeWildzCrewCustody, restoreWildzCrewCustodyMemory, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "./wildz-artifact-codec";
 import { reopenWildzCrewCustodyOffThread } from "./wildz-crew-custody-client";
 import { reopenWildzStoredCrewCustody } from "./wildz-crew-custody-local";
 import { defaultContinuityDatabase, defaultIdentityRepository } from "./wildz-active-identity";
@@ -466,6 +466,7 @@ export async function bootstrapWildzContinuity(
         legacyStorage.removeItem(LEGACY_PLAY_STATE_STORAGE_KEY);
       }
       ownerState = await loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session });
+      playState = ownerState?.playState ?? playState;
     }
     onProgress?.("owner-state", session);
     const crewCustody = playState
@@ -546,7 +547,8 @@ export async function restoreWildzFileForSurface(
   currentPlayState: PlayState | null = current.playState,
   intent: WildzRestoreIntent,
   prepared?: WildzPreparedRestore,
-  roamingCaptureCard?: PortableCardAsset
+  roamingCaptureCard?: PortableCardAsset,
+  claimedPredecessor?: WildzCrewCustody | null
 ): Promise<WildzUiArtifactRestore> {
   const admitted = prepared ?? await prepareWildzRestore(file);
   if (admitted.file !== file) throw new Error("wildz_restore_prepared_file_mismatch");
@@ -572,12 +574,13 @@ export async function restoreWildzFileForSurface(
       confirmCardOnly,
       currentPlayerContinuity: current.playerContinuity,
       currentCharacter: current.character,
+      claimedPredecessor,
       ...(roamingCaptureCard ? { roamingCaptureCard } : {}),
       ...(currentPlayState ? { currentPlayState } : {}),
       ...(intent === "merge-vault" ? { preserveActiveIdentity: true } : { carryCurrentVault: true })
     });
     const crewCustody = mergeWildzCrewCustody(outcome.session.actorId,
-      [current.crewCustody, readWildzArtifactCrewCustody(inspection)], outcome.playState.inventory);
+      [current.crewCustody, outcome.crewCustody], outcome.playState.inventory);
     continuityRestoreEpoch += 1;
     return { ...outcome, crewCustody, walletPresentation: await loadWildzWalletPresentation(defaultContinuityDatabase, outcome.session), restoreEpoch: continuityRestoreEpoch };
   });

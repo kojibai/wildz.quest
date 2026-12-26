@@ -106,7 +106,7 @@ export async function publishCurrentWildzProfile(
   suppliedFetcher: typeof fetch = globalThis.fetch,
   options: {
     recoverAppearance?: (existing: PublicWildzProfile) => Promise<boolean>;
-    transferredIds?: (missing: readonly string[]) => readonly string[];
+    transferredIds?: (missing: readonly string[]) => readonly string[] | Promise<readonly string[]>;
     ownershipClaims?: readonly unknown[]; ownershipHistory?: readonly unknown[]; confirmExisting?: boolean; confirmMarketCollection?: boolean; requireVaultDelivery?: boolean; signal?: AbortSignal; onProgress?: () => void; proofObjects?: WildzAdmittedVaultProofObjects; prepareBody?: (value: unknown) => Promise<string>; publishSourceProfile?: (profile: PublicWildzProfile, assets: readonly PortableCardAsset[], signal?: AbortSignal) => Promise<PublicWildzProfile>; publishWithIdentityProof?: (profile: PublicWildzProfile, signal?: AbortSignal) => Promise<PublicWildzProfile> } = {}
 ) {
   const assets = typeof assetsOrFetcher === "function" ? [] : assetsOrFetcher;
@@ -144,7 +144,7 @@ export async function publishCurrentWildzProfile(
     if (existing && options.transferredIds) {
       const missing = existing.vault.map(card => card.id).filter(id => !assetsById.has(id));
       if (missing.length) {
-        const transferred = new Set(options.transferredIds(missing));
+        const transferred = new Set(await options.transferredIds(missing));
         if (missing.some(id => !transferred.has(id))) throw Error("wildz_profile_publication_superseded");
       }
     }

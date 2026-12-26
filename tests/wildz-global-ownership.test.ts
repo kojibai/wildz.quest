@@ -236,19 +236,20 @@ test("restoring into another keeper preserves the old Vault until the exact nati
   const bytes = (label: string) => new TextEncoder().encode(JSON.stringify({kind: "receiz.bundle.v1", label}));
   const priorBytes = bytes("prior"), successorBytes = bytes("successor"), siblingBytes = bytes("sibling");
   const priorSha = await sha256WildzArtifactBytes(priorBytes);
+  const successorSha = await sha256WildzArtifactBytes(successorBytes);
   const payloadSha = await sha256WildzArtifactBytes(payload);
   const codec = createWildzArtifactCodec({ identityRepository: repository, commerceVaultReader: {inspect: async () => null},
     artifactOpener: {open: async input => {
       const label = JSON.parse(new TextDecoder().decode(input.bytes)).label;
-      const from = label === "prior" ? "creator.receiz.id" : "former_keeper.receiz.id";
-      const owner = label === "prior" ? "former_keeper.receiz.id" : "next_keeper.receiz.id";
+      const from = label === "prior" ? "creator.receiz.id" : label === "return" ? "next_keeper.receiz.id" : "former_keeper.receiz.id";
+      const owner = label === "prior" || label === "return" ? "former_keeper.receiz.id" : "next_keeper.receiz.id";
       const head = "head-" + label;
       return { artifactBytes: input.bytes, artifactSha256: await sha256WildzArtifactBytes(input.bytes), payloadBytes: payload,
         payloadSha256: payloadSha, filename: label + ".receized", mimeType: "image/png", ownerReceizId: owner,
         claimId: head, verifyPath: "/v/" + head, recordId: "card", compatibility: "current-native",
         ownershipWitness: {artifactId: "a".repeat(64), namespace: "native-card", genesisOwnerReceizId: "creator.receiz.id",
-          ownerReceizId: owner, previousOwnerReceizId: from, priorHeadReference: label === "prior" ? "genesis" : "head-prior",
-          previousArtifactSha256: label === "successor" ? priorSha : "f".repeat(64), appendCount: label === "prior" ? 1 : 2,
+          ownerReceizId: owner, previousOwnerReceizId: from, priorHeadReference: label === "prior" ? "genesis" : label === "return" ? "head-successor" : "head-prior",
+          previousArtifactSha256: label === "successor" ? priorSha : label === "return" ? successorSha : "f".repeat(64), appendCount: label === "prior" ? 1 : label === "return" ? 3 : 2,
           headReference: head, historyDigestSha256: "b".repeat(64), witnessedKaiPulse: "123", witnessedAt: "2026-08-16T12:00:00.000Z"} };
     }} });
   const restore = (input: Uint8Array, mimeType = "application/json") => restoreWildzArtifactForSurface({
@@ -273,4 +274,25 @@ test("restoring into another keeper preserves the old Vault until the exact nati
   assert.deepEqual(transferred.playState.inventory.find(asset => asset.id === card.id)?.proof, before.playState.inventory.find(asset => asset.id === card.id)?.proof);
   assert.equal((await read(former))?.playState.inventory.some(asset => asset.id === card.id), false);
   assert.ok((await read(observer))?.playState.inventory.some(asset => asset.id === card.id), "an unrelated holder was untouched");
+  active = former;
+  const after = await read(former);
+  assert.deepEqual(after?.personalEvents, before.personalEvents);
+  assert.deepEqual(after?.receipts, before.receipts);
+  await assert.rejects(restore(priorBytes), /wildz_restore_card_transferred/);
+  await assert.rejects(restore(payload, "image/png"), /wildz_restore_card_transferred/);
+  assert.deepEqual(await read(former), after);
+  active = observer;
+  await assert.rejects(restore(payload, "image/png"), /wildz_restore_card_transferred/);
+  active = next;
+  assert.ok((await restore(successorBytes)).playState.inventory.some(asset => asset.id === card.id));
+  const {releasedWildzCardIds} = await import("../src/features/identity/wildz-transfer-memory");
+  assert.deepEqual(await releasedWildzCardIds(database,former.actorId,[card.id]),[card.id]);
+  active = former;
+  assert.ok((await restore(bytes("return"))).playState.inventory.some(asset => asset.id === card.id));
+  assert.deepEqual(await releasedWildzCardIds(database,former.actorId,[card.id]),[]);
+  assert.deepEqual(await releasedWildzCardIds(database,next.actorId,[card.id]),[card.id]);
+  await assert.rejects(restore(priorBytes), /wildz_restore_card_transferred/);
+  active = next;
+  await assert.rejects(restore(successorBytes), /wildz_restore_card_transferred/);
+  assert.equal((await read(next))?.playState.inventory.some(asset => asset.id === card.id), false);
 });

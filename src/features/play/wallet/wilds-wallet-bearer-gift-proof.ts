@@ -93,7 +93,7 @@ export async function readWildsWalletCreatureProjectionV128(input: Readonly<{ so
   const current = owner === input.source.derived.ownerReceizId && payload.sourceArtifactSha256 === input.source.original.artifactSha256 && payload.sourceHeadReference === input.source.headReference;
   const prior = input.accepted && record(last) && owner === last.fromOwnerReceizId && payload.sourceArtifactSha256 === last.sourceArtifactSha256 && payload.sourceHeadReference === last.priorHeadReference;
   if (!current && !prior) fail("projection belongs to another keeper or exact native source");
-  return { ...projection, card: payload.card, projectionCardDigest: await sha256WildzArtifactBytes(new TextEncoder().encode(canonicalPortableCardJson(payload.card))) };
+  return { ...projection, sourceHeadReference: payload.sourceHeadReference, sourceArtifactSha256: payload.sourceArtifactSha256, card: payload.card, projectionCardDigest: await sha256WildzArtifactBytes(new TextEncoder().encode(canonicalPortableCardJson(payload.card))) };
 }
 
 function descriptor(legId: string, source: Awaited<ReturnType<typeof openWildsWalletBearerOriginal>>, projection: Awaited<ReturnType<typeof readWildsWalletCreatureProjectionV128>>): WildsWalletStagedTradeNativeSourceHead {

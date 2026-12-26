@@ -1227,24 +1227,15 @@ export function PlayCampaign({
       .catch(() => { recordedPhiTransfersRef.current.delete(transferReference); });
   }, [messenger, walletController.transfer, walletMessagePeer]);
   useEffect(() => {
-    const transfers = messenger.conversations.flatMap((conversation) => conversation.messages)
-      .map((message) => message.context)
-      .filter((context) => context?.kind === "card-transfer");
+    const transfers = messenger.conversations.flatMap(conversation =>
+      conversation.messages.filter(message => message.context?.kind === "card-transfer"));
     if (!transfers.length) return;
-    setState((current) => {
-      for (const transfer of transfers) {
-        if (transfer?.kind !== "card-transfer") continue;
-        if (sameWildzPlayerCoordinate(transfer.targetHandle, ownerReceizId)
-          && !current.inventory.some((asset) => asset.id === transfer.card.id)) {
-          return applyWildsInput(current, { type: "import-card", asset: transfer.card });
-        }
-        if (sameWildzPlayerCoordinate(transfer.sourceHandle, ownerReceizId)
-          && current.inventory.some((asset) => asset.id === transfer.card.id)) {
-          return applyWildsInput(current, { type: "transfer-card-out", assetId: transfer.card.id });
-        }
-      }
-      return current;
-    });
+    let active = true;
+    void import("../../lib/receiz/wilds-card-transfer-projection")
+      .then(({resolveCardTransfers}) => resolveCardTransfers(walletObservationDatabase, ownerReceizId, transfers, () => active))
+      .then(project => { if (active) setState(project); })
+      .catch(() => { /* Keep the locally held inventory on an interrupted read. */ });
+    return () => { active = false; };
   }, [messenger.conversations, ownerReceizId]);
   const captureRewardAssetId = state.encounter.phase === "revealed" ? state.encounter.assetId : null;
   const [captureDismissal] = useState(() => createCaptureDismissal(() => window.localStorage));
@@ -1639,6 +1630,11 @@ export function PlayCampaign({
           applicationId: runtime.applicationId, keyId, ...source});
         currentIdentity();
         if (!sameWildzPlayerCoordinate(admitted.ownerHandle, capturedActor)) throw Error("The received creature belongs to another Explorer.");
+        const {nativeTransferSteps, retainTransferredCard} = await import("../identity/wildz-transfer-memory");
+        const step = nativeTransferSteps(admitted.crewCustody, [admitted.card]).get(admitted.card.id);
+        if (!step) throw Error("The received creature needs its exact transfer proof.");
+        await retainTransferredCard(runtime.database, admitted.card, step);
+        currentIdentity();
         const next = applyWildsInput(walletSourceLive.current.state, {type: "import-card", asset: admitted.card});
         const custody = mergeWildzCrewCustody(capturedActor, [walletSourceLive.current.crewCustody, admitted.crewCustody], next.inventory);
         await retainWildzCrewCustodyMemory(runtime.database, {keyId, actorId: capturedActor}, custody, next.inventory);
@@ -1646,10 +1642,19 @@ export function PlayCampaign({
         setReceivedCrewCustody({keyId, owner: capturedActor, token: custody!});
         setState(current => applyWildsInput(current, {type: "import-card", asset: admitted.card}));
       },
-      onAcceptedOutgoing: async leg => {
+      onAcceptedOutgoing: async (leg, source, runtime, accepted) => {
         currentIdentity();
         if (leg.request.asset.kind !== "creature") throw Error("The exact creature stage is required.");
         const assetId = leg.request.asset.assetId;
+        const {retainTransferredCard} = await import("../identity/wildz-transfer-memory");
+        const {projection, derived} = accepted;
+        if (projection.card.id !== assetId) throw Error("The received creature differs from the approved gift.");
+        await retainTransferredCard(runtime.database, projection.card, {
+          source: "native", object: derived.artifactId, from: leg.senderHandle, to: leg.recipientHandle,
+          prior: projection.sourceHeadReference, head: accepted.headReference, count: derived.appendCount,
+          predecessor: projection.sourceArtifactSha256, artifact: source.original.artifactSha256
+        });
+        currentIdentity();
         setState(current => applyWildsInput(current, {type: "transfer-card-out", assetId}));
       }
     });

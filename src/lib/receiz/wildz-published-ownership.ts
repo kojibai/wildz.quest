@@ -8,8 +8,9 @@ import type {WildzContinuityDatabase} from '../storage/wildz-indexed-db';
 export {parseWildzPublishedOwnershipClaims,verifiedWildzPublishedOwnershipRecords,verifiedWildzProfileOwnershipRecords} from './wildz-published-ownership-record';
 export async function readWildzOwnerPublishedOwnershipClaims(database:WildzContinuityDatabase,session:Pick<WildzIdentitySession,'keyId'|'actorId'>,cards:readonly PortableCardAsset[],custody?:WildzCrewCustody|null){
  const local=await readWildzOwnerUploadOwnershipClaims(database,session,cards);
- const localIds=new Set(local.map(row=>row.claim.assetId));
- return [...local,...wildzCrewOwnershipWitnesses(custody,cards).filter(row=>!localIds.has(row.assetId)).map(({assetId,witness})=>wildzOwnershipWitnessProjectionRecord(assetId,witness))];
+ const native=wildzCrewOwnershipWitnesses(custody,cards);
+ const witnessed=new Set(native.map(row=>row.assetId));
+ return [...local.filter(row=>!witnessed.has(row.claim.assetId)),...native.map(({assetId,witness})=>wildzOwnershipWitnessProjectionRecord(assetId,witness))];
 }
 
 /** Caller data receives the same signature/root/key checks as durable source.
