@@ -40,7 +40,10 @@ export function createWildsNaturalTextureData(role: Role) {
         const lichen = Math.max(0, Math.min(1, 4*(moss+.28*noise-.64))) * (1-split);
         // Split growth plates into irregular scales along the grain.
         const seam = Math.max(0, Math.abs(Math.sin(y*.31 + 2*fold + scales))-.88);
-        const plate = grain + torn - .29*gap - 1.6*seam*(1-split);
+        // A raised edge progressively peels back from the furrow.
+        // Keep its shadow and exposed inner wood in the existing relief map.
+        const curl = Math.max(0, 1 - Math.abs(scales-.72)*9) * (1-moss*.6);
+        const plate = grain + torn - .29*gap - 1.6*seam*(1-split) + curl*(.19-.28*split);
         const i = (y*size+x)*4;
         data[i] = Math.min(1,Math.max(0,plate-.29*moss+.085*lichen))*255;
         data[i+1] = Math.min(1,Math.max(0,plate+.12*moss+.14*lichen))*255;

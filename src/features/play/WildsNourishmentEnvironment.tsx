@@ -60,7 +60,7 @@ const CAPACITY=1536;
 const DETAIL={low:{plants:24,animals:6,livestock:3,segments:8,rings:6},medium:{plants:32,animals:10,livestock:4,segments:10,rings:6},high:{plants:48,animals:12,livestock:6,segments:12,rings:8}};
 type Shape = WildsFaunaPart | 'apple' | 'berry' | 'leaf';
 type Pick = { kind:'plant'; plant:WildsNourishmentPlantProjection } | { kind:'animal'; animal:WildsWildAnimalProjection | WildsOwnedLivestockProjection } | { kind:'hunt' };
-type Batch = { mesh:THREE.InstancedMesh | null; count:number; picks:Pick[]; tones:string[]; colorsChanged:boolean };
+type Batch = { mesh:THREE.InstancedMesh | null; count:number; picks:Pick[]; tones:string[]; colorsChanged:boolean; centres?:THREE.Box3; reach?:number };
 const SHAPES: Shape[]=['body','limb','berry','apple','leaf'];
 const ANIMAL_SHAPES: WildsFaunaPart[]=['body','limb','tip'];
 const EMPTY_FAUNA_BODIES: readonly WildsTerrainObstacle[] = [];
@@ -191,6 +191,15 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       const buffer=mesh.instanceMatrix.array as Float32Array, offset=batch.count*16;
       slope.part.fromArray(buffer,offset).premultiply(incline).toArray(buffer,offset);
     }
+    if (collection === animals) {
+      // Read the final centre after any slope rotation. All three joint
+      // primitives fit a sphere of radius sqrt(1.25) before scaling.
+      // Keep a small margin for the float32 transform.
+      const centres = batch.centres ??= new THREE.Box3();
+      if (!batch.count) { centres.makeEmpty(); batch.reach = 0; }
+      centres.expandByPoint(slope.pivot.fromArray(mesh.instanceMatrix.array, batch.count*16+12));
+      batch.reach = Math.max(batch.reach!, Math.abs(sx), Math.abs(sy), Math.abs(sz));
+    }
     if(batch.tones[batch.count]!==tone){mesh.setColorAt(batch.count,color.set(tone));batch.tones[batch.count]=tone;batch.colorsChanged=true;}
     batch.picks[batch.count++]=pick;
   };
@@ -205,7 +214,12 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       if (!batch.count) return;
       batch.mesh.instanceMatrix.clearUpdateRanges();
       batch.mesh.instanceMatrix.addUpdateRange(0,batch.count*16);
-      batch.mesh.instanceMatrix.needsUpdate=true;batch.mesh.boundingSphere=null;
+      batch.mesh.instanceMatrix.needsUpdate=true;
+      // Even with CPU frustum culling disabled Three sorts by sphere
+      // centre. A null sphere makes it unpack every joint a second time.
+      const sphere = batch.mesh.boundingSphere ??= new THREE.Sphere();
+      batch.centres!.getBoundingSphere(sphere);
+      sphere.radius += 1.12 * batch.reach!;
       if(batch.colorsChanged&&batch.mesh.instanceColor){
         batch.mesh.instanceColor.clearUpdateRanges();
         batch.mesh.instanceColor.addUpdateRange(0,batch.count*3);

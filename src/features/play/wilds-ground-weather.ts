@@ -222,7 +222,17 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
       diffuseColor.rgb = mix(diffuseColor.rgb, sand, .82 * strand);
       // A narrow, uneven strip of wet sediment remains above the wash.
-      float wetSand = strand * (1. - smoothstep(.03,.18,vSoil.z+.035*patchiness));
+      float waterline = vSoil.z + .035*patchiness;
+      // The wet edge creeps up the bank with the lake's two swells.
+      // Break the contact line around coarse grains. Keep the dry beach
+      // and the fully submerged bed out of the wave calculation.
+      if (waterline > -.06 && waterline < .27) {
+        vec2 coast = (vSoil.xy + wildsPatch) * (6.28318530718 / 192.);
+        float runup = sin(dot(coast,vec2(14.,7.))-1.23*seabedTime)
+          + .52*sin(dot(coast,vec2(-8.,21.))-1.57*seabedTime);
+        waterline += .036*(grain-.35) - .041*runup;
+      }
+      float wetSand = strand * (1. - smoothstep(.03,.18,waterline));
       diffuseColor.rgb *= 1. - .39*wetSand;
       if (vSoil.z < 0.) {
         // The same 192 m period as the water. Ripples stay in the sand
@@ -287,6 +297,10 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       // Cool, damp root zones retain more green. The drier outside
       // edge of the canopy collects pale needles and leaf fragments.
       float undergrowth = meadow * (1. - path) * (1. - cover) * (1. - strand);
+      // Short dry stems break through the loam, while rain gathers
+      // between them. Retain a diffuse raised surface under each tree.
+      float thatch = undergrowth * grit * (1.-film) * (.5-.5*patchiness);
+      diffuseColor.rgb += vec3(.078,.057,.016) * thatch * (1.-.74*soilDamp);
       float dripLine = 4. * shelter * (1. - shelter) * undergrowth;
       diffuseColor.rgb += dripLine * mix(vec3(.104,.058,.014)*grit,
         vec3(.017,.068,.025)*(1.-grit), soilDamp);
@@ -304,7 +318,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
     `).replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
       normal = wildsRelief(normal, -vViewPosition, ((grain * .016 + .004 * grit * path + .009*shoulder + .008*gravel - .013 * rut)
-        * (1. - .76 * cover) - .004*hollow + .007*salt) * (1. - .56*film));
+        * (1. - .76 * cover) - .004*hollow + .007*salt + .006*thatch) * (1. - .56*film));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);

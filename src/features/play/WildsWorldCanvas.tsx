@@ -25,7 +25,7 @@ import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
 import type {WildsClearancePile} from './wilds-building-clearance';
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
-import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, worldPointerMove, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
+import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, worldOrbitSurface, worldPointerMove, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
 import { advanceWildsPresenceStride, recordWildsPresenceContact, recordWildsWaterEntry, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
@@ -2327,7 +2327,9 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   siteSpace: WildsSiteSpaceState;
   player: PlayState["player"];
 }) {
-  const { camera } = useThree();
+  const { camera, events, gl, get } = useThree();
+  const surface = events?.connected || gl?.domElement;
+  const orbitSurface = useMemo(() => surface ? worldOrbitSurface(surface, get) : undefined, [surface, get]);
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const desiredCamera = useMemo(() => camera.clone(), [camera]);
   const firstPersonActive = useRef(false);
@@ -2649,6 +2651,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   }
   return (
     <OrbitControls
+      domElement={orbitSurface}
       camera={desiredCamera}
       makeDefault
       enableDamping={false}

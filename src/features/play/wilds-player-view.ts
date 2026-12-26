@@ -1,5 +1,24 @@
 import type { DomEvent, EventHandlers, RootState } from "@react-three/fiber";
 
+// OrbitControls reads clientHeight twice per drag sample, often just after
+// the compass and HUD have written styles. Fiber already observes this stage
+// in CSS pixels. Keep its live size through rotations without reconnecting
+// listeners or changing the actual DOM element used for input and capture.
+export function worldOrbitSurface(element: HTMLElement, read: () => Pick<RootState, "size">) {
+  return new Proxy(element, {
+    get(target, key) {
+      if (key === "clientHeight" || key === "clientWidth") {
+        const size = read().size;
+        const pixels = Math.round(key === "clientHeight" ? size.height : size.width);
+        return pixels > 0 ? pixels : Math.max(1, target[key]);
+      }
+      const value = Reflect.get(target, key, target);
+      // Native methods require a real Element receiver.
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+}
+
 // OrbitControls reads native events directly. Fiber's stock move handler
 // reads layout-dependent offsets and constructs a ray even for click-only
 // scenes. Inspect the live registry so a builder drag works on its first move.

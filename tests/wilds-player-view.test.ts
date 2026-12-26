@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { worldPointerMove } from "../src/features/play/wilds-player-view";
+import { worldOrbitSurface, worldPointerMove } from "../src/features/play/wilds-player-view";
+
+test("orbit reads the latest stage size without flushing HUD layout or losing native events", () => {
+  let layouts = 0;
+  const stage = Object.assign(new EventTarget(), { style: { touchAction: "auto" } });
+  Object.defineProperty(stage, "clientHeight", {get() { layouts++; return 720; }});
+  const size = { height: 843.8, width: 390.1, top: 0, left: 0 };
+  const surface = worldOrbitSurface(stage as unknown as HTMLElement, () => ({ size }));
+  let count = 0;
+  const move = (event: Event) => { assert.equal(event.target, stage); count++; };
+  surface.addEventListener("pointermove", move);
+  surface.style.touchAction = "none";
+  for (let i = 0; i < 120; ++i) {
+    stage.dispatchEvent(new Event("pointermove"));
+    assert.equal(surface.clientHeight, 844);
+  }
+  size.height = 390;
+  size.width = 844;
+  assert.equal(surface.clientHeight, 390);
+  assert.equal(surface.clientWidth, 844);
+  assert.equal(stage.style.touchAction, "none");
+  assert.equal(layouts, 0);
+  surface.removeEventListener("pointermove", move);
+  stage.dispatchEvent(new Event("pointermove"));
+  assert.equal(count, 120);
+  size.height = 0;
+  assert.equal(surface.clientHeight, 720);
+  assert.equal(layouts, 1);
+});
 import { wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE } from "../src/features/play/wilds-player-view";
 
 test("camera-only movement skips picking but live hover and construction capture still use Fiber", () => {

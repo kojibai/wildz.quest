@@ -183,7 +183,11 @@ export function createWildsWaterSurface(river = false) {
               // Small isolated bubbles trail the crest on the receding side.
               float beads = smoothstep(.56, .93, bubbles + .23*facets)
                 * (1. - smoothstep(.02,.105,abs(wash-.078)));
-              float foam = (.88*lace+.66*fringe+.44*beads) * smoothstep(.0,.055,depth) * detail;
+              // A thin sheet spreads between bubbles on the retreating
+              // edge. Scatter more light at the lip than in its trough.
+              float sheet = (1.-smoothstep(.0,.082,abs(wash-.032))) * (1.-bubbles);
+              float foam = (.88*lace+.66*fringe+.44*beads+.27*sheet) * smoothstep(.0,.055,depth) * detail;
+              diffuseColor.rgb *= 1. - .26*sheet*detail;
               slope += (.36 * foam) * vec2(fleck*.14, capillary*.11);
               diffuseColor.a = max(diffuseColor.a,foam*.84);
               wildsFoam += .83*foam;

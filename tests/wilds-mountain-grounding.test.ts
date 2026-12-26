@@ -138,6 +138,18 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   assert.ok(normal.distanceTo(new THREE.Vector3(-.5,1,0).normalize())<.0001,'selection lies on the same incline as the feet');
   const limb=meshes.find(m=>m.geometry.type==='CylinderGeometry'&&m.material===meshes[5].material)!;
   const matrix=new THREE.Matrix4();let minY=Infinity;
+  const vertex = new THREE.Vector3();
+  for (const mesh of meshes.filter(m => m.material === limb.material && m.count)) {
+    assert.ok(mesh.boundingSphere, "animal bounds must be ready before sorting");
+    const positions = mesh.geometry.getAttribute("position");
+    for (let i=0; i<mesh.count; ++i) {
+      mesh.getMatrixAt(i,matrix);
+      for (let j=0; j<positions.count; ++j) {
+        vertex.fromBufferAttribute(positions,j).applyMatrix4(matrix);
+        assert.ok(mesh.boundingSphere.containsPoint(vertex), "an inclined joint escaped its picking bound");
+      }
+    }
+  }
   for(let i=0;i<limb.count;i++){limb.getMatrixAt(i,matrix);minY=Math.min(minY,matrix.elements[13]);}
   assert.ok(minY>-.5,'feet must not remain ten metres inside the mountain');
   assert.deepEqual(animal.anchor,anchor,'presentation cannot rewrite the canonical animal');

@@ -126,6 +126,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float lichenRim = 4. * lichen * (1. - lichen);
       // Oxide stains collect just below the exposed lip of each stratum.
       float stain = oxide * (1. - lichen) * (1. - up) * (fissure + .45*lip);
+      // Iron-rich grains leave a recessed ochre band beside exposed
+      // quartz. The filtered bedding mask limits distant sparkle.
+      float rind = stain * (1. - quartz) * (1. - seep);
+      diffuseColor.rgb += vec3(.119,.044,.011)*rind;
       diffuseColor.rgb *= 1. - vec3(.08,.32,.48)*stain;
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
@@ -140,6 +144,6 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip + .006 * quartz - .009 * flake - .008 * chipped);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip + .006 * quartz - .009 * flake - .008 * chipped - .006 * rind);
     `);
 };

@@ -38,7 +38,12 @@ export function grassAtlas() {
         // The two halves of each blade age at different rates.
         const fibre = noise(k*127 + Math.round((x-axis)*2));
         const worn = dryTip * (x < axis ? .44 : .15);
-        const shade = light * (fold + rim - .27*scar + .15*(fibre-.5)) * (.81+.19*Math.min(1,3*v));
+        // Overlapping blades shade one another near their collars.
+        // Use the accumulated coverage before compositing the next blade.
+        const overlap = pixels[i+3]! / 255 * (1-v);
+        const sheath = Math.max(0,1-Math.abs(v-.16-.12*fibre)*33);
+        const shade = light * (fold + rim - .27*scar + .15*(fibre-.5) + .17*sheath)
+          * (.81+.19*Math.min(1,3*v)) * (1-.24*overlap);
         pixels[i] = byte(shade * ((gold ? 1.18 : .91) + dryTip));
         pixels[i+1] = byte(shade * ((gold ? .91 : 1) - worn));
         pixels[i+2] = byte(shade * ((gold ? .63 : .86) - dryTip*.44));
@@ -95,7 +100,12 @@ export function branchAtlas() {
     // up the green with capillaries and pale flecks at the margins.
     const gutter = Math.max(0,1-Math.abs(Math.abs(mid)-1.6));
     const capillary = Math.max(0,1-Math.abs(rib-3.4)*1.7);
+    // Younger pairs sit over older leaves. Bake the occluded base and
+    // a lighter fold that follows the ribs into each leaflet's colour.
+    const overlap = Math.max(0,1-u*2.1) * (1-.56*capillary);
+    const fold = Math.max(0,1-Math.abs(mid-3.3+u)*.62) * (1-gutter);
     const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 20 : -16)
+      + (d<3 ? 0 : 26*fold - 34*overlap)
       - 32*gutter + 15*capillary - 14*(1-u)*(1-u)
       + (vein ? 16 : 0) + 23*(noise(pair+31)-.5)
       + (Math.abs(mid)<.85 ? 22 : 0) - (d<3 ? 32 : 0);

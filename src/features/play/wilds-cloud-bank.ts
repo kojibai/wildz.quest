@@ -51,6 +51,9 @@ float cloud(vec3 p) {
   float h = (p.y - 11. + 3. * uRain) / 14.;
   float altitude = (h - .41) * 2.;
   float cutoff = .46 - uRain * .095 + .43 * altitude * altitude;
+  // The four normalized noise weights sum to one. Neither the upper
+  // clear air nor a light probe below the cloud base needs a texture read.
+  if (h <= 0. || cutoff >= 1.) return 0.;
   vec3 q = vec3(p.x * .066, h * 1.65, p.z * .066);
   q.xz -= uWind * .066;
   float mass = field(q) * .54 + field(q * 2.19 + vec3(9., 1., 4.)) * .26;
@@ -80,6 +83,10 @@ void main() {
   // The diffuse underside remains cool away from the sun.
   float aureole = towardSun*towardSun;
   vec3 fringe = uGlow * (1. + .74*aureole*aureole);
+  vec3 sunlitTip = fringe * (.12 + .34*aureole) * (1. - uRain);
+  // The same sky lights the underside of the bank indirectly. A wet
+  // overcast absorbs more of the ground bounce than a fair-weather cloud.
+  vec3 bounce = uMist * vec3(.073,.068,.054) * (1.-uNight) * (1.-uRain);
   vec4 sum = vec4(0.);
   float depthMoment = 0.;
   for (int i=0; i<CLOUD_STEPS; ++i) {
@@ -101,7 +108,7 @@ void main() {
     vec3 color = mix(interior, lit, rim) + fringe * silver;
     // Sunlight follows the thin tops of the same illuminated lobes.
     // A rain-heavy bank scatters less warm light into the shaded side.
-    color += fringe * rim * wisp * (.12 + .34*aureole) * (1. - uRain);
+    color += sunlitTip * (rim*wisp) + bounce * base;
     color *= 1. - vec3(.14,.095,.035)*base;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;
     if (sum.a > .975) break;
