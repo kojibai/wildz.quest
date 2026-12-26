@@ -144,6 +144,11 @@ export function createWildsWaterSurface(river = false) {
             vec3 through = exp2(-vec3(1.95,.59,.38)*path);
             diffuseColor.rgb *= mix(vec3(.23,.64,.86),vec3(1.12,1.19,1.13),through);
             diffuseColor.a *= 1. - .29*through.g;
+            // Light escapes through the sunlit face of a crest. Reuse the
+            // optical depth and wave slopes, including the twilight tint.
+            float backwash = smoothstep(.12,.86,facets-.37*crossWave);
+            float turquoise = (through.b-through.r) * backwash;
+            diffuseColor.rgb += turquoise * vec3(.018,.19,.138);
             if (depth < .48) {
               // A receding wash leaves a ragged second line over shallow sand.
               float wash = depth - .12 - .056*crest - .035*chop - .023*facets;
@@ -212,7 +217,7 @@ export function createWildsWaterSurface(river = false) {
           vec3 skyLight = mix(wildsMist, wildsSky*vec3(.62,.88,1.12), smoothstep(0., .58, elevation));
           if (lakeStrength > .001 && lakeClip.z > .01) {
             vec2 uvLake = .5 + .5 * lakeClip.xy / lakeClip.z
-              + .19 * (normal.xy - viewMatrix[1].xy);
+              + (normal.xy - viewMatrix[1].xy) * vec2(.16,.24);
             vec2 edge = min(uvLake,1.-uvLake);
             float mask = lakeStrength * smoothstep(0.,.055,min(edge.x,edge.y));
             vec4 bank = texture2D(lakeMirror,uvLake);
@@ -234,7 +239,14 @@ export function createWildsWaterSurface(river = false) {
           outgoingLight += wildsFoam * mix(skyLight, wildsMist, .42);
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
-            outgoingLight += directionalLights[0].color * (.076 * pow(glint, 40.) + .56 * pow(glint, 320.));
+            // The narrow sun image and its halo share a lobe. Repeated
+            // squaring gives the same exponent of 320 with one power call.
+            float halo = pow(glint,40.);
+            float spark = halo*halo;
+            spark *= spark;
+            spark *= spark;
+            float matte = 1. - .67*min(1.,wildsFoam);
+            outgoingLight += directionalLights[0].color * (.076*halo + .56*spark*matte);
             // Analytic optical depth through a low exponential mist layer.
             // Integrate along the view ray from water to eye, with extra
             // forward scattering when the sun is low over the lake.

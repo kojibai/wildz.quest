@@ -97,7 +97,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       // the same height field and fade out at subpixel scale.
       float vein = smoothstep(.92,.995,cos(shelf-1.04)) * (1. - smoothstep(.27,1.65,span));
       diffuseColor.rgb *= (1.16 - fissure*.44 + vein*.69) * mix(vec3(1.),vec3(.61,1.29,.47),lichen);
-      // Darken fissures beneath lichen, leaving a pale rim on the mineral.
+      // Rust collects on porous vertical faces. A darker, smoother
+      // streak follows the sheltered side of a fracture into the rock.
+      float seep = (1.-up) * fissure * (1.-lichen) * smoothstep(.09,.68,.7-mineral+.26*oxide);
+      diffuseColor.rgb *= 1. - vec3(.41,.33,.24)*seep;
       // Broken light on the lip of each weathered ledge. Dark mineral
       // pits remain behind it while the exposed edge takes the light.
       float lip = vein * smoothstep(.21,.65,mineral) * (1.-lichen);
@@ -109,6 +112,7 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen)) - .12*lip;
+      roughnessFactor = mix(roughnessFactor,.39,seep);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

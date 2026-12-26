@@ -84,10 +84,14 @@ export function branchAtlas() {
     const light = 156 + y*.46 + u*23 + 18*noise(i) + (mid>0 ? 16 : -13)
       + (vein ? 16 : 0) + 23*(noise(pair+31)-.5)
       + (Math.abs(mid)<.85 ? 22 : 0) - (d<3 ? 32 : 0);
+    // Broad clusters of pale new growth give way to small patches of
+    // weathering around the serrations. The cutout stays unchanged.
+    const fleck = Math.max(0, noise((x>>1)+71*(y>>1))-.83) * u*u;
+    const margin = Math.max(0,1-Math.abs(edge)*.64)*u;
     const aging = u*u * (.25 + .75*noise(pair+(x<64?57:97)));
-    pixels[i] = byte(light*(d<3 ? 1.07 : .89 + .26*aging));
-    pixels[i+1] = byte(light);
-    pixels[i+2] = byte(light*(.98 - .25*aging));
+    pixels[i] = byte(light*(d<3 ? 1.07 : .84 + .32*aging + .28*margin + fleck));
+    pixels[i+1] = byte(light*(1 + .17*margin - 1.4*fleck));
+    pixels[i+2] = byte(light*(1.03 - .34*aging - 1.9*fleck));
     pixels[i+3] = byte(255*(alpha+.5));
   }
   return pixels;

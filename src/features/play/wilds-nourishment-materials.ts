@@ -7,10 +7,28 @@ export function createWildsNourishmentTexture(kind: 'coat' | 'fruit' | 'leaf') {
     const i=(y*size+x)*4, noise=((Math.imul(x+17,y+31)*2654435761)>>>0)%101/100;
     const rib = Math.abs(x-31.5);
     const veins = Math.abs((y-rib*.56+64)%13 - 6) < .8;
-    const grain = kind==='coat' ? .78+noise*.18+Math.sin(x*1.9+y*.27)*.035
-      : kind==='fruit' ? .85+noise*.12+Math.sin(x*.2+y*.11)*.025
-      : .58+noise*.12+y*.0032+(rib<1.5 ? .2 : veins ? .09 : 0)+(x<32 ? .05 : 0);
-    pixels[i]=Math.round(255*grain); pixels[i+1]=Math.round(255*grain); pixels[i+2]=Math.round(255*grain); pixels[i+3]=255;
+    let grain: number, warmth = 0;
+    if (kind === 'coat') {
+      // Comb fine guard hairs across a softer, wavy undercoat.
+      const comb = x * Math.PI / 32 + .15*Math.sin(.13*y) + .04*Math.sin(.37*y+.29*x);
+      const tuft = Math.sin(9*comb+.17*y);
+      const hair = Math.sin(27*comb+.09*y+tuft);
+      grain = .85+.14*(noise-.5)+.07*hair+.048*tuft;
+      warmth = .032*tuft;
+    } else if (kind === 'fruit') {
+      const freckle = noise > .965 ? .095 : 0;
+      const blush = Math.sin(x*.19635+.33*Math.sin(y*.14));
+      grain = .78+.11*noise+.115*y/63+.045*blush+freckle;
+      warmth = .065*blush+.09*freckle;
+    } else {
+      const curl = Math.sin(rib*.33-y*.21);
+      grain = .57+noise*.115+y*.0034+(rib<1.5 ? .23 : veins ? .095 : 0)+(x<32 ? .06 : 0)+.035*curl;
+      warmth = .09*y/63;
+    }
+    pixels[i]=Math.min(255,Math.round(255*(grain+warmth)));
+    pixels[i+1]=Math.min(255,Math.round(255*grain));
+    pixels[i+2]=Math.min(255,Math.round(255*(grain-warmth*.72)));
+    pixels[i+3]=255;
   }
   const texture = new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat);
   texture.colorSpace=THREE.SRGBColorSpace; texture.generateMipmaps=true;

@@ -9,6 +9,7 @@ import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority
 import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface } from "./wilds-water-surface";
+import { commitWildsTerrainPatch } from "./wilds-terrain-geometry";
 import { createWildsTerrainPatchStream, visibleTerrainCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsFlowerGeometry, createWildsGrassGeometry } from "./wilds-botanical-geometry";
@@ -538,20 +539,13 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   const readability = useWildsReadability();
   const terrainRadius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
   const buildWildsTerrainPatchProjection = useMemo(createWildsTerrainPatchStream, []);
-  const { geometry, visibleLoam } = useMemo(() => {
+  const projection = useMemo(() => {
     const segments = qualityProfile.tier === "low" ? 4 : qualityProfile.tier === "medium" ? 6 : 8;
-    const projection = player.origin
-      ? buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads, player.origin)
-      : buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads);
-    const next = new THREE.BufferGeometry();
-    next.setAttribute("position", new THREE.BufferAttribute(projection.positions, 3));
-    next.setAttribute("normal", new THREE.BufferAttribute(projection.normals, 3));
-    next.setAttribute("uv", new THREE.BufferAttribute(projection.uvs, 2));
-    next.setAttribute("color", new THREE.BufferAttribute(projection.colors, 3));
-    next.setIndex(new THREE.BufferAttribute(projection.indices, 1));
-    next.computeBoundingSphere();
-    return { geometry: next, visibleLoam: projection.visibleLoam };
+    return buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads, player.origin);
   }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads, player.origin]);
+  const { indices, visibleLoam } = projection;
+  const geometry = useMemo(() => new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(indices, 1)), [indices]);
+  useLayoutEffect(() => commitWildsTerrainPatch(geometry, projection), [geometry, projection]);
   useLayoutEffect(() => {
     if (paused) return;
     foliageBreeze.field.visibleLoam = visibleLoam;
@@ -563,7 +557,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   useEffect(() => () => blades.dispose(), [blades]);
   useLayoutEffect(() => {
     if (cover.current) placeMeadowCover(cover.current,geometry,centerX,centerZ,terrainRadius,sceneryClearance);
-  }, [centerX,centerZ,geometry,terrainRadius,sceneryClearance]);
+  }, [centerX,centerZ,geometry,projection,terrainRadius,sceneryClearance]);
   const terrainMap = useWildsGroundTexture();
   const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES, rootShade), [rootShade]);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
@@ -605,14 +599,15 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       <meshStandardMaterial vertexColors map={grassMap} alphaTest={.36} onBeforeCompile={foliageBreeze.cover} customProgramCacheKey={() => "wilds-grass"}
         side={THREE.DoubleSide} color="#89ae56" roughness={.96} />
     </instancedMesh>}
-    <TerrainWaterField paused={paused} ground={geometry} centerX={centerX} centerZ={centerZ} player={player}
+    <TerrainWaterField paused={paused} ground={geometry} groundPositions={projection.positions} centerX={centerX} centerZ={centerZ} player={player}
       qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
   </>;
 }
 
-function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainElevation, terrainPads, ground, paused }: {
+function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainElevation, terrainPads, ground, groundPositions, paused }: {
   paused?:boolean;
   ground: THREE.BufferGeometry;
+  groundPositions: Float32Array;
   centerX: number;
   centerZ: number;
   player: PlayState["player"];
@@ -621,7 +616,6 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   terrainPads: readonly WildsConstructionTerrainPad[];
 }) {
   const terrainRadius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
-  const groundPositions = ground.getAttribute("position").array as Float32Array;
   const projection = useMemo(() => gradeWildsTerrainWaterProjection(buildWildsTerrainWaterProjection(
     centerX,
     centerZ,

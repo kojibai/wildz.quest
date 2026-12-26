@@ -77,9 +77,16 @@ test("the lake shares a bounded planar capture and preserves the renderer and th
   assert.equal(mirror.uniforms.lakeStrength.value,0);
   assert.equal(draws,2);
   camera.matrixWorld.identity();
+  // A stream rebase can now change the soil under a stationary camera
+  // without replacing the geometry object or changing the projector.
+  const position = ground.getAttribute("position") as THREE.BufferAttribute;
+  position.array = position.array.slice();
+  position.needsUpdate = true;
+  frame(1.9);
+  assert.equal(draws,3);
   fail = true;
   lake.modelViewMatrix.identity();
-  assert.throws(()=>frame(2),/lost/);
+  assert.throws(()=>frame(2.2),/lost/);
   assert.equal(target,null);
   assert.equal(alpha,.6);
   assert.equal(renderer.info.autoReset,true);

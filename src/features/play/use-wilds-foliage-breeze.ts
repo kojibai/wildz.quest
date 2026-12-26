@@ -37,6 +37,12 @@ export function createWildsFoliageBreeze() {
         float through = max(0., -dot(normalize(vViewPosition), sun));
         float thin = ${meadow ? (blade ? "smoothstep(.36,1.2,vColor.g)" : "smoothstep(.3,.92,vColor.r)") : "smoothstep(.021,.22,abs(vMapUv.x-.5))"};
         vec3 transmitted = diffuseColor.rgb * vec3(1.12,1.,.67);
+        // Pale rims come from the same cutout sample as the leaf or blade.
+        #ifdef USE_MAP
+          float edge = 1. - smoothstep(.43,.93,sampledDiffuseColor.a);
+          transmitted *= 1. + .67 * edge;
+          outgoingLight += transmitted * thin * edge * .11;
+        #endif
         outgoingLight += transmitted * directionalLights[0].color * thin * back * (.14 + .32 * through * through);
       #endif
       #include <opaque_fragment>`);
@@ -58,6 +64,15 @@ export function createWildsFoliageBreeze() {
           float flex = ${blade ? "clamp(position.y, 0., 1.)" : "smoothstep(-.55, .58, position.y)"};
           float gust = sin(uWildsPhase + dot(instanceMatrix[3].xz, vec2(.71, .34)) + position.y * .75);
           vec2 bend = uWildsWind * flex * (1.75 + .82 * gust);
+          // A blade flexes at the tip. The two edges twist in opposite
+          // directions under gusts while the roots stay planted.
+          ${blade ? `
+          float twist = (uv.x - .5) * gust * flex * flex;
+          bend += vec2(uWildsWind.y,-uWildsWind.x) * twist * .74;` : ""}
+          ${!meadow ? `
+          // Add lift at the margins of the sprays, away from the midrib.
+          float tip = smoothstep(.30,.98,uv.y) * smoothstep(.024,.19,abs(uv.x-.5));
+          mvPosition.y += dot(uWildsWind,position.xz) * tip * .36 * gust;` : ""}
           ${meadow ? `
           for (int i=0; i<3; i++) {
             vec4 track = uWildsTracks[i];

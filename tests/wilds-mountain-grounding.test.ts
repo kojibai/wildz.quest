@@ -150,6 +150,11 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   mounted.frame({camera},1/60);
   assert.equal(limb.count,0);
   assert.equal(limb.instanceMatrix.version,version);
+  mounted.render({animals:[projected],origin:visitor,kaiUPulse:0,siteRuntime,selectedAnimalId:null});
+  mounted.flushEffects();
+  assert.equal(limb.count,0,'an immediate selection change must use the same camera');
+  assert.equal(limb.instanceMatrix.version,version);
+  assert.equal(ring!.visible,false);
   mounted.frame({},1/60);
   assert.ok(limb.count>0);
   assert.ok(limb.instanceMatrix.version>version);
@@ -175,6 +180,7 @@ test('the mounted farm greets only a visible arrival, settles, and welcomes a re
     ...company,...presence,...faunaWeather,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
+    createFaunaJoints:faunaModel.createFaunaJoints,
     drawWildsFauna:(_species:string,_gait:number,_moving:boolean,_grazing:boolean,_draw:unknown,pose:faunaMotion.WildsFaunaLifePose)=>{observed=pose.headPitch;},
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
     DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
@@ -219,6 +225,7 @@ test('mounted wildlife answers another species without an explorer cue or a seco
       calls++; return {...motion,pose,position:a.position,heading:a.animalId==='one'?0:Math.PI,moving:true};
     },
     recordWildsPassage,wildsFieldForScene:()=>field,
+    createFaunaJoints:faunaModel.createFaunaJoints,
     drawWildsFauna:(_species:string,_gait:number,_moving:boolean,_grazing:boolean,_draw:unknown,p:faunaMotion.WildsFaunaLifePose)=>observed.push(p.forage),
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
     DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},

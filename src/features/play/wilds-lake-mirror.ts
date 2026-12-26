@@ -13,11 +13,14 @@ export function createLakeMirror() {
   const candidate = new THREE.Matrix4();
   let pass: ReturnType<typeof createPass> | undefined;
   let ground: THREE.BufferGeometry | undefined;
+  let groundPositions: ArrayLike<number> | undefined;
   let due = 0, time = 0, recovery = 0;
   function prepare(patch: THREE.BufferGeometry | undefined, seconds: number, dt: number,
     gl?: THREE.WebGLRenderer, camera?: THREE.Camera) {
     time = seconds;
-    if (ground !== patch) {
+    const positions = patch?.getAttribute("position")?.array;
+    if (ground !== patch || groundPositions !== positions) {
+      groundPositions = positions;
       ground = patch;
       strength.value = 0;
       map.value = null;
@@ -63,6 +66,8 @@ export function createLakeMirror() {
         pass.source = trees.instanceMatrix;
         pass.version = pass.source.version;
         canopy.instanceMatrix.array.set(pass.source.array.subarray(0,canopy.count * 16));
+        canopy.instanceMatrix.clearUpdateRanges();
+        canopy.instanceMatrix.addUpdateRange(0, canopy.count * 16);
         canopy.instanceMatrix.needsUpdate = true;
       }
     }
@@ -100,7 +105,7 @@ function createPass() {
   const plane = { value: 0 };
   const scene = new THREE.Scene();
   const material = new THREE.ShaderMaterial({
-    uniforms: { plane }, side: THREE.DoubleSide,
+    uniforms: { plane }, vertexColors: true, side: THREE.DoubleSide,
     vertexShader: `
       uniform float plane;
       varying vec4 reflectedBank;
@@ -108,16 +113,24 @@ function createPass() {
         vec4 local = vec4(position,1.);
         #ifdef USE_INSTANCING
           local = instanceMatrix * local;
-          vec3 tone = vec3(.033,.086,.038);
+          // Reflected groves follow the actual crown scale and yaw.
+          float shoot = smoothstep(-.44,.69,position.y);
+          vec3 tone = mix(vec3(.019,.049,.029),vec3(.085,.165,.052),shoot);
+          tone *= 1. + .21 * clamp(instanceMatrix[0].x,-1.,1.);
         #else
           local.y -= ${GROUND_CLEARANCE};
-          vec3 tone = vec3(.13,.157,.069);
+          // Use the same surface pigments as the displayed terrain.
+          float turf = smoothstep(.01,.13,color.g-color.r);
+          float stone = smoothstep(.0,.08,color.b-color.r);
+          vec3 tone = mix(vec3(.187,.126,.078),vec3(.092,.169,.051),turf);
+          tone = mix(tone,vec3(.135,.148,.155),stone);
         #endif
         vec4 world = modelMatrix * local;
         float height = world.y - plane;
         world.y -= 2. * height;
         vec4 view = viewMatrix * world;
-        reflectedBank = vec4(tone * (.7 + .3 * normal.y),height);
+        float bankLight = .68 + .26 * normal.y + .14 * normal.x;
+        reflectedBank = vec4(tone * bankLight * (.71 + .29*smoothstep(.0,.95,height)),height);
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: `

@@ -11,7 +11,7 @@ import { projectWildsWildAnimalPosition, type WildsWildAnimal } from './wilds-an
 import { WildsAnimalHuntEffect } from './WildsAnimalHuntEffect';
 import { createWildsHuntAnimationFrame, writeWildsHuntAnimationFrame, type WildsAnimalHuntPresentation, type WildsHuntAnimationFrame } from './wilds-animal-interaction';
 import { projectWildsFaunaMotion, type WildsFaunaLifePose } from './wilds-fauna-motion';
-import { drawWildsFauna, writeWildsPartMatrix, type WildsFaunaPart } from './wilds-fauna-model';
+import { createFaunaJoints, drawWildsFauna, writeWildsPartMatrix, type WildsFaunaPart } from './wilds-fauna-model';
 import { compactWildsPlantBatch, markWildsPlantRange, createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
 import { createWildsFruitTouchRaycast } from './wilds-nourishment-picking';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from './wilds-nourishment-materials';
@@ -113,6 +113,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const time=useRef<{observedKai:number;clock:ReturnType<typeof createWildsKaiRuntimeClock>|null;lastDraw:number}>({observedKai:props.kaiUPulse,clock:null,lastDraw:0});
   const color=useMemo(()=>new THREE.Color(),[]);
   const faunaView = useMemo(() => ({
+    joints: createFaunaJoints(),
+    camera: undefined as THREE.Camera | undefined,
     frustum: new THREE.Frustum(),
     projection: new THREE.Matrix4(),
     bounds: new THREE.Sphere()
@@ -275,6 +277,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     const weather=field?.weather;
     const current=latest.current,outer=!current.spaceId||current.spaceId==='wildz.space.outer.v1';reset(animals,ANIMAL_SHAPES);
     if (camera) {
+      faunaView.camera = camera;
       camera.updateMatrixWorld();
       faunaView.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       faunaView.frustum.setFromProjectionMatrix(faunaView.projection, camera.coordinateSystem);
@@ -370,7 +373,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         const localY=(y*cosLean-z*sinLean)*size,localZ=(y*sinLean+z*cosLean)*size,localX=x*size;
         write(animals,shape,p.x+localX*cos+localZ*sin,groundY+localY+(effect?.lift??0),p.z+localZ*cos-localX*sin,sx*size,sy*size,sz*size,tone,pick,tilt+lean,roll,
           yaw ? Math.sin(heading+yaw) : sin, yaw ? Math.cos(heading+yaw) : cos, incline);
-      },pose);
+      },pose,faunaView.joints);
     };
     const sightCheck = nextSight.current;
     const sightAnimal = presence && now >= sightCheck.atMs && wildResidents.current.length
@@ -537,10 +540,10 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       if (renderedPlants.current !== rows) { renderedPlants.current = rows; drawPlants(rows); }
     }
     wildResidents.current = visibleWild;
-    const animalChanged=visibleAnimals.length!==renderedAnimals.current.length||visibleAnimals.some((animal,index)=>{
-      const prior=renderedAnimals.current[index]!;
-      return animal.animalId!==prior.animalId||animal.species!==prior.species;
-    });
+    // Distance sorting can change every step. A permutation leaves all
+    // hit targets valid and must not reset the herd or redraw every joint.
+    const animalChanged = visibleAnimals.length !== renderedAnimals.current.length
+      || visibleAnimals.some(animal => animalPicks.current.get(animal.animalId)?.animal.species !== animal.species);
     if (animalChanged) {
       beginFaunaCompany(company,now,false);
       const nextAnimalPicks=new Map<string, Extract<Pick,{kind:'animal'}>>();
@@ -565,7 +568,13 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;
     // The next frame draws continuous motion at the latest coordinates. Draw
     // immediately when picking, visibility, or the actual mounted batch changes.
-    if(animalChanged||resourcesChanged||originChanged||presentationChanged){time.current.lastDraw=now;drawAnimals(clock!.read(now));}
+    if (animalChanged || resourcesChanged || originChanged || presentationChanged) {
+      time.current.lastDraw = now;
+      // Match the active frame's frustum during immediate placement.
+      // Otherwise an uncropped commit dirties colors for offscreen animals
+      // just before the next frame compacts those same slots again.
+      drawAnimals(clock!.read(now), faunaView.camera);
+    }
   });
   useFrame(({ camera, scene })=>{
     const now=performance.now();

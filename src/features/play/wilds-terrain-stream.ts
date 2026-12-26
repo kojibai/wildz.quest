@@ -52,6 +52,9 @@ function prepareTile(x: number, z: number, segments: number, pads: Pads, origin?
 export function createWildsTerrainPatchStream() {
   let previous = new Map<string, ReturnType<typeof prepareTile>>();
   let lastGrade = "";
+  // Topology depends on the ordered grid dimensions, including each
+  // foundation tile. Cache one immutable layout, never the mutable heights.
+  let topology: { counts: Uint32Array; indices: Uint16Array | Uint32Array } | undefined;
   return function buildWildsTerrainPatchProjection(centerX: number, centerZ: number, radius: number, segments: number, terrainPads: Pads, origin?: WildsWorldAddress) {
     if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw Error("wilds_terrain_patch_radius_invalid");
     const pads = wildsConstructionGradingPads(terrainPads);
@@ -73,10 +76,26 @@ export function createWildsTerrainPatchStream() {
     const ox = (centerX - radius) * SIZE, oz = (centerZ - radius) * SIZE;
     const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
     const uvs = new Float32Array(count * 2), colors = new Float32Array(count * 3);
-    const indices = count > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+    let sameLayout = topology?.counts.length === tiles.size;
+    let cell = 0;
+    if (sameLayout) for (const tile of tiles.values()) {
+      if (topology!.counts[cell++] !== tile.count) { sameLayout = false; break; }
+    }
+    if (!sameLayout) {
+      const counts = new Uint32Array(tiles.size);
+      const indices = count > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+      let offset = 0, cursor = 0, index = 0;
+      for (const tile of tiles.values()) {
+        counts[index++] = tile.count;
+        for (const vertex of tile.indices) indices[cursor++] = offset + vertex;
+        offset += tile.count;
+      }
+      topology = { counts, indices };
+    }
+    const indices = topology!.indices;
     const width = radius * 2 + 1;
     const starts = new Uint32Array(tiles.size + 1);
-    let base = 0, cursor = 0, slot = 0;
+    let base = 0, slot = 0;
     for (const tile of tiles.values()) {
       const src = tile.positions;
       for (let i = 0, j = base * 3; i < src.length; i += 3, j += 3) {
@@ -87,7 +106,6 @@ export function createWildsTerrainPatchStream() {
       normals.set(tile.normals, base * 3);
       colors.set(tile.colors, base * 3);
       uvs.set(tile.uvs, base * 2);
-      for (let i = 0; i < tile.indices.length; i++) indices[cursor++] = base + tile.indices[i];
       base += tile.count;
       starts[++slot] = base;
     }

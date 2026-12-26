@@ -222,7 +222,14 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb += shoulder * vec3(.089,.068,.044);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
-      diffuseColor.rgb *= 1. - .15 * soilDamp;
+      // Damp hollows gather a shallow film while the high grains stay
+      // rough. Shelter the lower edge of the bank from direct skylight.
+      float hollow = 1. - smoothstep(.055,.24,grain+.035*patchiness);
+      float film = hollow * max(soilDamp, wetSand) * (1. - cover);
+      diffuseColor.rgb *= 1. - .15 * soilDamp - .18*film;
+      // A broken tide line of fine, pale deposits sits above the wash.
+      float salt = strand * smoothstep(.14,.36,grain) * 4. * wetSand * (1. - wetSand);
+      diffuseColor.rgb += vec3(.113,.089,.056)*salt;
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
@@ -241,6 +248,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       roughnessFactor = mix(roughnessFactor, .52, max(soilDamp, strand));
       roughnessFactor = mix(roughnessFactor, .28, max(wetSand, rut * soilDamp));
       // Thin frost catches the sky. Powder softens the same highlight.
+      roughnessFactor = mix(roughnessFactor, .19, film);
       roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
       roughnessFactor = mix(roughnessFactor, .91, cover);
     `);

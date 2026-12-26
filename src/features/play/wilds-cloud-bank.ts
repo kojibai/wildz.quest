@@ -85,7 +85,12 @@ void main() {
     depthMoment += t * a;
     if (a <= .0) continue;
     float rim = clamp(.46 + 2.7 * (density - cloud(p + uLight * 2.3)) + (p.y - 17.) * .046, 0., 1.);
-    vec3 color = mix(shade, lit, rim) + uGlow * towardSun * (1. - smoothstep(.0,.12,density)) * .46;
+    // Dense cores cool in self-shadow. On the sun-facing edge a thin
+    // illuminated layer scatters through the bank. Reuse the same ray taps.
+    float wisp = 1. - smoothstep(.0,.12,density);
+    vec3 interior = shade * mix(vec3(.79,.86,.98),vec3(1.),rim);
+    float silver = towardSun * wisp * (.46 + rim * .42);
+    vec3 color = mix(interior, lit, rim) + uGlow * silver;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;
     if (sum.a > .975) break;
   }

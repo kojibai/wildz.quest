@@ -22,7 +22,9 @@ export function createWildsLeafCluster(triangles: 144 | 80, shrub = false): THRE
   for (let leaf = 0; leaf < count; leaf++) {
     const angle = leaf * GOLDEN_ANGLE + (triangles===80 ? .85 : 0);
     const latitude = 1 - 2 * (leaf + .5) / count;
-    const height = shrub ? .25 + .7 * latitude : latitude * .9 + .085;
+    // Shrubs fan out in arching whorls. The lower tier shelters dark
+    // interior leaves while the new central fronds catch the sky.
+    const height = shrub ? .28 + .61*latitude + .09*Math.sin(3*angle) : latitude * .9 + .085;
     const curl = Math.sin(angle * PHI + height * PHI);
     const radius = Math.sqrt(1 - height * height);
     const axis = new THREE.Vector3(Math.cos(angle)*radius, height, Math.sin(angle)*radius);
@@ -38,7 +40,11 @@ export function createWildsLeafCluster(triangles: 144 | 80, shrub = false): THRE
     const tip = axis.clone().multiplyScalar(.97 + .12*curl + .098*spray);
     tip.y += (shrub ? .14 : -.085 + .14*latitude) * radius;
     tip.addScaledVector(tangent, .075*spray);
-    const width = .24 + .058*Math.cos(angle*3.);
+    if (shrub) {
+      tip.y -= radius * (.13 + .12*spray);
+      tip.addScaledVector(across, .095*curl);
+    }
+    const width = (shrub ? .197 : .24) + .058*Math.cos(angle*3.);
     const a = base.clone().addScaledVector(across,-.18);
     const b = base.clone().addScaledVector(across,.18);
     const c = tip.clone().addScaledVector(across,width);
@@ -155,7 +161,9 @@ export function createWildsFlowerGeometry() {
       const turn = a + side * INV_PHI;
       positions.push(heart[0] + Math.cos(turn) * radius, .88 + .08 * Math.cos(turn), Math.sin(turn) * radius);
     }
-    colors.push(1,.47,.06, 1,.93,.58, 1,.81,.41);
+    // Roll the outer petal edge toward the sun, keeping a darker throat.
+    const petal = .5 + .5*Math.cos(a);
+    colors.push(1,.33,.032, 1,.86+.13*petal,.5+.27*petal, 1,.67+.18*petal,.36+.16*petal);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

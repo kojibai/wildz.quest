@@ -107,3 +107,32 @@ test("visual streaming can reuse one neighboring tile but never a distant or reb
   const rebased = {...stepped, origin:{worldVersion:11 as const,regionX:"1",regionZ:"0",localX:0,localZ:0}};
   assert.equal(visibleTerrainCenter(rebased, before), rebased);
 });
+
+test("a committed crossing reuses the GPU layout while a pending crossing cannot move the displayed soil", async () => {
+  const THREE = await import("three");
+  const { commitWildsTerrainPatch } = await import("../src/features/play/wilds-terrain-geometry");
+  const build = createWildsTerrainPatchStream();
+  const a = build(490, -3222, 2, 4, []);
+  const mesh = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(a.indices, 1));
+  commitWildsTerrainPatch(mesh, a);
+  const attributes = {...mesh.attributes};
+  const before = a.visibleLoam(5881, -38663);
+  const b = build(491, -3222, 2, 4, []);
+  assert.equal(b.indices, a.indices);
+  assert.equal(mesh.getAttribute("position").array, a.positions);
+  commitWildsTerrainPatch(mesh, b);
+  for (const [name, data] of Object.entries({position:b.positions, normal:b.normals, uv:b.uvs, color:b.colors})) {
+    assert.equal(mesh.getAttribute(name), attributes[name]);
+    assert.equal(attributes[name]!.array, data);
+  }
+  assert.equal(a.visibleLoam(5881, -38663), before);
+  assert.ok(Number.isFinite(before));
+  assert.ok(mesh.boundingSphere!.radius > 30);
+  const pad = { id:"pad", ownerId:"owner", sourceHead:"a", center:{x:5898,y:5,z:-38658}, halfExtents:{x:1,z:1}, yaw:0 };
+  const fine = build(491, -3222, 2, 4, [pad]);
+  const shifted = build(492, -3222, 2, 4, [pad]);
+  assert.equal(fine.indices.length, shifted.indices.length);
+  assert.notDeepEqual(fine.indices, shifted.indices);
+  assert.throws(() => commitWildsTerrainPatch(mesh, fine), /topology_mismatch/);
+  mesh.dispose();
+});
