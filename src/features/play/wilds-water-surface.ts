@@ -1,3 +1,4 @@
+import { primeWildsMesh } from "./wilds-prime-mesh";
 import * as THREE from "three";
 import { createLakeMirror } from "./wilds-lake-mirror";
 import { INV_PHI, PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
@@ -17,20 +18,7 @@ export function primeLakeSurface(shallow: THREE.Mesh, deep: THREE.Mesh, done: ()
   const a = count(shallow), b = count(deep);
   if (!a && !b) return;
   const mesh = a && (!b || a <= b) ? shallow : deep;
-  const previous = mesh.onAfterRender;
-  const culled = mesh.frustumCulled;
-  const restore = () => {
-    mesh.frustumCulled = culled;
-    if (mesh.onAfterRender === submitted) mesh.onAfterRender = previous;
-  };
-  const submitted: THREE.Mesh["onAfterRender"] = (...args) => {
-    restore();
-    done();
-    previous.apply(mesh, args);
-  };
-  mesh.frustumCulled = false;
-  mesh.onAfterRender = submitted;
-  return restore;
+  return primeWildsMesh(mesh, done);
 }
 
 /** No new terrain samples. Touching cells share a tint at the shoreline,
@@ -202,7 +190,12 @@ export function createWildsWaterSurface(river = false) {
             }
           }
           // Break up reflected highlights using the same local wave normals.
-          roughnessFactor = clamp(.113 + .047*facets + .044*wildsActivity.y,.064,.24);
+          // Converging waves carry a smoother band of reflected light
+          // on one face, with a rougher broken reflection on the other.
+          float compression = crest * crossWave;
+          roughnessFactor = clamp(.113 + .047*facets + .044*wildsActivity.y
+            - .031*compression*(.48+.52*detail),.064,.24);
+          slope *= 1. + .19*compression;
           // Local phase lives in the same rebased coordinates as the swell.
           // The response only perturbs lighting. Never move the swim plane.
           if (insideWake) {
@@ -275,6 +268,10 @@ export function createWildsWaterSurface(river = false) {
           float windSheen = glancing * glancing * (.5 + .5*wildsFacet) * (1. - min(1.,wildsFoam));
           skyLight += windSheen * wildsMist * vec3(.052,.089,.103);
           outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
+          // A small amount of diffuse sky reaches the underside of the
+          // steepest capillary crests. The bank image stays in the reflection.
+          float crestLight = smoothstep(.36,.94,wildsFacet) * (1. - grazing);
+          outgoingLight += wildsMist * vec3(.011,.073,.062) * crestLight;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           // Foam scatters skylight even in the shadow of the reflected bank.
           // Foam crests are bright and aerated, with a cool translucent

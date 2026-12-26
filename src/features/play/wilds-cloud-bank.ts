@@ -119,6 +119,10 @@ void main() {
   // storm cores dense and the warm solar rim independent of sky fill.
   float veil = 4. * sum.a * (1. - sum.a) * (1. - towardSun);
   vec3 bankLight = sum.rgb / sum.a + skylight * veil * vec3(.47,.68,.94);
+  // Sunset light skims the far side of thin wisps while storm
+  // clouds and the dense centre keep the colour of the sky.
+  float lowSun = 1. - smoothstep(.04,.48,abs(uLight.y));
+  bankLight += uGlow * (lowSun * veil * (.21+.36*aureole) * (1.-uRain));
   gl_FragColor = vec4(bankLight, sum.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

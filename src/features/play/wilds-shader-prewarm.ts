@@ -1,3 +1,4 @@
+import { primeWildsMesh } from "./wilds-prime-mesh";
 import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
 import { prepareWildsShadowPrograms } from "./wilds-shadow-programs";
 import { releaseOpeningPrograms } from "./wilds-opening-programs";
@@ -21,6 +22,34 @@ export function scheduleFirstDrawWork(runtime: Pick<Window, "queueMicrotask" | "
   };
 }
 
+type ProgramEntry = NonNullable<WebGLRenderer["info"]["programs"]>[number];
+type PendingLink = { owner: ProgramEntry; handle: WebGLProgram };
+
+// A native handle alone is not a lease. Recheck both the Three wrapper and
+// its handle before every probe, including after context restoration. Stop
+// at a pending pair instead of polling every unfinished link on every paint.
+function pollLinks(renderer: Pick<WebGLRenderer, "info">, context: WebGLRenderingContext,
+  status: number, pending: PendingLink[]) {
+  const live = renderer.info.programs;
+  let waiting = 0;
+  for (let i = pending.length - 1; i >= 0; --i) {
+    const { owner, handle } = pending[i]!;
+    if (live?.includes(owner) && owner.program === handle && owner.usedTimes !== 0) {
+      const ready = context.getProgramParameter(handle, status);
+      // Invalidated queries can return null without throwing. Do not
+      // resubmit them indefinitely or signal a successful link.
+      if (ready == null) return false;
+      if (!ready) {
+        if (++waiting === 2) break;
+        continue;
+      }
+    }
+    pending[i] = pending[pending.length - 1]!;
+    pending.pop();
+  }
+  return true;
+}
+
 /** Prepare only the initial display programs, between paints. Poll native GPU
  * completion without reflecting uniforms or reading mutable material state.
  * The normal renderer still owns the first full draw and world readiness. */
@@ -35,7 +64,7 @@ export function prepareWildsFirstDraw(
 ): () => void {
   let cancelled = false, finished = false;
   let cancelScheduled: (() => void) | undefined;
-  let pending: WebGLProgram[] = [];
+  let pending: PendingLink[] = [];
   let releaseShadows: (() => void) | undefined;
   const finish = (linked = false) => {
     if (cancelled || finished) return;
@@ -53,14 +82,13 @@ export function prepareWildsFirstDraw(
     const extension = renderer.extensions.get("KHR_parallel_shader_compile") as KHR_parallel_shader_compile | null;
     if (!extension) { finish(); return stop; }
     const context = renderer.getContext();
+    const generation = renderer.info.programs;
     const check = () => {
       cancelScheduled = undefined;
       if (cancelled || finished) return;
       try {
-        if (context.isContextLost()) { finish(); return; }
-        const live = new Set(renderer.info.programs?.map(program => program.program));
-        pending = pending.filter(program => live.has(program)
-          && !context.getProgramParameter(program, extension.COMPLETION_STATUS_KHR));
+        if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
+        if (!pollLinks(renderer, context, extension.COMPLETION_STATUS_KHR, pending)) { finish(); return; }
         if (pending.length === 0) finish(true);
         else cancelScheduled = schedule(check);
       } catch { finish(); }
@@ -70,7 +98,7 @@ export function prepareWildsFirstDraw(
       cancelScheduled = undefined;
       if (cancelled) return;
       try {
-        if (context.isContextLost()) { finish(); return; }
+        if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
         // Start linking in the commit microtask. Bound this first slice so
         // mounting meshes and compiling every program cannot monopolize the
         // same frame. Revisit the live scene, never detached mesh references.
@@ -100,7 +128,9 @@ export function prepareWildsFirstDraw(
         }
         releaseOpeningPrograms(renderer);
         releaseShadows = prepareWildsShadowPrograms(renderer, scene, camera);
-        pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram).filter(Boolean);
+        for (const owner of renderer.info.programs ?? []) {
+          if (owner.program) pending.push({ owner, handle: owner.program as WebGLProgram });
+        }
         // No draw is scheduled while the GPU is preparing. Submit now
         // instead of relying on the browser to flush on another frame.
         if (pending.length) context.flush?.();
@@ -185,6 +215,34 @@ function displayVariant(mesh: import("three").Mesh, material: import("three").Ma
   return `${lights}|${mesh.geometry.id}|${objectFlags(mesh)}|${material.uuid}|${material.side}|${material.transparent}|${material.alphaTest}|${surface.map?.id}|${surface.normalMap?.id}|${surface.alphaMap?.id}|${+material.depthWrite}|${+material.toneMapped}|${surface.clearcoat > 0}`;
 }
 
+// A link alone leaves attribute discovery and Metal's indexed pipeline
+// creation until first sight. Let the GPU clip one real static landmark
+// for a single paint. Never change visibility, transforms or picking.
+function firstUseKind(mesh: Object3D) {
+  if (mesh.name === "visiting-wildlife" || mesh.name === "wilds-contact-particles") return "locations";
+  if (mesh.parent?.name === "root-arch" || mesh.parent?.name === "spring-landmark"
+    || mesh.name.startsWith("waterfall-water:")) return "landmark";
+}
+
+function eligibleProgram(
+  renderer: Pick<WebGLRenderer, "info"> & Partial<Pick<WebGLRenderer, "properties" | "outputColorSpace">>,
+  mesh: import("three").Mesh, scene: Scene, camera: Camera, kind: ReturnType<typeof firstUseKind>
+) {
+  const material = mesh.material;
+  if (!kind || !mesh.layers.test(camera.layers) || Array.isArray(material) || !material.visible
+    || !renderer.properties?.has(material) || alreadyDrawn(renderer, mesh)) return;
+  if (kind === "landmark" && !mesh.frustumCulled) return;
+  let node: Object3D = mesh;
+  while (node.parent) {
+    if (kind === "landmark" && !node.visible) return;
+    node = node.parent;
+  }
+  if (node !== scene || !scene.visible) return;
+  const { currentProgram } = renderer.properties.get(material) as { currentProgram?: ProgramEntry };
+  if (currentProgram?.program && currentProgram.usedTimes > 0
+    && renderer.info.programs?.includes(currentProgram)) return currentProgram;
+}
+
 /** Submit one renderable between paints, then let its asynchronous GPU work
  * complete before submitting more. Background priority alone cannot prevent a
  * whole-scene compile from starving the compositor after the HUD appears. */
@@ -198,19 +256,26 @@ export function prewarmWildsSceneShadersCooperatively(
   onComplete: () => void,
   transmission: boolean | "auto" = true,
   travel: readonly Object3D[] = [],
-  prepared: WildsPreparedDisplay = new WeakMap()
+  prepared: WildsPreparedDisplay = new WeakMap(),
+  primed = new WeakSet<ProgramEntry>()
 ): () => void {
   let cancelled = false, finished = false, index = 0;
   let cancelScheduled: (() => void) | undefined;
-  let pending: WebGLProgram[] = [];
+  let pending: PendingLink[] = [];
   const objects: Object3D[] = [];
+  let firstUse: Object3D | undefined;
+  let cancelDraw: (() => void) | undefined;
+  const restore = () => {
+    cancelDraw?.();
+    cancelDraw = firstUse = undefined;
+  };
   const stop = () => {
     cancelled = true; cancelScheduled?.(); cancelScheduled = undefined;
-    objects.length = 0; pending = []; signal.removeEventListener("abort", stop);
+    restore(); objects.length = 0; pending = []; signal.removeEventListener("abort", stop);
   };
   const finish = () => {
     if (cancelled || finished) return;
-    finished = true; objects.length = 0; pending = [];
+    restore(); finished = true; objects.length = 0; pending = [];
     signal.removeEventListener("abort", stop); onComplete();
   };
   if (signal.aborted) { stop(); return stop; }
@@ -220,6 +285,7 @@ export function prewarmWildsSceneShadersCooperatively(
     const extension = renderer.extensions.get("KHR_parallel_shader_compile") as KHR_parallel_shader_compile | null;
     if (!extension) { finish(); return stop; }
     const context = renderer.getContext();
+    const generation = renderer.info.programs;
     // Check once during collection. One transmitting material makes Three
     // draw the entire opaque list in linear color, even for a tiny lens.
     let includeTransmission = transmission === true;
@@ -243,12 +309,29 @@ export function prewarmWildsSceneShadersCooperatively(
       cancelScheduled = undefined;
       if (cancelled || finished) return;
       try {
-        if (context.isContextLost()) { finish(); return; }
+        if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
         if (pending.length) {
-          const live = new Set(renderer.info.programs?.map(program => program.program));
-          pending = pending.filter(program => live.has(program)
-            && !context.getProgramParameter(program, extension.COMPLETION_STATUS_KHR));
+          if (!pollLinks(renderer, context, extension.COMPLETION_STATUS_KHR, pending)) { finish(); return; }
           if (pending.length) { cancelScheduled = schedule(run); return; }
+        }
+        if (cancelDraw) restore();
+        if (firstUse) {
+          const mesh = firstUse as import("three").Mesh;
+          firstUse = undefined;
+          const kind = firstUseKind(mesh);
+          const owner = eligibleProgram(renderer, mesh, scene, camera, kind);
+          if (owner && !primed.has(owner)
+            && context.getProgramParameter(owner.program as WebGLProgram, extension.COMPLETION_STATUS_KHR) === true) {
+            if (kind === "locations") {
+              // Cache locations without ever drawing an inactive pool.
+              owner.getUniforms();
+              primed.add(owner);
+            } else {
+              cancelDraw = primeWildsMesh(mesh, () => primed.add(owner));
+            }
+            cancelScheduled = schedule(run);
+            return;
+          }
         }
         let object: Object3D | undefined;
         while (index < objects.length) {
@@ -281,8 +364,9 @@ export function prewarmWildsSceneShadersCooperatively(
         if (cancelled || signal.aborted) return;
         for (const entry of renderer.info.programs ?? []) {
           const program = entry.program as WebGLProgram;
-          if (program && !previous.has(program)) pending.push(program);
+          if (program && !previous.has(program)) pending.push({ owner: entry, handle: program });
         }
+        if (!includeTransmission && firstUseKind(object)) firstUse = object;
         // Only remember hits on an existing program. New links must
         // still go through the cooperative completion probe above.
         const mesh = object as import("three").Mesh;

@@ -101,6 +101,15 @@ export function createWildsFoliageBreeze() {
             float crown = flex * (.94 + .06*gust);
             vColor.rgb *= mix(vec3(.83,.87,.91),vec3(1.15,1.09,.94),crown);
           #endif
+          // Rotate the lighting normal with the stem. The same bend
+          // includes wake displacement, so grass rolls back into the light
+          // after a foot passes. At rest the original normal is unchanged.
+          #ifndef FLAT_SHADED
+            vec3 stemUp = viewMatrix[1].xyz;
+            vec3 stemBend = viewMatrix[0].xyz * bend.x + viewMatrix[2].xyz * bend.y;
+            vNormal += (stemBend * dot(stemUp,vNormal) - stemUp * dot(stemBend,vNormal))
+              * ${blade ? "1.32" : ".72"};
+          #endif
           mvPosition.xz += bend;
           ${blade ? `
           // Taper alpha only beyond 18 m, ahead of the tile boundary.

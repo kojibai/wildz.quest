@@ -16,6 +16,7 @@ export function WildsShaderPrewarm() {
     if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
     const controller = new AbortController();
     const prepared = new WeakMap();
+    const primed = new WeakSet<NonNullable<typeof gl.info.programs>[number]>();
     const travel = createWildsTravelPrograms();
     const target = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     let signature: string | null = null;
@@ -36,7 +37,7 @@ export function WildsShaderPrewarm() {
         if (next === signature) { schedule(); return; }
         signature = next;
         cancelPreparation = prewarmWildsSceneShadersCooperatively(gl, scene, camera, target,
-          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes, prepared);
+          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes, prepared, primed);
       };
       if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 1_000 });
       else timer = window.setTimeout(run, 0);

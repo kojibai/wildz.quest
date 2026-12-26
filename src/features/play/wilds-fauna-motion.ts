@@ -9,7 +9,11 @@ const derivative = (n: number) => n <= 0 || n >= 1 ? 0 : 30 * n * n * (n - 1) * 
 type Point = Readonly<{ x: number; z: number }>;
 type Curve = Readonly<{ points: readonly Point[]; distances: Float64Array; length: number }>;
 const seeds = new Map<string, number>();
-const curves = new Map<string, Curve>();
+// A turning animal needs only the current segment and its predecessor.
+// Use the existing actor ID directly instead of building and hashing a
+// potentially very long world-address string for every joint update.
+type Segment = { index: number; path: Curve };
+const curves = new Map<string, { recent: Segment; other?: Segment }>();
 function seedFor(id: string) {
   const cached = seeds.get(id); if (cached !== undefined) return cached;
   let seed = 0x811c9dc5;
@@ -53,7 +57,9 @@ function tangent(points: readonly Point[], t: number): Point {
     z: 3 * u * u * (b.z - a.z) + 6 * u * t * (c.z - b.z) + 3 * t * t * (d.z - c.z) };
 }
 function curve(id: string, seed: number, index: number): Curve {
-  const key = `${id}|${index}`, cached = curves.get(key); if (cached) return cached;
+  const cached = curves.get(id);
+  if (cached?.recent.index === index) return cached.recent.path;
+  if (cached?.other?.index === index) return cached.other.path;
   const start = point(seed, index, 11), end = point(seed, index + 1, 11);
   // Convex control points keep every curved path within the verified habitat.
   const points = [start, blend(start, end, .3), blend(end, start, .3), end];
@@ -63,8 +69,13 @@ function curve(id: string, seed: number, index: number): Curve {
   let length = 0, previous = start;
   const distances = new Float64Array(13);
   for (let i = 1; i <= 12; i++) { const next = onCurve(points, i / 12); length += Math.hypot(next.x - previous.x, next.z - previous.z); distances[i] = length; previous = next; }
-  const result = { points, distances, length }; curves.set(key, result);
-  while (curves.size > 512) curves.delete(curves.keys().next().value!);
+  const result = { points, distances, length };
+  const recent = { index, path: result };
+  if (cached) {
+    cached.other = cached.recent;
+    cached.recent = recent;
+  } else curves.set(id, { recent });
+  while (curves.size > 256) curves.delete(curves.keys().next().value!);
   return result;
 }
 

@@ -284,6 +284,12 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       // The directional shadow and illuminated trail stay independent.
       float shelter = texture2D(rootShade, vSoil.xy * shadeTransform.x + shadeTransform.y).r;
       diffuseColor.rgb *= 1. - vec3(1., .92, .81) * shelter * (1. - .38 * cover);
+      // Cool, damp root zones retain more green. The drier outside
+      // edge of the canopy collects pale needles and leaf fragments.
+      float undergrowth = meadow * (1. - path) * (1. - cover) * (1. - strand);
+      float dripLine = 4. * shelter * (1. - shelter) * undergrowth;
+      diffuseColor.rgb += dripLine * mix(vec3(.104,.058,.014)*grit,
+        vec3(.017,.068,.025)*(1.-grit), soilDamp);
       // A tight contact under each boot, with a broader ambient shadow
       // under the body. Lifting the foot releases its contact naturally.
       float occlusion = .47 * contactShade(groundContacts[2],vec3(1.39,2.55,1.39));

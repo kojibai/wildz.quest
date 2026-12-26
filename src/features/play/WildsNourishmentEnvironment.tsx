@@ -370,10 +370,18 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         if(incline)ring.quaternion.premultiply(slope.rotation);
         ring.scale.setScalar(animal.species==='meadow-goat'?.55:.32);
       }
+      // The muzzle, eyes, horns and ears turn together. Reuse the
+      // exact same heading for adjacent parts of the articulated head.
+      let partYaw = 0, partSin = sin, partCos = cos;
       drawWildsFauna(animal.species,gait,moving,grazing,(shape,x,y,z,sx,sy,sz,tone,tilt=0,roll=0,yaw=0)=>{
         const localY=(y*cosLean-z*sinLean)*size,localZ=(y*sinLean+z*cosLean)*size,localX=x*size;
+        if (yaw !== partYaw) {
+          partYaw = yaw;
+          partSin = yaw ? Math.sin(heading+yaw) : sin;
+          partCos = yaw ? Math.cos(heading+yaw) : cos;
+        }
         write(animals,shape,p.x+localX*cos+localZ*sin,groundY+localY+(effect?.lift??0),p.z+localZ*cos-localX*sin,sx*size,sy*size,sz*size,tone,pick,tilt+lean,roll,
-          yaw ? Math.sin(heading+yaw) : sin, yaw ? Math.cos(heading+yaw) : cos, incline);
+          partSin, partCos, incline);
       },pose,faunaView.joints);
     };
     const sightCheck = nextSight.current;

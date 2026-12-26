@@ -252,3 +252,39 @@ test("abandoned, lost and unsupported renderers cannot submit early shader work"
     stop();
   }
 });
+
+test("unfinished links bound the polling work and ready links drain together", () => {
+  const f = fixture();
+  for (let i=0; i<48; i++) f.renderer.info.programs.push({ program:{} });
+  f.start(); f.runNext();
+  assert.equal(f.queries.length, 2);
+  f.runNext();
+  assert.equal(f.queries.length, 4);
+  for (const {program} of f.renderer.info.programs) f.ready.add(program);
+  f.runNext();
+  assert.deepEqual(f.outcomes, [true]);
+  assert.equal(f.queries.length, 54);
+});
+
+test("retired or replaced programs never receive stale native queries", () => {
+  for (const change of ["release", "replacement", "restore"]) {
+    const f = fixture();
+    f.start(); f.runNext();
+    const live = f.renderer.info.programs;
+    if (change === "release") live.forEach(entry => Object.assign(entry, { usedTimes: 0 }));
+    if (change === "replacement") live.splice(0, live.length, ...f.handles.map(program => ({program})));
+    if (change === "restore") f.renderer.info.programs = [...live];
+    f.runNext();
+    assert.equal(f.queries.length, 2);
+    assert.deepEqual(f.outcomes, [change !== "restore"]);
+  }
+});
+
+test("a null driver response leaves the ordinary first draw in control without retrying the query", () => {
+  const f = fixture();
+  const context = f.renderer.getContext();
+  f.renderer.getContext = () => ({ ...context, getProgramParameter: () => null as unknown as boolean });
+  f.start(); f.runNext();
+  assert.deepEqual(f.outcomes, [false]);
+  assert.equal(f.tasks.length, 0);
+});

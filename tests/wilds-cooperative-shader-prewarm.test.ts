@@ -158,3 +158,42 @@ test("repeated sweeps reuse a live offscreen display program but never skip new 
   f.child.material.visible = true;
   assert.deepEqual(sweep(), [f.parent, f.child]);
 });
+
+test("a landmark gets one clipped submission only after linking and cancellation restores CPU culling", () => {
+  for (const cancel of [false, true]) {
+    const f = fixture();
+    f.parent.name = "root-arch";
+    const state: { currentProgram?: object } = {};
+    Object.assign(f.renderer, { properties: new Map([[f.child.material, state]]) });
+    const stop = f.start("auto");
+    f.next(); f.completeGPU(); f.next();
+    state.currentProgram = Object.assign(f.programs.at(-1)!, { usedTimes: 1 });
+    f.next();
+    assert.equal(f.child.frustumCulled, true);
+    f.completeGPU(); f.next();
+    assert.equal(f.child.frustumCulled, false);
+    assert.equal(f.child.visible, true);
+    if (cancel) stop();
+    else f.next();
+    assert.equal(f.child.frustumCulled, true);
+  }
+});
+
+test("offscreen actor locations are cached without showing a hidden pool or accessing a detached one", () => {
+  for (const detached of [false, true]) {
+    const f = fixture();
+    f.child.name = "visiting-wildlife";
+    f.child.visible = false;
+    let reads = 0;
+    const state: { currentProgram?: object } = {};
+    Object.assign(f.renderer, { properties: new Map([[f.child.material, state]]) });
+    const stop = f.start("auto");
+    f.next(); f.completeGPU(); f.next();
+    state.currentProgram = Object.assign(f.programs.at(-1)!, { usedTimes: 1, getUniforms: () => reads++ });
+    if (detached) f.scene.remove(f.parent);
+    f.completeGPU(); f.next();
+    assert.equal(reads, detached ? 0 : 1);
+    assert.equal(f.child.visible, false);
+    stop();
+  }
+});

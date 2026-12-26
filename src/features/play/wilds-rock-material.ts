@@ -117,6 +117,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       diffuseColor.rgb += vec3(.126,.109,.085) * crust;
       // Crystals break through exposed bedding. Mask out the filtered
       // edge of the vein so the highlights do not sparkle in the distance.
+      // Small chips interrupt the exposed bands of the stratum. The
+      // mineral map and existing derivative fade keep it locked to stone.
+      float chipped = (1.-lichen) * vein * (1.-smoothstep(.14,.43,mineral));
+      diffuseColor.rgb *= 1. - vec3(.31,.27,.21)*chipped;
       float quartz = smoothstep(.21,.83,lip) * (1. - oxide) * (1. - seep);
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.59,.52),.43*quartz);
       float lichenRim = 4. * lichen * (1. - lichen);
@@ -136,6 +140,6 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
-      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip + .006 * quartz - .009 * flake);
+      normal = wildsRelief(normal,-vViewPosition, .056 * mineral - .024 * fissure + .008 * vein + .009 * lichen + .012 * lip + .006 * quartz - .009 * flake - .008 * chipped);
     `);
 };
