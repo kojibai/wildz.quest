@@ -8,6 +8,31 @@ import { WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
 const shallows = new THREE.Color("#479a96");
 const depths = new THREE.Color("#205569");
 
+// compile() links the shader, but Metal can wait for the first indexed
+// submission to build its pipeline. Include one wet layer in the opening
+// world draw even when it is behind the camera. The GPU clips it normally.
+// Both layers use the same vertex layout, material and blending state.
+export function primeLakeSurface(shallow: THREE.Mesh, deep: THREE.Mesh, done: () => void) {
+  const count = (mesh: THREE.Mesh) => mesh.visible ? mesh.geometry.index?.count ?? 0 : 0;
+  const a = count(shallow), b = count(deep);
+  if (!a && !b) return;
+  const mesh = a && (!b || a <= b) ? shallow : deep;
+  const previous = mesh.onAfterRender;
+  const culled = mesh.frustumCulled;
+  const restore = () => {
+    mesh.frustumCulled = culled;
+    if (mesh.onAfterRender === submitted) mesh.onAfterRender = previous;
+  };
+  const submitted: THREE.Mesh["onAfterRender"] = (...args) => {
+    restore();
+    done();
+    previous.apply(mesh, args);
+  };
+  mesh.frustumCulled = false;
+  mesh.onAfterRender = submitted;
+  return restore;
+}
+
 /** No new terrain samples. Touching cells share a tint at the shoreline,
  * then interpolate toward the deep material across the next triangle. */
 export function wildsDeepWaterColors(water: WildsTerrainWaterProjection) {
@@ -78,6 +103,7 @@ export function createWildsWaterSurface(river = false) {
         uniform vec3 wildsShallows, wildsDepths;
         ${wildsSurfaceGLSL}
         float wildsFoam = 0.0;
+        float wildsFacet = 0.;
         vec2 wildsContactRing(vec2 local, vec4 eventWave) {
           vec2 offset = local - eventWave.xy;
           float r2 = dot(offset, offset);
@@ -136,6 +162,7 @@ export function createWildsWaterSurface(river = false) {
             slope += vec2(-.012,.017) * capillary * detail;
           }
           float facets = detail * (.55*fleck - .28*ripple + .31*capillary);
+          wildsFacet = facets;
           if (!wildsRiver) {
             // Optical path through the water column. Warm wavelengths
             // attenuate first. Leave the bed visible in the shallows.
@@ -243,6 +270,10 @@ export function createWildsWaterSurface(river = false) {
           // waves. Use their existing normals, without a second mirror pass.
           float glancing = smoothstep(.51,.91,grazing);
           skyLight *= vec3(.81,.94,1.04) + .20 * glancing;
+          // Bright water at a shallow viewing angle picks up the mist
+          // colour. Break up the grazing highlight along the existing chop.
+          float windSheen = glancing * glancing * (.5 + .5*wildsFacet) * (1. - min(1.,wildsFoam));
+          skyLight += windSheen * wildsMist * vec3(.052,.089,.103);
           outgoingLight *= vec3(.51,.84,.98) + vec3(.12,.2,.16)*elevation;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
           // Foam scatters skylight even in the shadow of the reflected bank.

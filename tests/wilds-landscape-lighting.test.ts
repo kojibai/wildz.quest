@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
 import { createLakeMirror } from "../src/features/play/wilds-lake-mirror";
+import { primeLakeSurface } from "../src/features/play/wilds-water-surface";
 import { createHollowGlass, createHollowBloom } from "../src/features/play/wilds-settlement-finish";
 import { createWildsTerrainPatchStream } from "../src/features/play/wilds-terrain-stream";
 import { buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, type WildsTerrainWaterLayer } from "../src/features/play/wilds-terrain-rendering";
@@ -15,6 +16,33 @@ function visibleTriangles(layer: WildsTerrainWaterLayer) {
   }
   return result;
 }
+
+test("only the smaller wet layer primes the shared pipeline and culling resumes on draw or cancellation", () => {
+  const material = new THREE.MeshPhysicalMaterial();
+  const near = new THREE.Mesh(new THREE.BoxGeometry(), material), far = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+  let submitted = 0, saved = 0;
+  const original = () => { saved++; };
+  far.onAfterRender = original;
+  const ready = () => { submitted++; };
+  near.visible = far.visible = false;
+  assert.equal(primeLakeSurface(near, far, ready), undefined);
+  near.visible = far.visible = true;
+  const cancel = primeLakeSurface(near, far, ready);
+  assert.ok(near.frustumCulled && !far.frustumCulled);
+  cancel?.();
+  assert.equal(far.onAfterRender, original);
+  assert.equal(submitted, 0);
+  primeLakeSurface(near, far, ready);
+  const draw = () => far.onAfterRender({} as THREE.WebGLRenderer, new THREE.Scene(),
+    new THREE.Camera(), far.geometry, far.material, new THREE.Group());
+  draw();
+  assert.ok(far.frustumCulled);
+  draw();
+  assert.equal(saved, 2);
+  assert.equal(submitted, 1);
+  near.geometry.dispose(); far.geometry.dispose();
+  material.dispose();
+});
 
 test("dry water cells cost no vertices and every visible triangle retains its ordered coordinates and swell", () => {
   const foundation = {id:"pier", ownerId:"owner", sourceHead:"a", center:{x:4993,y:1,z:4949},halfExtents:{x:2,z:2},yaw:.4};
@@ -212,9 +240,9 @@ test("the reflection precedes the world pass only for visible water and unhooks 
   } as unknown as THREE.WebGLRenderer;
   camera.position.set(0,1,0);
   camera.updateMatrixWorld();
-  const frame = (t:number) => {
+  const frame = (t:number, dt = .016) => {
     scene.updateMatrixWorld();
-    mirror.prepare(ground,t,.016);
+    mirror.prepare(ground,t,dt);
     scene.onBeforeRender(gl,scene,camera,shore.geometry,shore.material,patch);
     assert.equal(target,null);
     order.push("world");
@@ -234,6 +262,16 @@ test("the reflection precedes the world pass only for visible water and unhooks 
   patch.visible = true;
   shore.visible = true;
   frame(1.5);
+  assert.deepEqual(order.splice(0),["scene","reflection","world"]);
+  patch.position.z = 8;
+  frame(1.8);
+  assert.deepEqual(order.splice(0),["scene","world"]);
+  patch.position.z = -9;
+  const previousImage = mirror.uniforms.lakeMirror.value;
+  frame(1.8,0);
+  assert.deepEqual(order.splice(0),["scene","world"]);
+  assert.equal(mirror.uniforms.lakeMirror.value,previousImage);
+  frame(1.82);
   assert.deepEqual(order.splice(0),["scene","reflection","world"]);
   stop();
   assert.equal(scene.onBeforeRender,previous);

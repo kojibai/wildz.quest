@@ -1,6 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { worldPointerMove } from "../src/features/play/wilds-player-view";
 import { wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE } from "../src/features/play/wilds-player-view";
+
+test("camera-only movement skips picking but live hover and construction capture still use Fiber", () => {
+  const handlers: Record<string, () => void> = { onClick() {} };
+  const internal = {
+    interaction: [{ __r3f: { handlers } }],
+    hovered: new Map(), capturedMap: new Map(), lastEvent: { current: null }
+  };
+  const event = new Event("pointermove");
+  let count = 0;
+  const move = worldPointerMove(() => ({internal}) as unknown as ReturnType<Parameters<typeof worldPointerMove>[0]>,
+    next => { assert.equal(next, event); count++; });
+  move(event);
+  assert.equal(internal.lastEvent.current, event);
+  assert.equal(count, 0);
+  for (const key of ["Move", "Over", "Enter", "Leave", "Out"]) {
+    handlers["onPointer"+key] = () => {};
+    move(event);
+    delete handlers["onPointer"+key];
+  }
+  internal.hovered.set("tree", {});
+  move(event);
+  internal.hovered.clear();
+  internal.capturedMap.set(1, new Map());
+  move(event);
+  internal.capturedMap.clear();
+  move(event);
+  assert.equal(count, 7);
+});
 
 test("embodied first person follows the rendered eye and jump without changing free look", () => {
   const position={x:0,y:1.35,z:.045},target={x:0,y:1.35,z:0},eye={x:.1,y:1.29,z:-.16};

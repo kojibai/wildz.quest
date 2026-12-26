@@ -17,8 +17,12 @@ export function createLakeMirror() {
   let ground: THREE.BufferGeometry | undefined;
   let groundPositions: ArrayLike<number> | undefined;
   let due = 0, time = 0, recovery = 0;
+  let retainedFrame = false;
   function prepare(patch: THREE.BufferGeometry | undefined, seconds: number, dt: number,
     gl?: THREE.WebGLRenderer, camera?: THREE.Camera) {
+    // The synchronous foreground frame repeats the last simulation instant.
+    // Reuse its bank and projector until the clock actually advances.
+    retainedFrame = dt === 0 && seconds === time;
     time = seconds;
     const positions = patch?.getAttribute("position")?.array;
     if (ground !== patch || groundPositions !== positions) {
@@ -29,6 +33,7 @@ export function createLakeMirror() {
     }
     // Leave slow frames and the first draw to the world. Under load,
     // smoothly return to the sky reflection rather than blocking a step.
+    if (retainedFrame) return;
     if (dt > .024) recovery = time + .24;
     // Submit both variants ahead of the first capture, outside the main
     // render. Compiling inside onBeforeRender would disturb its light state.
@@ -52,7 +57,7 @@ export function createLakeMirror() {
     const before = scene.onBeforeRender;
     const begin: THREE.Scene["onBeforeRender"] = function (gl, world, camera, ...args) {
       before.call(scene, gl, world, camera, ...args);
-      if (world !== scene || !ground || time < due || time < recovery || time < .45) return;
+      if (world !== scene || retainedFrame || !ground || time < due || time < recovery || time < .45) return;
       for (let node = shallow.parent; node; node = node.parent) if (!node.visible) return;
       if (gl.xr.isPresenting || gl.getRenderTarget()) return;
       // Both layers are identity meshes under the same patch transform.

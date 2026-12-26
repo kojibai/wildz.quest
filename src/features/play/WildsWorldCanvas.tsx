@@ -25,7 +25,7 @@ import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
 import type {WildsClearancePile} from './wilds-building-clearance';
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
-import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
+import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, worldPointerMove, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
 import { advanceWildsPresenceStride, recordWildsPresenceContact, recordWildsWaterEntry, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
@@ -405,7 +405,12 @@ export function WildsWorldCanvas({
       onDragStart={(event) => event.preventDefault()}
     >
       <Canvas
-        events={store => ({...createPointerEvents(store), filter: prioritizeWildsLocalPlayerHit})}
+        events={store => {
+          const events = createPointerEvents(store);
+          if (events.handlers) events.handlers.onPointerMove = worldPointerMove(store.getState, events.handlers.onPointerMove);
+          events.filter = prioritizeWildsLocalPlayerHit;
+          return events;
+        }}
         camera={{ fov: 40, near: 0.1, far: 80, position: [4.2, 3.7, 6.6] }}
         dpr={qualityProfile.dpr}
         // Fiber's default scroll debounce also delays the initial ResizeObserver

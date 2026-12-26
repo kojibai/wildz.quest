@@ -99,6 +99,9 @@ void main() {
     float silver = towardSun * wisp * (.46 + rim * .42);
     float base = (1. - rim) * (1. - wisp);
     vec3 color = mix(interior, lit, rim) + fringe * silver;
+    // Sunlight follows the thin tops of the same illuminated lobes.
+    // A rain-heavy bank scatters less warm light into the shaded side.
+    color += fringe * rim * wisp * (.12 + .34*aureole) * (1. - uRain);
     color *= 1. - vec3(.14,.095,.035)*base;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;
     if (sum.a > .975) break;

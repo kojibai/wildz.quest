@@ -30,7 +30,7 @@ export function WildsShaderPrewarm() {
       if (!drawn.current || document.visibilityState === "hidden") { schedule(); return; }
       const run = () => {
         idle = null;
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || document.hidden) return;
         const next = `${camera.layers.mask}|${wildsSceneShaderSignature(scene)}`;
         if (next === signature) { schedule(); return; }
         signature = next;
@@ -40,15 +40,33 @@ export function WildsShaderPrewarm() {
       if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 1_000 });
       else timer = window.setTimeout(run, 0);
     };
+    // A timer or idle callback left over from a hidden tab can otherwise
+    // submit a compile alongside the first foreground input. Keep all live
+    // programs and restart only unfinished speculative work after settling.
+    const stopPending = () => {
+      if (idle !== null) window.cancelIdleCallback(idle);
+      if (timer !== null) window.clearTimeout(timer);
+      idle = timer = null;
+      if (cancelPreparation) {
+        cancelPreparation();
+        cancelPreparation = null;
+        signature = null;
+      }
+    };
+    const visibility = () => {
+      window.cancelAnimationFrame(first);
+      stopPending();
+      if (!document.hidden) schedule();
+    };
     // The next animation callback follows this scene's initial draw; scheduling
     // work as a task keeps compilation out of the frame/readiness callback.
     const first = window.requestAnimationFrame(() => { timer = window.setTimeout(check, 0); });
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       controller.abort();
-      cancelPreparation?.();
+      document.removeEventListener("visibilitychange", visibility);
+      stopPending();
       window.cancelAnimationFrame(first);
-      if (timer !== null) window.clearTimeout(timer);
-      if (idle !== null) window.cancelIdleCallback(idle);
       travel.dispose();
       target.dispose();
     };

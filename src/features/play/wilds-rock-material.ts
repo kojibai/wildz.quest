@@ -116,6 +116,9 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       diffuseColor.rgb *= 1. - .31*pocket;
       diffuseColor.rgb += vec3(.126,.109,.085) * crust;
       float lichenRim = 4. * lichen * (1. - lichen);
+      // Oxide stains collect just below the exposed lip of each stratum.
+      float stain = oxide * (1. - lichen) * (1. - up) * (fissure + .45*lip);
+      diffuseColor.rgb *= 1. - vec3(.08,.32,.48)*stain;
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
       diffuseColor.rgb *= 1. - .38*lichen*fissure;
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.13,.84,.65),oxide*(1.-lichen)*(.32+.68*fissure));
@@ -124,6 +127,7 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       roughnessFactor = mix(roughnessFactor,.46,vein*(1.-lichen)) - .12*lip;
       roughnessFactor = mix(roughnessFactor,.39,seep);
       roughnessFactor = mix(roughnessFactor,.94,crust);
+      roughnessFactor = mix(roughnessFactor,.87,lichenRim);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

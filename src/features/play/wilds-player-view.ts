@@ -1,3 +1,23 @@
+import type { DomEvent, EventHandlers, RootState } from "@react-three/fiber";
+
+// OrbitControls reads native events directly. Fiber's stock move handler
+// reads layout-dependent offsets and constructs a ray even for click-only
+// scenes. Inspect the live registry so a builder drag works on its first move.
+export function worldPointerMove(get: () => Pick<RootState, "internal">, forward: EventListener): EventListener {
+  return event => {
+    const { interaction, hovered, capturedMap, lastEvent } = get().internal;
+    if (hovered.size || capturedMap.size) return forward(event);
+    for (let i = 0; i < interaction.length; i++) {
+      const item = interaction[i] as { __r3f?: { handlers?: EventHandlers } };
+      const h = item.__r3f?.handlers;
+      // Fall back to Fiber for an unfamiliar registry entry.
+      if (!h || h.onPointerMove || h.onPointerOver || h.onPointerEnter || h.onPointerOut || h.onPointerLeave)
+        return forward(event);
+    }
+    lastEvent.current = event as DomEvent;
+  };
+}
+
 export const WILDS_FIRST_PERSON_DISTANCE = .045;
 export const WILDS_FIRST_PERSON_ZOOM_EXIT = .0455;
 export type WildsPlayerEyePose = {

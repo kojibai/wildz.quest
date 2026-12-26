@@ -8,7 +8,7 @@ import { projectWildsTreePart } from "./wilds-tree-structure";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
 import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
-import { createWildsWaterSurface } from "./wilds-water-surface";
+import { createWildsWaterSurface, primeLakeSurface } from "./wilds-water-surface";
 import { commitWildsTerrainPatch } from "./wilds-terrain-geometry";
 import { createWildsTerrainPatchStream, WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
@@ -644,6 +644,11 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   const reef = useMemo(createReef, []);
   const plants = useRef<THREE.InstancedMesh>(null);
   const wet = projection.deep.indices.length > 0 || projection.shallow.indices.length > 0;
+  const submitted = useRef<THREE.Material | null>(null);
+  useLayoutEffect(() => {
+    if (paused || !wet || submitted.current === material || !shallow.current || !deep.current) return;
+    return primeLakeSurface(shallow.current, deep.current, () => { submitted.current = material; });
+  }, [material, wet, paused, shallowGeometry, deepGeometry]);
   useEffect(() => () => water.mirror.dispose(), [water]);
   const kelp = useMemo(() => wet ? createReefGeometry() : null, [wet]);
   useEffect(() => () => kelp?.dispose(), [kelp]);

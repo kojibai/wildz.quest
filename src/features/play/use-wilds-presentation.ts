@@ -186,11 +186,26 @@ export function useWildsPresentation({
         },320);
       }
     };
-    const cancelResume = (resumeAfterUpdate.current && prepareAudio) || (audioReady && gameplayVisible && !runtimeRef.current?.isRunning())
-      ? scheduleAfterPaint(resumeVisible) : undefined;
-    window.addEventListener("pageshow", resumeVisible);
-    window.addEventListener("focus", resumeVisible);
-    document.addEventListener("visibilitychange", resumeVisible);
+    // Focus, pageshow and visibility can arrive together. Probe the native
+    // device once after the foreground paint. Trusted gestures below can
+    // still resume it immediately, even while the paint is pending.
+    let cancelResume: (() => void) | undefined;
+    const requestResume = () => {
+      if (document.hidden) {
+        cancelResume?.();
+        cancelResume = undefined;
+        window.clearTimeout(clockCheck);
+      } else if (gameplayVisible && !cancelResume && (audioReadyRef.current || (resumeAfterUpdate.current && prepareAudio))) {
+        cancelResume = scheduleAfterPaint(() => {
+          cancelResume = undefined;
+          resumeVisible();
+        });
+      }
+    };
+    if (resumeAfterUpdate.current || (audioReady && !runtimeRef.current?.isRunning())) requestResume();
+    window.addEventListener("pageshow", requestResume);
+    window.addEventListener("focus", requestResume);
+    document.addEventListener("visibilitychange", requestResume);
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
@@ -261,9 +276,9 @@ export function useWildsPresentation({
       cancelled = true;
       cancelResume?.();
       window.clearTimeout(clockCheck);
-      window.removeEventListener("focus", resumeVisible);
-      window.removeEventListener("pageshow", resumeVisible);
-      document.removeEventListener("visibilitychange", resumeVisible);
+      window.removeEventListener("focus", requestResume);
+      window.removeEventListener("pageshow", requestResume);
+      document.removeEventListener("visibilitychange", requestResume);
       cancelPreparation?.();
       window.removeEventListener("pointerdown", notePointer, true);
       window.removeEventListener("pointerup", releasePointer, true);

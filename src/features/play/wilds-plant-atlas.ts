@@ -34,9 +34,13 @@ export function grassAtlas() {
         const fold = d < .62 ? 1.22 : .96 + (x < axis ? -.22 : .22)*edgeLight;
         const scar = gold ? Math.max(0, 1 - Math.abs(v-nick)*48) : 0;
         const rim = Math.max(0, d-half+.9) * (.12 + .11*v);
-        const shade = light * (fold + rim - .27*scar) * (.81+.19*Math.min(1,3*v));
+        // Narrow parallel fibres and the shaded side of the rolled tip.
+        // The two halves of each blade age at different rates.
+        const fibre = noise(k*127 + Math.round((x-axis)*2));
+        const worn = dryTip * (x < axis ? .44 : .15);
+        const shade = light * (fold + rim - .27*scar + .15*(fibre-.5)) * (.81+.19*Math.min(1,3*v));
         pixels[i] = byte(shade * ((gold ? 1.18 : .91) + dryTip));
-        pixels[i+1] = byte(shade * (gold ? .91 : 1));
+        pixels[i+1] = byte(shade * ((gold ? .91 : 1) - worn));
         pixels[i+2] = byte(shade * ((gold ? .63 : .86) - dryTip*.44));
         pixels[i+3] = Math.max(pixels[i+3],alpha);
       }
@@ -100,9 +104,11 @@ export function branchAtlas() {
     const fleck = Math.max(0, noise((x>>1)+71*(y>>1))-.83) * u*u;
     const margin = Math.max(0,1-Math.abs(edge)*.64)*u;
     const aging = u*u * (.25 + .75*noise(pair+(x<64?57:97)));
-    pixels[i] = byte(light*(d<3 ? 1.07 : .84 + .32*aging + .28*margin + fleck));
-    pixels[i+1] = byte(light*(1 + .17*margin - 1.4*fleck));
-    pixels[i+2] = byte(light*(1.03 - .34*aging - 1.9*fleck));
+    // Warm buds along the outer shoots, blue-green folds near the stem.
+    const bud = u*u * Math.max(0, (y-57)/71) * (1-gutter);
+    pixels[i] = byte(light*(d<3 ? 1.07 : .84 + .32*aging + .28*margin + fleck + .32*bud));
+    pixels[i+1] = byte(light*(1 + .17*margin - 1.4*fleck + .18*bud));
+    pixels[i+2] = byte(light*(1.03 - .34*aging - 1.9*fleck + .13*gutter - .26*bud));
     pixels[i+3] = byte(255*(alpha+.5));
   }
   return pixels;

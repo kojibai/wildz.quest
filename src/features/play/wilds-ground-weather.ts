@@ -258,10 +258,17 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       diffuseColor.rgb += shoulder * vec3(.089,.068,.044);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
+      // Granular snow at the thaw line. Raised grains stay cool while
+      // thawed earth darkens in the cracks between them.
+      float thaw = 4. * cover * (1. - cover);
+      diffuseColor.rgb *= 1. - thaw * (.32 - .22*grit);
+      ice += vec3(.14,.12,.08) * thaw * grit;
       // Damp hollows gather a shallow film while the high grains stay
       // rough. Shelter the lower edge of the bank from direct skylight.
       float hollow = 1. - smoothstep(.055,.24,grain+.035*patchiness);
       float film = hollow * max(soilDamp, wetSand) * (1. - cover);
+      // Moss holds more water in sheltered hollows than dry straw does.
+      diffuseColor.rgb *= 1. - film * meadow * vec3(.21,.065,.035);
       diffuseColor.rgb *= 1. - .15 * soilDamp - .18*film;
       // A broken tide line of fine, pale deposits sits above the wash.
       float salt = strand * smoothstep(.14,.36,grain) * 4. * wetSand * (1. - wetSand);
