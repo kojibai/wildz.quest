@@ -87,6 +87,27 @@ export async function verifyWildzPublishedOwnershipClaims(values:readonly unknow
 }
 export function verifiedWildzUploadOwnershipProjection(value:unknown){return record(value)?verifiedProjections.get(value)??null:null;}
 
+type PlayerReceipt = {eventId:string;digest:string;ownershipClaim?:unknown};
+
+/** Only new, exact upload receipts of this keeper. The signed player envelope
+ * binds the list, but cannot stand in for an individual upload signature. */
+export async function verifiedWildzUploadAdditions(owner: {actorId:string;keyId:string},
+ prior: readonly PlayerReceipt[], incoming: readonly PlayerReceipt[]) {
+ if (!incoming.some(row => row.ownershipClaim)) return [];
+ const known = new Set(prior.map(receipt => receipt.eventId));
+ const additions = [];
+ for (const receipt of incoming) {
+  if (!receipt.ownershipClaim || known.has(receipt.eventId)) continue;
+  const [signed] = await verifyWildzPublishedOwnershipClaims([receipt.ownershipClaim]);
+  if (!signed || signed.claim.keyId !== owner.keyId || !sameWildzPlayerCoordinate(signed.claim.ownerReceizId,owner.actorId)) continue;
+  const hash = digest(signed);
+  if (receipt.digest !== hash || receipt.eventId !== "upload:" + hash.slice(7)) continue;
+  additions.push({eventId:receipt.eventId,digest:hash,ownershipClaim:signed});
+  known.add(receipt.eventId);
+ }
+ return additions;
+}
+
 export async function readWildzUploadOwnershipHeads(database:WildzContinuityDatabase,assetIds:readonly string[]){
  // A database.read opens a transaction, timer and completion listener. Bound
  // the number of outstanding reads, preserving order and per-head history.
@@ -289,7 +310,7 @@ function retainedClaimHead(existing:readonly WildzSignedUploadOwnershipClaim[],n
 
 /** Restore/read delivery replays the original signature and exact Kai coordinate.
  * Never re-sign or substitute the time at which this projection was observed. */
-export async function retainVerifiedWildzUploadOwnershipClaims(database:WildzContinuityDatabase,values:readonly unknown[]){
+export async function retainVerifiedWildzUploadOwnershipClaims(database:WildzContinuityDatabase,values:readonly unknown[],mode:"restore"|"source-only"="restore"){
  const claims=await verifyWildzPublishedOwnershipClaims(values);
  for(const signed of claims){
   const {claim}=signed,key=attemptKey(claim.keyId,claim.assetId,claim.attemptId);
@@ -302,9 +323,11 @@ export async function retainVerifiedWildzUploadOwnershipClaims(database:WildzCon
    // needs neither a second signature pass nor a write transaction.
    const exact = source.keys.indexOf(key);
    if (exact >= 0 && JSON.stringify(source.values[exact]) === JSON.stringify(signed)
-     && JSON.stringify(raw) === JSON.stringify(signed)) break;
+     && (mode==="source-only" || JSON.stringify(raw) === JSON.stringify(signed))) break;
    const indexed=await reopenUploadSource(source,claim.assetId,claim.sourceArtifactSha256);
-   const prior=await verifyWildzPublishedOwnershipClaims(Array.isArray(raw)?raw:[raw]),head=retainedClaimHead(prior,signed);
+   // Public history can protect exact bytes without replacing a held claim.
+   const prior=mode==="source-only"?[]:await verifyWildzPublishedOwnershipClaims(Array.isArray(raw)?raw:[raw]);
+   const head=mode==="source-only"?raw:retainedClaimHead(prior,signed);
    const committed=await database.transaction(['meta'],'readwrite',async tx=>{
     if(canonicalPortableCardJson(await tx.get('meta',headKey(claim.assetId)))!==canonicalPortableCardJson(raw))return false;
     if(canonicalPortableCardJson(await tx.get('meta',locator))!==canonicalPortableCardJson(source.raw))return false;

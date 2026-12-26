@@ -11,6 +11,14 @@ const headers={'cache-control':'no-store'};
 export async function GET(request:NextRequest){
  try{
   const sdk=createReceizClient({baseUrl:process.env.RECEIZ_BASE_URL??'https://receiz.com'});
+  const gallery=request.nextUrl.searchParams.get('gallery');
+  if (gallery && request.nextUrl.searchParams.size===1) {
+    const {canonicalWildzHandle}=await import('@/features/profile/public-profile');
+    const owner=canonicalWildzHandle(gallery);
+    const {readWildzGalleryContinuity}=await import('@/lib/receiz/wildz-gallery-continuity');
+    const {placements}=await readWildzGalleryContinuity(sdk,{owner});
+    return NextResponse.json({ok:true,owner,placed:[...placements.get(owner)??[]]},{headers});
+  }
   const owner=request.nextUrl.searchParams.get('owner');
   if(request.nextUrl.searchParams.size>(owner?1:0))return NextResponse.json({ok:false,error:'wildz_market_collection_query_invalid'},{status:400,headers});
   if(owner){const result=await sdk.appState.byUrl(wildzMarketCollectionUrl(owner)),record=parsePublicWildzProfileRecord(result);return NextResponse.json({ok:true,profile:record?.profile??null,ownershipClaims:record?.ownershipClaims??[],ownershipHistory:record?.ownershipHistory??[]},{headers});}

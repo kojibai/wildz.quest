@@ -1,5 +1,6 @@
 import { groupRoot, prepareMergedRuns, readPlayerRunPayload, uploadGroups } from "./wildz-player-state-segments";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
+import { verifiedWildzUploadAdditions, wildzUploadCardRootDigest } from "./wildz-upload-ownership";
 import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PART_CHARS, preparePlayerStateParts, readPlayerStateParts } from "./wildz-player-state-parts";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { NextRequest } from "next/server";
@@ -125,6 +126,22 @@ async function readPlayerStateTransport(value: unknown, playerId: string, source
 
 type PlayerStateSigner = { playerId: string; keyId: string };
 
+// Uploads can advance the signed Vault without advancing travel. On a tied
+// pulse require a strict extension of the existing cards and receipt history.
+async function extendsStationaryVault(previous: WildsPlayerVaultPayload, incoming: WildsPlayerVaultPayload, keyId: string) {
+  if (incoming.receipts.length <= previous.receipts.length || hasLaterWildsPlayerLedger(previous.playState,incoming.playState)) return false;
+  const receipts = new Map(incoming.receipts.map(row => [row.eventId,row.digest]));
+  if (previous.receipts.some(row => receipts.get(row.eventId) !== row.digest)) return false;
+  const additions = await verifiedWildzUploadAdditions({keyId,actorId:incoming.playerId},previous.receipts,incoming.receipts);
+  if (!additions.length) return false;
+  const cards = new Map(incoming.playState.inventory.map(card => [card.id,card]));
+  if (previous.playState.inventory.some(card => cards.get(card.id)?.proof.digest !== card.proof.digest)) return false;
+  return additions.some(({ownershipClaim:{claim}}) => {
+    const card = cards.get(claim.assetId);
+    return card && wildzUploadCardRootDigest(card) === claim.cardRootDigest;
+  });
+}
+
 export async function prepareSignedWildzPlayerState(request: NextRequest, signer: PlayerStateSigner, incoming: WildsPlayerVaultPayload | undefined,
   adapter = createReceizCommerceAdapter(), uploaded?: unknown, binding?: WildzPlayerStateRecord["binding"]
 ) {
@@ -138,7 +155,8 @@ export async function prepareSignedWildzPlayerState(request: NextRequest, signer
     !sameWildzPlayerCoordinate(binding.playerId, signer.playerId))) throw Error("wildz_player_state_source_invalid");
   const merged = convergeWildzPlayerState({ actorId: signer.playerId, current, incoming, now: new Date().toISOString() });
   const previous = current?.binding && current.binding.keyId === signer.keyId ? current.boundPlayer ?? current.player : null;
-  const advance = binding && (!previous || hasLaterWildsPlayerLedger(incoming.playState,previous.playState));
+  const advance = binding && (!previous || hasLaterWildsPlayerLedger(incoming.playState,previous.playState)
+    || await extendsStationaryVault(previous,incoming,signer.keyId));
   const source = advance ? incoming : previous;
   const next = source ? { ...merged, binding:advance ? binding : current!.binding,
     boundPlayer:source.payloadDigest === merged.sourceDigest ? undefined : source } : merged;

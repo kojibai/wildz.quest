@@ -1,4 +1,5 @@
 "use client";
+import { useGalleryCards } from "./use-gallery-cards";
 import { WildzPrintGallery } from "./WildzPrintGallery";
 import { friendlyWildzRestoreError } from "../identity/wildz-restore";
 import { useIdentitySealDownload } from "./use-identity-seal-download";
@@ -84,6 +85,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
   onSaveIdentitySeal?: () => Promise<File>;
   onSaveProfile?: (input: { username: string; displayName: string; avatarImageUrl: string | null }) => Promise<void>;
 }) {
+  const galleryCards = useGalleryCards(profile,active && !vaultAssets && !editable);
   const battleReader = useRef<BattleCardReader | null>(null);
   const [battle, setBattle] = useState<BattleOutcome | null>(null);
   useEffect(() => { if (!active) setBattle(null); }, [active]);
@@ -382,6 +384,6 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
     </section>
     {profile.explorer && (!standalone || profile.explorer.look) ? <p className="wildz-profile-traits">{profile.explorer.look?.outfit?.name ?? profile.explorer.traits.outfit.replaceAll("-", " ")} · {profile.explorer.traits.trail.replaceAll("-", " ")} trail</p> : null}
     {!!profile.featuredPrints?.length && <WildzPrintGallery username={profile.username} prints={profile.featuredPrints} owner={editable?galleryOwner:undefined}/>}
-    <WildzProfileVaultGallery battleReader={battleReader} cards={profile.vault} ownerAssets={vaultAssets} profileHandle={profile.username} active={active} initialSeed={initialSeed} marketService={marketService} />
+    <WildzProfileVaultGallery battleReader={battleReader} cards={galleryCards} ownerAssets={vaultAssets} profileHandle={profile.username} active={active} initialSeed={initialSeed} marketService={marketService} />
   </div>;
 }, (previous, next) => previous.active === false && next.active === false && previous.profile.username === next.profile.username);

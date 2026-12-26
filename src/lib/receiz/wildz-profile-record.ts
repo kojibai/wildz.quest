@@ -132,13 +132,19 @@ export function publicWildzProfileRecoverySourceUrls(
   return origins.map((origin) => `${origin}${path}`);
 }
 
-export function parsePublicWildzProfileRecord(value: unknown): PublicWildzProfileRecord | null {
+export function parsePublicWildzProfileRecord(value: unknown, requested?: ReadonlySet<string>): PublicWildzProfileRecord | null {
   const visited = new Set<object>();
   const parse = (candidate: unknown): PublicWildzProfileRecord | null => {
     if (!isRecord(candidate) || visited.has(candidate)) return null;
     visited.add(candidate);
     if (candidate.schema === WILDZ_PUBLIC_PROFILE_SCHEMA && isRecord(candidate.profile)) {
       try {
+        // Skip unrelated packets before decoding. This filter can only decline
+        // a read. Matching records still pass the full existing validation.
+        if (requested && !(Array.isArray(candidate.profile.vault) && candidate.profile.vault.some(
+          row => isRecord(row) && typeof row.id === "string" && requested.has(row.id)))
+          && !(Array.isArray(candidate.ownershipHistory) && candidate.ownershipHistory.some(row =>
+            isRecord(row) && isRecord(row.claim) && typeof row.claim.assetId === "string" && requested.has(row.claim.assetId)))) return null;
         const handle = canonicalWildzHandle(String(candidate.handle ?? ""));
         const record = createPublicWildzProfileRecord(
           candidate.profile,
@@ -150,7 +156,8 @@ export function parsePublicWildzProfileRecord(value: unknown): PublicWildzProfil
           record.publisherKeyId = candidate.publisherKeyId;
         }
         if (candidate.vaultCardRoots !== undefined) {
-          if (!isRecord(candidate.vaultCardRoots) || Object.keys(candidate.vaultCardRoots).some(id => !record.profile.vault.some(card => card.id === id)
+          const ids = new Set(record.profile.vault.map(card=>card.id));
+          if (!isRecord(candidate.vaultCardRoots) || Object.keys(candidate.vaultCardRoots).some(id => !ids.has(id)
             || typeof candidate.vaultCardRoots !== "object" || !/^sha256:[a-f0-9]{64}$/.test(String((candidate.vaultCardRoots as Record<string,unknown>)[id])))) throw Error("wildz_public_ownership_claim_invalid");
           record.vaultCardRoots = candidate.vaultCardRoots as Record<string,string>;
         }

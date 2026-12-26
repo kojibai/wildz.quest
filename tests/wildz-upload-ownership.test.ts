@@ -28,6 +28,51 @@ test('a successful foreign upload keeps one immutable card and records exact sig
  const newProfile=createPublicWildzProfileRecord({username:'next_keeper',vault:[{id:card.id,name:card.manifest.name,proofDigest:card.proof.digest,visibility:'public'}]},'https://wildz.quest/u/next_keeper','2026-10-11T12:00:00.000Z');
  const cards=projectWildzMarketCollection([oldProfile,newProfile],verified);assert.equal(cards.length,1);assert.equal(cards[0]?.ownerHandle,'next_keeper.receiz.id');
  assert.equal(projectWildzMarketTransfers(verified,cards).length,1);
+ const {indexWildzGalleryContinuity,gallerySourcesForRestore}=await import('../src/lib/receiz/wildz-gallery-continuity');
+ const {verifiedWildzProfileOwnershipRecords}=await import('../src/lib/receiz/wildz-published-ownership-record');
+ const current={...newProfile,publisherKeyId:session.keyId,ownershipClaims:[claim]};
+ const view=async (profiles:typeof oldProfile[])=>{
+   const ownershipRecords=await verifiedWildzProfileOwnershipRecords(profiles);
+   return indexWildzGalleryContinuity({profiles,nativeRecords:[],cards:projectWildzMarketCollection(profiles,ownershipRecords),ownershipRecords});
+ };
+ const index=await view([oldProfile,current]);
+ const {readWildzGalleryContinuity}=await import('../src/lib/receiz/wildz-gallery-continuity');
+ const {wildzMarketCollectionUrl,WILDZ_MARKET_COLLECTION_NAMESPACE}=await import('../src/lib/receiz/wildz-market-collection');
+ let unrelated=0,reads=0;
+ const records=[oldProfile,current,{...current,handle:"@unrelated",profile:{vault:[]},
+   get vaultPacket(){unrelated++;return undefined;}
+ }].map(record=>({sourceUrl:wildzMarketCollectionUrl(record.handle),externalCreatorId:record.handle.slice(1)+".receiz.id",record}));
+ const sdk={appState:{byNamespace:async (ns:string)=>{
+   reads++;
+   return {ok:true,records:ns===WILDZ_MARKET_COLLECTION_NAMESPACE ? records : []};
+ }}} as never;
+ const gallery=()=>readWildzGalleryContinuity(sdk,{owner:oldProfile.handle});
+ const [one,two]=await Promise.all([gallery(),gallery()]);
+ assert.equal(one,two);
+ assert.equal(one.placements.get(oldProfile.handle)?.get(card.id),card.proof.digest);
+ assert.equal(reads,2);
+ const login=await readWildzGalleryContinuity(sdk,{assetIds:[card.id]});
+ assert.deepEqual(gallerySourcesForRestore(login,"first_keeper",[card.id]).candidates,[card.id]);
+ assert.equal(unrelated,0);
+ records.splice(1,1);
+ assert.equal((await gallery()).placements.size,0,"subsequent lookups never reuse an old placement");
+ assert.deepEqual([...index.placements.keys()],[oldProfile.handle]);
+ assert.equal(index.placements.get(oldProfile.handle)?.get(card.id),card.proof.digest);
+ assert.equal((await view([current,oldProfile])).placements.get(oldProfile.handle)?.get(card.id),card.proof.digest);
+ assert.equal((await view([oldProfile,{...current,publisherKeyId:'0'.repeat(64)}])).placements.size,0);
+ assert.equal((await view([oldProfile,{...current,ownershipClaims:[],ownershipHistory:[claim]}])).placements.size,0);
+ const {recoverWildzGalleryContinuity}=await import('../src/features/identity/wildz-gallery-recovery');
+ const {assertFreshWildzUpload}=await import('../src/lib/receiz/wildz-upload-ownership');
+ const {withoutTransferredCards}=await import('../src/features/identity/wildz-restore');
+ const {initialPlayState}=await import('../src/features/play/game-state');
+ const fresh=createMemoryWildzContinuityDatabase(),state={...initialPlayState,inventory:[card]};
+ const delivery=async()=>Response.json(gallerySourcesForRestore(index,"first_keeper",[card.id]));
+ const offline=async()=>{throw Error("offline");};
+ await recoverWildzGalleryContinuity(fresh,"first_keeper",state.inventory,new AbortController().signal,()=>true,delivery,offline);
+ assert.deepEqual(await (await import('../src/lib/receiz/wildz-upload-ownership')).readWildzUploadOwnershipHeads(fresh,[card.id]),[]);
+ await assert.rejects(assertFreshWildzUpload(fresh,"first_keeper",[card],input.sourceBytes),/card_transferred/);
+ await assertFreshWildzUpload(fresh,"first_keeper",[card],new Uint8Array([4]));
+ assert.equal(await withoutTransferredCards(fresh,"first_keeper",state),state,"gallery alone cannot strip a held card");
  assert.equal(ownership.latestWildzOwnershipClaims(verified).heads.get(card.id)?.ownerReceizId, 'next_keeper.receiz.id');
  const tampered=structuredClone(claim);tampered.claim.kaiUPulse='999999999';assert.deepEqual(await verify!([tampered]),[]);
  assert.equal(ownership.latestWildzOwnershipClaims([structuredClone(claim)]).heads.size,0,'unverified JSON is not an ownership claim');

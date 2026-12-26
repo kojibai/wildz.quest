@@ -731,7 +731,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const current = continuityRef.current;
       if (disposed || !custody || !current || current.session.keyId !== snapshot.session.keyId
         || current.session.actorId !== snapshot.session.actorId || current.restoreEpoch !== snapshot.restoreEpoch) return;
-      acceptSnapshot({ ...current, crewCustody: pruneWildzCrewCustody(custody, current.session.actorId, current.playState?.inventory ?? []) });
+      acceptSnapshot({ ...current, crewCustody: mergeWildzCrewCustody(current.session.actorId, [custody,current.crewCustody], current.playState?.inventory ?? []) });
     }).catch(() => undefined);
     return () => { disposed = true; };
   }, [worldPainted, identity?.keyId, identity?.actorId, continuity?.restoreEpoch, acceptSnapshot]);
@@ -1269,6 +1269,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       publishedProfileRef.current = "";
     }
     acceptSnapshot(next);
+    // The import is already durable. Reuse the background publication queue
+    // even if this keeper stands still or goes offline before the next action.
+    if (intent === "merge-vault" && next.session.localAuthority === "verified" && next.playState && next.playerContinuity) {
+      playerStateSourceTimesRef.current.set(next, {mutation:++playerStateMutationRef.current, exportedAt:new Date().toISOString()});
+      playerStateSyncQueuedRef.current = next;
+    }
     if (intent === "merge-vault" && typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel("receiz:wildz:ownership:v119");
       channel.postMessage({ ownerActorId: outcome.session.actorId, assetIds: outcome.verifiedAssetIds });
@@ -1559,52 +1565,61 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (playerStateSyncTimerRef.current !== null) window.clearTimeout(playerStateSyncTimerRef.current);
       playerStateSyncTimerRef.current = null;
     };
-  }, [queueGlobalPlayerStateSync]);
+  }, [queueGlobalPlayerStateSync,continuity?.restoreEpoch]);
 
   // A single post-paint catch-up on login, never a cold-start dependency.
-  // Reject delayed reads after a local action, account switch or new restore.
+  // Reject account switches and new restores. Rebase signed additions over movement.
   useEffect(()=>{
-    const source=continuityRef.current;
-    if(!source?.playState || source.session.localAuthority!=="verified" || !worldPainted || !proofSessionConnected || standaloneMarket)return;
+    if(!worldPainted || !proofSessionConnected || standaloneMarket)return;
     const controller=new AbortController();
     const {signal}=controller;
     let running=false;
     const resume=async()=>{
       if(running || navigator.onLine===false || signal.aborted)return;
+      const source=continuityRef.current;
+      if(!source?.playState || source.session.localAuthority!=="verified")return;
       running=true;
-      // The campaign can re-publish the same immutable state while mounting.
-      // A publication count cannot distinguish this echo from a real move.
-      const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source)
-        && continuityRef.current?.playState===source.playState;
+      const submittedBeforeRead=playerStateSubmittedMutationRef.current;
+      const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source);
       try {
-        const {readWildzLoginSave,resumeBoundWildzPlayer}=await import("../identity/wildz-resume-player");
+        const {readWildzLoginSave,prepareWildzLoginRecovery}=await import("../identity/wildz-resume-player");
         const record=await readWildzLoginSave(signal);
         if(!current())return;
         const delivered=record?.boundPlayer ?? record?.player;
-        const publishLocal=source.playState && source.playerContinuity
-          && source.playState.actionHistory.some(event=>event.authority==="local")
-          && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState))));
+        const localUploads=source.playerContinuity?.receipts.filter(row=>row.ownershipClaim) ?? [];
+        const remoteIds=localUploads.length ? new Set(delivered?.receipts.map(row=>row.eventId)) : null;
+        const publishLocal=source.playerContinuity && (
+          (source.playState.actionHistory.some(event=>event.authority==="local")
+            && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState)))))
+          || (remoteIds && localUploads.some(row=>!remoteIds.has(row.eventId))
+            && (!delivered || !hasLaterWildsPlayerLedger(delivered.playState,source.playState)))
+        );
         // Check independent companion advances before publishing a local travel
         // update. A newer position does not date every card in the collection.
-        const next=record?.binding ? await wildzGameplayBackground.run(()=>resumeBoundWildzPlayer(source,record,
-          ()=>readWildzIdentityForSigning(source.session.keyId,signal))) : null;
+        const apply=record?.binding ? await wildzGameplayBackground.run(()=>prepareWildzLoginRecovery(source,record,
+          ()=>readWildzIdentityForSigning(source.session.keyId,signal),defaultContinuityDatabase,current)) : null;
         if(!current())return;
-        if(next) {
-          next.playState = await withoutTransferredCards(defaultContinuityDatabase, source.session.actorId, next.playState);
-          if (!current()) return;
-          const active={...continuityRef.current!,playState:next.playState,playerContinuity:next.playerContinuity,character:next.character};
-          acceptSnapshot(active);
-          await saveWildzContinuityPlayState(active,next.playState,next.playerContinuity,next.character);
-        }
+        const next=apply?.(continuityRef.current);
+        if(next) acceptSnapshot(next);
         const snapshot=continuityRef.current;
-        if(publishLocal && !signal.aborted && snapshot && isCurrentWildzGameplaySource(snapshot,source)
-          && snapshot.playState===(next?.playState ?? source.playState)) {
+        // A walk can be queued or even finish publishing during a slow read.
+        // In either case the combined snapshot must follow it.
+        if((publishLocal || (next && playerStateMutationRef.current > submittedBeforeRead))
+          && snapshot && current()) {
           playerStateSourceTimesRef.current.set(snapshot,{
             mutation:++playerStateMutationRef.current, exportedAt:new Date().toISOString()
           });
           queueGlobalPlayerStateSync(snapshot);
         }
+        if(next) await saveWildzContinuityPlayState(next,next.playState,next.playerContinuity,next.character);
       } catch { /* Offline and unverifiable deliveries leave the held world open. */ }
+      try {
+        const inventory=continuityRef.current?.playState?.inventory;
+        if (current() && inventory?.length) {
+          const {recoverWildzLoginGallery}=await import("../identity/wildz-gallery-recovery");
+          await recoverWildzLoginGallery(defaultContinuityDatabase,source.session,inventory,signal,current);
+        }
+      } catch { /* Offline play and verified local history remain available. */ }
       finally { running=false; }
     };
     void resume();
@@ -1706,8 +1721,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         }
         observedTransferRevision = version;
         const locations = new Map<string,string>();
-        const storage = window.localStorage;
-        const pending = new Set(locallyTransferredWildzAssetIds(storage, current.session.actorId,
+        const pending = new Set(locallyTransferredWildzAssetIds(window.localStorage, current.session.actorId,
           current.playState.inventory, locations));
         for (const id of released) pending.delete(id);
         if (!pending.size) return;
@@ -1718,22 +1732,26 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           const artifact = source.artifact;
           const file = new File([receizBase64UrlDecode(artifact.exactBytesB64u).slice().buffer], artifact.filename, { type: artifact.mimeType });
           const { inspection } = await prepareWildzRestore(file);
-          return readWildzArtifactCrewCustody(inspection);
+          return inspection;
         };
         const seen=new Set<string>();
         const examine=async(sha:string)=>{
           if(!isCurrent() || !pending.size || seen.has(sha))return;
           seen.add(sha);
           try {
-            const successor = await openSource(sha);
-            if (!successor || !isCurrent()) return;
+            const inspection = await openSource(sha);
+            if (!inspection || !isCurrent()) return;
             const live = continuityRef.current;
             if (!live?.playState) return;
             const cards = live.playState.inventory.filter(card => pending.has(card.id));
-            const lost = transferredWildzCrewAssetIds(live.crewCustody, cards, successor);
+            const lost = transferredWildzCrewAssetIds(live.crewCustody, cards, readWildzArtifactCrewCustody(inspection));
+            const successor = readWildzArtifactCrewCustody(inspection);
             const {nativeTransferSteps, retainTransferredCard, recoverWildzTransferPredecessors} = await import("../identity/wildz-transfer-memory");
             if (lost.length < cards.length) lost.push(...await recoverWildzTransferPredecessors(
-              live.session.actorId, live.crewCustody, cards, successor, openSource));
+              live.session.actorId, live.crewCustody, cards, successor, async digest => {
+                const prior = await openSource(digest);
+                return prior && readWildzArtifactCrewCustody(prior);
+              }));
             if (!isCurrent() || continuityRef.current?.crewCustody !== live.crewCustody) return;
             if (!lost.length) return;
             const steps = nativeTransferSteps(successor, cards);

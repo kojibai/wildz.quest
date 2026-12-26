@@ -4,18 +4,23 @@ import {sameWildzPlayerCoordinate} from "./wildz-player-coordinate";
 import {projectWildsCreatureSubjectAdmissionV122} from "./wilds-v122-subjects";
 import type {WildsCardTransferAdmission, WildsCardTransferOffer} from "./wilds-card-transfer";
 import type {WildsDirectMessage} from "../../features/play/wilds-messenger-core";
-import {verifyAnyWildsCard} from "../../features/play/portable-card";
+import {canonicalPortableCardJson, portableCardBaseProofAsset, verifyAnyWildsCard} from "../../features/play/portable-card";
 import {applyWildsInput, type PlayState} from "../../features/play/game-state";
+import {migrateWildsInventoryCard} from "../../features/play/wilds-inventory-convergence";
 import {wildzUploadCardRootDigest} from "./wildz-upload-ownership";
 import {readTransferMemory, retainTransferredCard} from "../../features/identity/wildz-transfer-memory";
 
 type Transfer = Extract<WildsDirectMessage["context"], {kind:"card-transfer"}>;
 type Original = {artifact: ReceizSubjectArtifactV1; viewer: string};
 
-async function requestOriginal(body: object): Promise<Original & {receiptId:string}> {
+async function requestOriginal(body: object, signal?: AbortSignal): Promise<Original & {receiptId:string;viewerHandle:string}> {
   const response = await fetch("/api/wilds/cards/transfers", {method:"POST", credentials:"same-origin",
-    headers: {"content-type":"application/json"}, body:JSON.stringify(body)});
-  if (!response.ok) throw Error("wilds_card_transfer_source_unavailable");
+    headers: {"content-type":"application/json"}, signal, body:JSON.stringify(body)});
+  if (!response.ok) {
+    const failure = await response.json().catch(()=>null);
+    if (failure?.error === "wilds_card_transfer_subject_missing" || failure?.error === "receiz_wallet_authority_required") throw Error(failure.error);
+    throw Error("wilds_card_transfer_source_unavailable");
+  }
   return response.json();
 }
 
@@ -23,7 +28,7 @@ function open({transferId, subjectId, receiptId}: Transfer): Promise<Original> {
   return requestOriginal({action:"open", transferId, subjectId, receiptId});
 }
 
-function recoverOffer({instrument, subjectId}: WildsCardTransferOffer) {
+function recoverOffer({instrument, subjectId}: WildsCardTransferOffer): Promise<Original & {receiptId:string}> {
   return requestOriginal({action:"recover-offer", transferId:instrument.plan.transferId, subjectId, instrument});
 }
 
@@ -45,7 +50,7 @@ async function admit(database: WildzContinuityDatabase, owner: string, context: 
   await retainTransferredCard(database, context.card, {
     source:"subject", object:subjectId, from:context.sourceHandle, to:context.targetHandle,
     prior:context.priorOwnershipHead ?? "", head:subject.ownershipHead, artifact:artifact.artifactDigest,
-    transferId: context.transferId
+    senderActorId:change.priorOwnerReceizId, recipientActorId:change.ownerReceizId, transferId: context.transferId
   }, artifact);
 }
 
@@ -68,10 +73,13 @@ export async function resolveCardTransfers(database: WildzContinuityDatabase, ow
     try {
       const {heads} = await readTransferMemory(database, [c.card]);
       const held = heads.get(c.card.id);
-      if (held?.transferId !== c.transferId) {
-        if (held && held.head !== c.priorOwnershipHead) continue;
+      const bindTarget = held?.source === "subject" && !held.to && held.transferId === c.transferId
+        && held.recipientActorId === c.nextOwnerReceizId && sameWildzPlayerCoordinate(held.from,c.sourceHandle);
+      if (held?.transferId !== c.transferId || bindTarget) {
+        if (held && !bindTarget && held.head !== c.priorOwnershipHead) continue;
         const original = await read(c);
         if (!current()) break;
+        if (bindTarget && held.artifact !== original.artifact.artifactDigest) continue;
         await admit(database, owner, c, original);
       } else if (!sameWildzPlayerCoordinate(held.from, c.sourceHandle) || !sameWildzPlayerCoordinate(held.to, c.targetHandle)
         || held.object !== c.subjectId || !verifyAnyWildsCard(c.card).ok
@@ -122,4 +130,63 @@ export async function resolveCardTransfers(database: WildzContinuityDatabase, ow
     }
     return next;
   };
+}
+
+// A proof login can precede its short-lived read session. Request the
+// existing read-only scope once, only on an explicit missing-session reply.
+export function createWildzTransferReader(signal: AbortSignal, current: () => boolean,
+  authorize: () => Promise<boolean>, request = requestOriginal) {
+  let authorization: Promise<boolean> | undefined;
+  return async (subjectId:string) => {
+    const body = {action:"recover-subject",subjectId};
+    if (signal.aborted || !current()) throw Error("wilds_card_transfer_superseded");
+    try {
+      return await request(body,signal);
+    } catch (cause) {
+      if (!(cause instanceof Error) || cause.message !== "receiz_wallet_authority_required"
+        || signal.aborted || !current() || authorization) throw cause;
+      authorization = authorize();
+      if (!await authorization || signal.aborted || !current()) throw cause;
+      return request(body,signal);
+    }
+  };
+}
+
+// Only probe cards actually listed by another keeper. The profile is a
+// locator, never the recipient or the evidence for a custody change.
+export async function recoverSentWildzCard(database: WildzContinuityDatabase, owner: string,
+  card: PlayState["inventory"][number], current: () => boolean,
+  read: (subjectId:string)=>Promise<Original & {receiptId:string;viewerHandle:string}> =
+    subjectId => requestOriginal({action:"recover-subject",subjectId})) {
+  if (!current() || !verifyAnyWildsCard(card).ok) return false;
+  const {heads} = await readTransferMemory(database,[card]);
+  // A stronger local head requires the exact linked predecessor. Leave it
+  // to the normal receipt path rather than skipping a step in the chain.
+  if (!current() || heads.has(card.id)) return false;
+  let {subjectId} = await projectWildsCreatureSubjectAdmissionV122(card,owner);
+  let original;
+  try {
+    original = await read(subjectId);
+  } catch (cause) {
+    // Only a missing subject permits the pre-migration encoding. A network
+    // failure, pending transfer or a card with further history never does.
+    if (!current() || !(cause instanceof Error) || cause.message !== "wilds_card_transfer_subject_missing") return false;
+    const base = portableCardBaseProofAsset(card);
+    if (base === card || canonicalPortableCardJson(migrateWildsInventoryCard(base)) !== canonicalPortableCardJson(card)) return false;
+    subjectId = (await projectWildsCreatureSubjectAdmissionV122(base,owner)).subjectId;
+    if (!current()) return false;
+    original = await read(subjectId);
+  }
+  if (!current() || !original.receiptId || !sameWildzPlayerCoordinate(original.viewerHandle,owner)
+    || !verifyReceizSubjectArtifactV1(original.artifact) || original.artifact.subject.subjectId !== subjectId) return false;
+  const subject = original.artifact.subject;
+  const state = decodeReceizSubjectNamespaceBytes<{transferId:string;priorOwnerReceizId:string;ownerReceizId:string;custody:string}>(
+    subject.namespaces.canonicalState);
+  if (state.custody !== "owned" || !/^[a-f0-9]{64}$/.test(state.transferId) ||
+    !original.viewer || state.priorOwnerReceizId !== original.viewer || state.ownerReceizId === original.viewer ||
+    !state.ownerReceizId || state.ownerReceizId !== subject.currentOwnerReceizId) return false;
+  await retainTransferredCard(database,card,{source:"subject",object:subjectId,from:owner,to:"",
+    senderActorId:state.priorOwnerReceizId,recipientActorId:state.ownerReceizId,
+    prior:"",head:subject.ownershipHead,artifact:original.artifact.artifactDigest,transferId:state.transferId},original.artifact);
+  return true;
 }

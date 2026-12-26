@@ -17,7 +17,8 @@ import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import { parseWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import {
   admitWildsCreatureSubjectV122,
-  projectWildsCreatureSubjectAdmissionV122
+  projectWildsCreatureSubjectAdmissionV122,
+  isMissingSubject
 } from "./wilds-v122-subjects";
 import type { WildsWalletReadAuthority } from "./wilds-wallet-route-authority";
 import { hasWildsVerifiedRecipientIdentityResolver, resolveWildsVerifiedRecipientIdentity } from "./wilds-recipient-identity";
@@ -111,7 +112,31 @@ export async function openWildsCardTransfer(
   authority: WildsWalletReadAuthority,
   body: Record<string, unknown>
 ) {
-  const {transferId, subjectId} = body;
+  // A clean sender device may have neither side of the conversation.
+  // Resolve the exact subject first, then check the same completed transfer
+  // as the message path. Never return another player's private subject.
+  const {subjectId} = body;
+  let transferId = body.transferId;
+  let resolved;
+  const fromCard = body.action === "recover-subject";
+  if (fromCard) {
+    if (typeof subjectId !== "string" || !/^receiz:subject:[a-f0-9]{64}$/.test(subjectId))
+      throw Error("wilds_card_transfer_subject_invalid");
+    try {
+      resolved = await rail.resolveWorldSubject(subjectId);
+    } catch (cause) {
+      if (isMissingSubject(cause)) throw Error("wilds_card_transfer_subject_missing");
+      throw cause;
+    }
+    if (!verifyReceizSubjectArtifactV1(resolved) || resolved.subject.subjectId !== subjectId)
+      throw Error("wilds_card_transfer_subject_invalid");
+    const state = decodeReceizSubjectNamespaceBytes<{transferId:string;priorOwnerReceizId:string;custody:string}>(
+      resolved.subject.namespaces.canonicalState);
+    if (state.custody !== "owned" || authority.ownerReceizId !== state.priorOwnerReceizId ||
+      resolved.subject.currentOwnerReceizId === authority.ownerReceizId)
+      throw Error("wilds_card_transfer_recipient_invalid");
+    transferId = state.transferId;
+  }
   if (typeof transferId !== "string" || !/^[a-f0-9]{64}$/.test(transferId)) throw Error("wilds_card_transfer_invalid");
   const status = await rail.bearerTransferStatus(transferId);
   if (status.transferId !== transferId || status.status !== "claimed" || !status.receiptId
@@ -127,10 +152,10 @@ export async function openWildsCardTransfer(
     if (!inspected.valid || !inspected.offlineVerified || inspected.instrument.artifactDigest !== status.instrumentDigest)
       throw Error("wilds_card_transfer_instrument_invalid");
     recipient = inspected.instrument.plan.policy.recipientReceizId;
-  } else if (body.action !== "open" || body.receiptId !== status.receiptId) throw Error("wilds_card_transfer_invalid");
+  } else if (!fromCard && (body.action !== "open" || body.receiptId !== status.receiptId)) throw Error("wilds_card_transfer_invalid");
 
-  const artifact = await rail.resolveWorldSubject(status.subjectId);
-  if (!verifyReceizSubjectArtifactV1(artifact) || artifact.subject.subjectId !== status.subjectId)
+  const artifact = resolved ?? await rail.resolveWorldSubject(status.subjectId);
+  if (!resolved && (!verifyReceizSubjectArtifactV1(artifact) || artifact.subject.subjectId !== status.subjectId))
     throw Error("wilds_card_transfer_subject_invalid");
   const change = decodeReceizSubjectNamespaceBytes<{transferId:string;priorOwnerReceizId:string;ownerReceizId:string}>(
     artifact.subject.namespaces.canonicalState);

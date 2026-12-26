@@ -242,3 +242,45 @@ test("an undated same-owner seal advances a proven companion without rewinding t
   assert.equal(cold.settings.movementMode,"run");
   assert.equal(await resumeBoundWildzPlayer(synced,delivery,async()=>keyFile),null);
 });
+
+test("an Identity Record carries a stationary keeper's signed upload across replay and cold reopen", async () => {
+  const { createWildsPlayerVault } = await import("../src/features/play/wilds-player-vault");
+  const { embedPortableVaultInPng } = await import("../src/features/play/card-export");
+  const { createWildzIdentityBoundPlayerVault } = await import("../src/lib/receiz/wildz-identity-vault-binding");
+  const { recordWildzUploadOwnershipClaims } = await import("../src/lib/receiz/wildz-upload-ownership");
+  const { canOperateWildzCrewCard } = await import("../src/lib/receiz/wildz-artifact-codec");
+  const { sha256PortableBasis } = await import("../src/features/play/portable-card");
+  const target = setup();
+  const playerId = "stationary_keeper", exportedAt = "2026-10-06T00:00:00.000Z";
+  const { keyFile } = await createReceizIdentityKeyFile({owner:{uid:"stationary",username:playerId}});
+  const local = createOwnerBoundInitialPlayState(playerId,exportedAt);
+  const card = sealCollectedCard({formId:"mintcub-1",ownerReceizId:"earlier_keeper",encounterId:"stationary",capturedAt:exportedAt});
+  const open = async (receipts: {eventId:string;digest:string;ownershipClaim:unknown}[]) => {
+    const inventory = receipts.length ? [...local.inventory,card] : local.inventory;
+    const player = createWildsPlayerVault({playerId,exportedAt,playState:{...local,inventory},
+      settings:{avatarStyle:null,movementMode:"walk",audio:{}},personalEvents:[],receipts,
+      canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null}});
+    return restoreWildzArtifactForSurface({...target,surface:"genesis",confirmCardOnly:false,carryCurrentVault:true,
+      bytes:await createWildzIdentityBoundPlayerVault({keyFile,vaultBytes:embedPortableVaultInPng(BASE_PNG,inventory,player)}),
+      mimeType:"image/png"});
+  };
+  const before = await open([]);
+  const [claim] = await recordWildzUploadOwnershipClaims({database:setup().database,session:before.session,keyFile,
+    assets:[card],sourceBytes:BASE_PNG,attemptId:"stationary",kaiUPulse:"123000001",uploadedAt:exportedAt});
+  const receipt = (ownershipClaim: unknown) => {
+    const digest = sha256PortableBasis(canonicalPortableCardJson(ownershipClaim));
+    return {eventId:"upload:"+digest.slice(7),digest,ownershipClaim};
+  };
+  const invalid = await open([receipt({...claim,claim:{...claim.claim,attemptId:"altered"}})]);
+  assert.equal(invalid.playState.inventory.some(row=>row.id===card.id),false);
+  assert.equal(invalid.playerContinuity.receipts.length,0);
+  const next = await open([receipt(claim)]);
+  const sourceKey = "wildz:crew-seal-source:v1:" + claim.claim.sourceArtifactSha256;
+  assert.equal(await target.database.read("meta",sourceKey),null);
+  const admitted = next.playState.inventory.find(row=>row.id===card.id);
+  assert.ok(admitted && canOperateWildzCrewCard(admitted,playerId,next.crewCustody));
+  await open([]);
+  const cold = await loadWildzRestoredOwnerState({...target,session:before.session});
+  assert.equal(cold?.playState.inventory.filter(row=>row.id===card.id).length,1);
+  assert.deepEqual(cold?.receipts,[receipt(claim)]);
+});

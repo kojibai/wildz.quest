@@ -29,6 +29,10 @@ export type TransferStep = Readonly<{
   artifact: string;
   count?: number;
   transferId?: string;
+  // A recovered sender may have the verified native actor but no message
+  // binding that actor to a public handle. Never guess a handle from a listing.
+  recipientActorId?: string;
+  senderActorId?: string;
 }>;
 type Held = TransferStep & { root: string };
 
@@ -46,8 +50,18 @@ export function nativeTransferSteps(custody: WildzCrewCustody | null, cards: rea
 
 export function followsTransfer(held: TransferStep, next: TransferStep) {
   return held.source === next.source && held.object === next.object && held.head === next.prior
-    && sameWildzPlayerCoordinate(held.to, next.from)
+    && (sameWildzPlayerCoordinate(held.to, next.from)
+      || (held.source === "subject" && !held.to && !!held.recipientActorId && held.recipientActorId === next.senderActorId))
     && (next.source === "subject" || next.predecessor === held.artifact && next.count === held.count! + 1);
+}
+
+// A later verified receipt can supply the target handle for the same exact
+// artifact. This is not another transfer and must not advance the chain.
+function bindsRecoveredRecipient(held: TransferStep, next: TransferStep) {
+  return held.source === "subject" && next.source === "subject" && !held.to && !!next.to
+    && held.artifact === next.artifact && held.object === next.object && held.head === next.head
+    && held.transferId === next.transferId && sameWildzPlayerCoordinate(held.from,next.from)
+    && !!held.recipientActorId && held.recipientActorId === next.recipientActorId;
 }
 
 // A standalone successor may reach a new installation before its predecessor.
@@ -129,8 +143,9 @@ export async function readTransferMemory(database: WildzContinuityDatabase, card
     heads,
     async remember(card: PortableCardAsset, step: TransferStep) {
       const previous = heads.get(card.id);
-      if (previous?.artifact === step.artifact) return;
-      if (previous && !followsTransfer(previous, step)) throw Error(transferredCardError);
+      if (previous?.artifact === step.artifact) {
+        if (!bindsRecoveredRecipient(previous,step)) return;
+      } else if (previous && !followsTransfer(previous, step)) throw Error(transferredCardError);
       if (!isAdmittedWildsCard(card) && !verifyAndAdmitWildsCard(card)) throw Error("wildz_restore_binding_invalid");
       const entry = {...step, root: wildzUploadCardRootDigest(card)};
       writes.set(card.id, await prepareWildzInventoryMemory(database, coordinate(card.id), [card],
@@ -176,7 +191,8 @@ export async function releasedWildzCardIds(database: WildzContinuityDatabase, ac
 export async function retainTransferredCard(database: WildzContinuityDatabase, card: PortableCardAsset, step: TransferStep,
   subjectOriginal?: import("@receiz/sdk").ReceizSubjectArtifactV1) {
   const memory = await readTransferMemory(database, [card]);
-  if (memory.heads.get(card.id)?.artifact === step.artifact) return;
+  const held = memory.heads.get(card.id);
+  if (held?.artifact === step.artifact && !bindsRecoveredRecipient(held,step)) return;
   await memory.remember(card, step);
   await database.transaction(["meta", "artifacts"], "readwrite", async tx => {
     await memory.commit(tx);
@@ -184,7 +200,7 @@ export async function retainTransferredCard(database: WildzContinuityDatabase, c
   });
   if (typeof window === "undefined") return;
   const {recordLocalWildzOwnershipTransfer} = await import("./wildz-ownership-reconciliation");
-  try {
+  if (step.to) try {
     recordLocalWildzOwnershipTransfer(window.localStorage, step.to, [card.id], undefined, "published",
       step.source === "native" ? step.artifact : undefined);
   } catch { /* Only a wake-up hint. */ }

@@ -37,9 +37,9 @@ export async function POST(request: NextRequest) {
       profileHandle: actor.handle
     });
     const rail = createReceizCommerceAdapter({ accessToken: authority.accessToken });
-    if (body.action === "open" || body.action === "recover-offer") {
+    if (body.action === "open" || body.action === "recover-offer" || body.action === "recover-subject") {
       const original = await openWildsCardTransfer(rail, authority, body);
-      return NextResponse.json({ok:true, ...original}, {headers: {"cache-control":"private, no-store"}});
+      return NextResponse.json({ok:true, ...original, viewerHandle:authority.profileHandle}, {headers: {"cache-control":"private, no-store"}});
     }
     if (body.action === "issue") {
       nativeMutationStarted = true;

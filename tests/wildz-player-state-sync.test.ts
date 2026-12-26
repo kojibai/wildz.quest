@@ -238,6 +238,57 @@ test("a verified Identity Seal publishes the same encrypted player source throug
   assert.equal(await resumeBoundWildzPlayer(source,{...delivered,binding:{...delivered.binding,keyId:"other"}},key),null);
   await assert.rejects(resumeBoundWildzPlayer(source,{...delivered,boundPlayer:player},key),/binding_invalid/);
   await assert.rejects(resumeBoundWildzPlayer(source,{...delivered,binding:{...delivered.binding,signatureB64Url:"AA"}},key));
+
+  // An explicit standalone upload need not move the player or advance travel.
+  const { createMemoryWildzContinuityDatabase } = await import("./support/memory-wildz-continuity-database");
+  const { recordWildzUploadOwnershipClaims, assertFreshWildzUpload } = await import("../src/lib/receiz/wildz-upload-ownership");
+  const { sealCollectedCard, sha256PortableBasis, canonicalPortableCardJson } = await import("../src/features/play/portable-card");
+  const { canOperateWildzCrewCard, wildzCrewOwnershipWitnesses } = await import("../src/lib/receiz/wildz-artifact-codec");
+  const card = sealCollectedCard({formId:"mintcub-1",ownerReceizId:"another_player",encounterId:"fresh-restore",capturedAt:latest.exportedAt});
+  const sourceBytes = new Uint8Array([7,8,9]);
+  const [ownershipClaim] = await recordWildzUploadOwnershipClaims({database:createMemoryWildzContinuityDatabase(),
+    session:source.session,keyFile:identity.keyFile,assets:[card],sourceBytes,attemptId:"without-walking",
+    kaiUPulse:"123000001",uploadedAt:latest.exportedAt});
+  const digest = sha256PortableBasis(canonicalPortableCardJson(ownershipClaim));
+  const {schema: _schema,payloadDigest: _digest,...original} = latest;
+  void _schema; void _digest;
+  const extended = createWildsPlayerVault({...original,playState:{...latest.playState,inventory:[...latest.playState.inventory,card]},
+    receipts:[{eventId:"upload:"+digest.slice(7),digest,ownershipClaim}]});
+  const prepared = await post(JSON.parse(await encodeBoundPlayer(extended,identity.keyFile)));
+  assert.equal(prepared.status,202);
+  const proof = await signWildzPlayerStatePublication((await prepared.json()).publication,"wildz","https://wildz.quest",identity.keyFile);
+  assert.equal((await post({signedPublication:proof})).status,200);
+  const read = async () => (await (await getPlayerState(new NextRequest("https://wildz.quest/api/wilds/player-state",{
+    headers:{cookie:`${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session,secret)}`,"x-wildz-player-state-response":"resume"}
+  }))).json()).record;
+  const update = await read();
+  assert.equal(update.player.payloadDigest,extended.payloadDigest);
+  const fresh = createMemoryWildzContinuityDatabase();
+  const { prepareWildzLoginRecovery,readWildzLoginSave } = await import("../src/features/identity/wildz-resume-player");
+  const signal = new AbortController().signal;
+  await assert.rejects(readWildzLoginSave(signal,async()=>new Response(null,{status:503})),/unavailable/);
+  assert.equal(await prepareWildzLoginRecovery(resumed,update,key,fresh,()=>false),null);
+  await assertFreshWildzUpload(fresh,"another_player",[card],sourceBytes);
+  const apply = await prepareWildzLoginRecovery(resumed,update,key,fresh);
+  assert.ok(apply);
+  const walking = {...resumed,playState:{...resumed.playState,player:{x:901,z:-23},beans:31}};
+  assert.equal(apply({...walking,restoreEpoch:999}),null);
+  assert.equal(apply({...walking,session:{...walking.session,keyId:"switched"}}),null);
+  const caughtUp = apply(walking);
+  assert.ok(caughtUp);
+  assert.equal(caughtUp.playState.beans,31);
+  assert.deepEqual(caughtUp.playState.player,walking.playState.player);
+  const acquired = caughtUp.playState.inventory.find(item=>item.id===card.id);
+  assert.ok(acquired && canOperateWildzCrewCard(acquired,"wildz",caughtUp.crewCustody));
+  assert.deepEqual(wildzCrewOwnershipWitnesses(caughtUp.crewCustody,caughtUp.playState.inventory),[]);
+  assert.equal(caughtUp.playerContinuity.receipts.length,1);
+  assert.equal(apply(caughtUp),null);
+  const released = apply({...walking,playState:{...walking.playState,transferredFamilyIds:[card.manifest.familyId]}});
+  assert.ok(released && !released.playState.inventory.some(row=>row.id===card.id));
+  assert.equal(released.playerContinuity.receipts.length,1);
+  await assert.rejects(assertFreshWildzUpload(fresh,"another_player",[card],sourceBytes),/card_transferred/);
+  assert.equal(await resumeBoundWildzPlayer(caughtUp,update,key),null);
+  assert.equal((await read()).player.payloadDigest,extended.payloadDigest);
 });
 
 test("an admitted collection update preserves local position without remounting the world", async () => {

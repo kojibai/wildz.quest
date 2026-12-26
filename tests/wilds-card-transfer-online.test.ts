@@ -273,6 +273,66 @@ it("SDK appends remove every sent card, survive cold replay and permit a real re
   await assert.rejects(openWildsCardTransfer(rail, sender, {...request, action:"open"}), /transfer_invalid/);
   await assert.rejects(openWildsCardTransfer({...rail,bearerTransferStatus:async id=>({
     ...await rail.bearerTransferStatus(id), status:"pending-acceptance",receiptId:null})}, sender, request), /transfer_invalid/);
+  // A new device has only the old Identity Record. Market supplies a lookup ID,
+  // no private receipt, offer or authority to remove anything.
+  const {recoverSentWildzCard,createWildzTransferReader} = await import("../src/lib/receiz/wilds-card-transfer-projection");
+  const {recoverWildzGalleryContinuity} = await import("../src/features/identity/wildz-gallery-recovery");
+  const fresh = createMemoryWildzContinuityDatabase();
+  const lookup = async (subjectId:string) => ({
+    ...await openWildsCardTransfer(rail,sender,{action:"recover-subject",subjectId}),viewerHandle:sender.profileHandle
+  });
+  const probe = {action:"recover-subject",subjectId:offer.subjectId};
+  await assert.rejects(openWildsCardTransfer(rail,receiver,probe),/recipient_invalid/);
+  await assert.rejects(openWildsCardTransfer({...rail,bearerTransferStatus:async id=>({
+    ...await rail.bearerTransferStatus(id),status:"pending-acceptance",receiptId:null})},sender,probe),/transfer_invalid/);
+  const live = () => true;
+  const original = await lookup(offer.subjectId);
+  let authorizations = 0, requests = 0;
+  const cancelled = new AbortController();
+  const readSubject = createWildzTransferReader(cancelled.signal,live,async()=>{authorizations++;return true;},async()=>{
+    if (++requests!==2) throw Error("receiz_wallet_authority_required");
+    return original;
+  });
+  assert.equal(await readSubject(offer.subjectId),original);
+  await assert.rejects(readSubject(offer.subjectId),/authority_required/);
+  assert.deepEqual([authorizations,requests],[1,3]);
+  cancelled.abort();
+  await assert.rejects(readSubject(offer.subjectId),/superseded/);
+  assert.deepEqual([authorizations,requests],[1,3]);
+  assert.equal(await recoverSentWildzCard(fresh,sender.actorId,card,live,async()=>({...original,viewerHandle:receiver.profileHandle})),false);
+  assert.equal(await recoverSentWildzCard(fresh,sender.actorId,second,live,async()=>original),false);
+  assert.equal(await withoutTransferredCards(fresh,sender.actorId,beforeDelivery.playState),beforeDelivery.playState);
+  let wakes=0, checks=0;
+  const check = () => recoverWildzGalleryContinuity(fresh,sender.actorId,beforeDelivery.playState.inventory,
+    new AbortController().signal,live,async()=>Response.json({owner:sender.actorId,status:"ready",candidates:[card.id,card.id,"fake"],uploads:[]}),
+    (db,owner,item,current)=>recoverSentWildzCard(db,owner,item,current,async id=>{checks++;return lookup(id);}),()=>{wakes++;return true;});
+  await check();
+  await check();
+  assert.deepEqual([checks,wakes],[1,1]);
+  const recovered = await withoutTransferredCards(fresh,sender.actorId,beforeDelivery.playState);
+  assert.deepEqual(recovered.inventory.map(item=>item.id),[second.id]);
+  assert.deepEqual(profileFor(recovered).vault.map(item=>item.id),[second.id]);
+  assert.deepEqual(recovered.discoveredCardIds,start.discoveredCardIds);
+  const {readTransferMemory} = await import("../src/features/identity/wildz-transfer-memory");
+  assert.equal((await readTransferMemory(fresh,[card])).heads.get(card.id)?.to,"");
+  await retainClaimedCard(fresh,first.admission);
+  assert.equal((await readTransferMemory(fresh,[card])).heads.get(card.id)?.to,receiver.profileHandle);
+  assert.deepEqual(await releasedWildzCardIds(fresh,receiver.actorId,ids),[]);
+  assert.deepEqual(await releasedWildzCardIds(fresh,sender.actorId,ids),[card.id]);
+  // Pre-living-card backups have a different canonical encoding after restore.
+  const {migrateWildsInventoryCard} = await import("../src/features/play/wilds-inventory-convergence");
+  const migrated=migrateWildsInventoryCard(second);
+  let probes=0;
+  assert.equal(await recoverSentWildzCard(fresh,sender.actorId,migrated,live,async()=>{
+    probes++;throw Error("offline");
+  }),false);
+  assert.equal(probes,1);
+  assert.equal(await recoverSentWildzCard(fresh,sender.actorId,migrated,live,async id=>{
+    if (id!==other.admission.subjectId) throw Error("wilds_card_transfer_subject_missing");
+    return {viewer:sender.ownerReceizId,viewerHandle:sender.profileHandle,artifact:other.admission.receipt.sealedArtifact,
+      receiptId:other.admission.receipt.receiptId};
+  }),true);
+  assert.deepEqual((await withoutTransferredCards(fresh,sender.actorId,start)).inventory,[]);
   const coldSender = createMemoryWildzContinuityDatabase();
   const fromOffer = (recoverSource:typeof recover) =>
     resolveCardTransfers(coldSender, sender.actorId, [sentOffer], () => true, offline, recoverSource);
@@ -317,6 +377,8 @@ it("SDK appends remove every sent card, survive cold replay and permit a real re
   assert.deepEqual(cold.inventory, []);
   assert.deepEqual(cold.discoveredCardIds, start.discoveredCardIds);
   const back = await transfer(card,receiver,sender);
+  const backAfterRestore = (await resolveCardTransfers(fresh,sender.profileHandle,[back.message],live,open))(sent);
+  assert.deepEqual(backAfterRestore.inventory.map(c=>c.id),[card.id]);
   const returned = (await resolveCardTransfers(db,sender.profileHandle,[back.message,...messages],()=>true,open))(sent);
   assert.equal(returned.inventory.filter(c=>c.id===card.id).length,1);
   assert.equal((await resolveCardTransfers(db,sender.profileHandle,messages,()=>true,offline))(returned),returned);

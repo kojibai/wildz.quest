@@ -6,7 +6,8 @@ import { wardrobeHandle } from "../wardrobe/appearance";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "../play/wilds-play-state-source";
 import { normalizeWildsExplorationAtlas } from "../play/wilds-exploration-atlas";
 import { isVerifiedWildzCardDescendant } from "../../lib/receiz/wildz-card-descendant";
-import { readWildzArtifactCrewCustody, restoreWildzCrewCustodyMemory, transferredWildzCrewAssetIds, wildzCrewOwnershipWitnesses, mergeWildzCrewCustody, wildzCrewCustodySources, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
+import { verifiedWildzUploadAdditions } from "../../lib/receiz/wildz-upload-ownership";
+import { admitWildzUploadClaimCrewCustody, readWildzArtifactCrewCustody, restoreWildzCrewCustodyMemory, transferredWildzCrewAssetIds, wildzCrewOwnershipWitnesses, mergeWildzCrewCustody, wildzCrewCustodySources, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { normalizeWildzCrewCustodySources, wildzCrewCustodySourceKey } from "../../lib/receiz/wildz-crew-custody-source";
 import {
   applyWildsInput,
@@ -234,15 +235,32 @@ function importAssets(base: PlayState, assets: readonly PortableCardAsset[]) {
   );
 }
 
+type UploadRows = Awaited<ReturnType<typeof verifiedWildzUploadAdditions>>;
+
+export function missingUploadReceipts(local: WildzPlayerContinuity | null | undefined, additions: UploadRows) {
+  if (!additions.length || !local?.receipts.length) return additions;
+  const known = new Set(local.receipts.map(row => row.eventId));
+  return additions.filter(row => !known.has(row.eventId));
+}
+
+export function appendUploadReceipts(local: WildzPlayerContinuity | null | undefined, additions: UploadRows) {
+  return local && additions.length ? {...local,receipts:[...local.receipts,...additions]} : local;
+}
+
 // A legacy player can lack a travel ledger while a companion still carries
 // its entire signed history. Only follow an exact successor of a held card.
-// In particular, an absent card could have been transferred since this save.
-export function advanceHeldWildzCompanions(local: PlayState, incoming: PlayState, actorId: string) {
-  if (!local.inventory.length || !incoming.inventory.length) return local;
+// Absent cards require a new upload receipt AND matching admitted custody.
+export function advanceHeldWildzCompanions(local: PlayState, incoming: PlayState, actorId: string,
+  additions: UploadRows = [], uploads?: WildzCrewCustody | null, baseline = local) {
+  if (!incoming.inventory.length || (!local.inventory.length && !additions.length)) return local;
+  const admitted = new Set(wildzCrewCustodySources(uploads).flatMap(row => row.assetIds));
+  const added = new Set(additions.map(row => row.ownershipClaim.claim.assetId).filter(id => admitted.has(id)));
+  if (added.size && baseline.inventory !== local.inventory) for (const card of baseline.inventory) added.delete(card.id);
   const held = new Map(local.inventory.map(card => [card.id, card]));
   const successors = incoming.inventory.filter(card => {
     const previous = held.get(card.id);
-    return previous && previous.proof.digest !== card.proof.digest
+    if (!previous) return added.has(card.id) && !local.transferredFamilyIds?.includes(card.manifest.familyId);
+    return previous.proof.digest !== card.proof.digest
       && isVerifiedWildzCardDescendant(previous, card);
   });
   if (!successors.length) return local;
@@ -601,6 +619,10 @@ export async function restoreWildzArtifactForSurface(input: {
   for (const [id, held] of memory.heads) {
     const step = incoming.get(id);
     if (step && followsTransfer(held, step) && sameWildzPlayerCoordinate(step.to, session.actorId)) continue;
+    // A sender-only recovery proves the departure but does not identify
+    // another local account. Never use it to strip a different bound save.
+    if (held.source === "subject" && !held.to && held.recipientActorId && !shouldMergeIntoActiveVault
+      && !sameWildzPlayerCoordinate(held.from,session.actorId)) continue;
     if (!sameWildzPlayerCoordinate(held.to, session.actorId) || step && step.artifact !== held.artifact) excluded.add(id);
   }
   if (excluded.size && shouldMergeIntoActiveVault && assets.every(card => excluded.has(card.id))) throw Error(transferredCardError);
@@ -610,6 +632,19 @@ export async function restoreWildzArtifactForSurface(input: {
   }
   const released = new Set(await releasedWildzCardIds(input.database, session.actorId, [...excluded], memory.heads));
   const eligible = excluded.size ? assets.filter(card => !excluded.has(card.id)) : assets;
+  // A signed standalone upload can arrive inside an Identity Record with
+  // exactly the same travel pulse. Admit its source before the IDB transaction.
+  const boundIdentity = activatesVerifiedIdentity && !shouldMergeIntoActiveVault && !quarantinedAssets.length
+    && (inspection.playerBinding === "identity-v3-binding" || inspection.playerBinding === "identity-portable-state");
+  const heldReceipts = active?.keyId === session.keyId && active.actorId === session.actorId
+    ? input.currentPlayerContinuity?.receipts : undefined;
+  const additions = boundIdentity && playerForSession
+    ? await verifiedWildzUploadAdditions(session,heldReceipts ?? [],playerForSession.receipts) : [];
+  const uploads = additions.length ? await admitWildzUploadClaimCrewCustody({
+    session, cards: eligible, claims: additions.map(row => row.ownershipClaim)
+  }) : null;
+  // Only the opened artifact belongs in the native source index. A receipt
+  // names an earlier file and cannot substitute these Identity Record bytes.
   const crewCustody = mergeWildzCrewCustody(session.actorId, [inspectedCustody], eligible);
   const quarantinedIds = new Set(quarantinedAssets.map(asset => asset.id));
   const verifiedAssetIds = [...new Set(eligible.filter(asset => !quarantinedIds.has(asset.id)).map((asset) => asset.id))].sort();
@@ -740,14 +775,18 @@ export async function restoreWildzArtifactForSurface(input: {
           || (sameWorld && (previous || wildsPlayerLedgerPulse(current) >= 0) && !hasLaterWildsPlayerLedger(merged, current))));
       // A later signed offline game advances the player without discarding
       // independent local discoveries or a stronger creature history.
+      const localContinuity = (!resumeStored && (sameActiveOwner || shouldCarryCurrentVault || shouldMergeIntoActiveVault)
+        ? input.currentPlayerContinuity : null) ?? (previous ? continuityFromOwner(previous) : null);
+      const fresh = keepLaterLocalLedger && sameWorld && additions.length
+        ? missingUploadReceipts(localContinuity,additions) : [];
       let next = merged;
       if (advance) {
         next = mergeWildsRemotePlayerPlayState({ local: current, restored: merged, actorId: session.actorId });
       } else if (keepLaterLocalLedger) {
         if (shouldMergeIntoActiveVault) next = { ...current, inventory: merged.inventory };
-        else if (sameWorld && !quarantinedAssets.length &&
-          (inspection.playerBinding === "identity-v3-binding" || inspection.playerBinding === "identity-portable-state")) {
-          next = advanceHeldWildzCompanions(current, merged, session.actorId);
+        else if (sameWorld && boundIdentity) {
+          next = advanceHeldWildzCompanions(current, merged, session.actorId,
+            !hasLaterWildsPlayerLedger(current,merged) ? fresh : [], uploads);
         } else next = current;
       }
       if (quarantinedAssets.length) {
@@ -768,12 +807,11 @@ export async function restoreWildzArtifactForSurface(input: {
           && !released.has(card.id)).map(card => card.id));
         next = removeWildzAssetsFromActiveVault(next, [...excluded].filter(id => !keep.has(id)));
       }
-      const localContinuity = (!resumeStored && (sameActiveOwner || shouldCarryCurrentVault || shouldMergeIntoActiveVault)
-        ? input.currentPlayerContinuity : null) ?? (previous ? continuityFromOwner(previous) : null);
+
       const localCharacter = resumeStored ? previous!.character : input.currentCharacter ?? previous?.character ?? null;
       const carriedContinuity = advance && playerForSession
         ? {...mergePlayerContinuity(localContinuity,playerForSession)!, settings:playerForSession.settings}
-        : keepLaterLocalLedger ? localContinuity : shouldCarryCurrentVault
+        : keepLaterLocalLedger ? appendUploadReceipts(localContinuity,fresh) : shouldCarryCurrentVault
         ? localContinuity
         : shouldMergeIntoActiveVault
           ? mergePlayerContinuity(localContinuity, playerForSession)
@@ -825,15 +863,28 @@ export async function restoreWildzArtifactForSurface(input: {
   const committed = committedOwnerState as StoredWildzOwnerState;
   await retainWildzInventoryMemory(input.database, session, committed.playState.inventory).catch(() => undefined);
   await retainWildzCrewCustodyMemory(input.database, session, crewCustody, committed.playState.inventory).catch(() => undefined);
+  const playerContinuity = continuityFromOwner(committed);
+  if (additions.length) {
+    // Pass the immutable SDK-verified instances to the upload index. Restored
+    // clones would otherwise require another signature check before display.
+    const verified = new Map(additions.map(row => [row.eventId,row]));
+    for (const row of playerContinuity.receipts) {
+      const original = verified.get(row.eventId);
+      if (original && original.digest === row.digest && row.ownershipClaim
+        && canonicalPortableCardJson(original.ownershipClaim) === canonicalPortableCardJson(row.ownershipClaim)) {
+        row.ownershipClaim = original.ownershipClaim;
+      }
+    }
+  }
   return {
     restoreStatus: "committed",
-    crewCustody,
+    crewCustody: uploads ? mergeWildzCrewCustody(session.actorId,[crewCustody,uploads],committed.playState.inventory) : crewCustody,
     surface: input.surface,
     artifactKind: inspection.kind,
     session,
     playState: committed.playState,
     character: committed.character,
-    playerContinuity: continuityFromOwner(committed),
+    playerContinuity,
     verifiedAssetIds,
     quarantinedAssetIds: [...quarantinedIds].sort(),
     commerceProjection: inspection.kind === "commerce-vault" ? inspection.projection : null

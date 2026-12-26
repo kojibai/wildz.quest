@@ -11,7 +11,7 @@ import type { ReceizCommerceAdapter } from "./adapter";
 
 type SubjectPort = Pick<ReceizCommerceAdapter, "admitSubjectV122" | "subjectStateV122">;
 
-function isMissingSubject(cause: unknown) {
+export function isMissingSubject(cause: unknown) {
   const status = cause && typeof cause === "object" && "status" in cause ? Number((cause as { status?: unknown }).status) : null;
   const message = cause instanceof Error ? cause.message : "";
   return status === 404 || /(?:^|\b)(?:404|not_found|subject_not_found)(?:\b|$)/i.test(message);
