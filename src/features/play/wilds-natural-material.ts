@@ -1,12 +1,14 @@
 "use client";
+import { receiveCloudLight } from "./wilds-cloud-light";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { wildsReliefGLSL } from "./wilds-natural-form";
-import { branchAtlas, grassAtlas } from "./wilds-plant-atlas";
-type Role="bark"|"leaf"|"skin"|"canopy"|"grass"|"trunk";
+import { branchAtlas, grassAtlas, petalAtlas } from "./wilds-plant-atlas";
+type Role="bark"|"leaf"|"skin"|"canopy"|"grass"|"petal"|"trunk";
 const textures=new Map<Role,THREE.DataTexture>();
 export function createWildsNaturalTextureData(role: Role) {
   if (role==="grass") return grassAtlas();
+  if (role==="petal") return petalAtlas();
   if (role==="canopy") return branchAtlas();
   const size=128,data=new Uint8Array(size*size*4);
   const columnNoise=Int32Array.from({length:size},(_,x)=>Math.imul(x+19,374761393));
@@ -76,7 +78,7 @@ export function useWildsNaturalTexture(role:Role) {
     const cached=textures.get(role);if(cached)return cached;
     const texture=new THREE.DataTexture(createWildsNaturalTextureData(role),128,128,THREE.RGBAFormat);
     texture.colorSpace=THREE.SRGBColorSpace;
-    const cutout = role==="canopy" || role==="grass";
+    const cutout = role==="canopy" || role==="grass" || role==="petal";
     texture.wrapS=texture.wrapT=cutout?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
     texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.magFilter=THREE.LinearFilter;
     if(!cutout && role!=="trunk") texture.repeat.set(role==="bark"?3:2,role==="bark"?1:2);
@@ -88,7 +90,8 @@ export function useWildsNaturalTexture(role:Role) {
 // The red channel follows the deep splits between the plates of bark.
 // Tilt the lighting normal using the existing sample, keeping the silhouette
 // and the tree's physical radius independent of the grain.
-export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = shader => {
+export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = (shader, renderer) => {
+  receiveCloudLight(shader, renderer);
   shader.fragmentShader = wildsReliefGLSL + shader.fragmentShader.replace("#include <normal_fragment_maps>", `
     #include <normal_fragment_maps>
     #ifdef USE_MAP
@@ -101,6 +104,21 @@ export const wildsBarkRelief: THREE.Material["onBeforeCompile"] = shader => {
       float cushion = smoothstep(.08,.46,sampledDiffuseColor.g-bark);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.061,.125,.021)*(.56 + bark), .71*cushion);
       roughnessFactor = mix(roughnessFactor,.96,cushion);
-      normal = wildsRelief(normal, -vViewPosition, .022 * bark - .004 * groove + .008*cushion);
+      float height = .022 * bark - .004 * groove + .008*cushion;
+      // The second tile is the planar cut face. Distort the rings with
+      // the same grain, fading the fine bands below pixel resolution.
+      vec2 cut = vMapUv - vec2(1.47,.52);
+      float footprint = max(fwidth(cut.x),fwidth(cut.y));
+      if (vMapUv.x > 1.02) {
+        float radius = length(cut) + .012 * bark;
+        float band = sin(radius * 116.) * (1. - smoothstep(.012,.045,footprint));
+        float sapwood = smoothstep(.22,.37,radius);
+        float rim = smoothstep(.36,.43,radius);
+        float grain = .77 + .14*bark + .14*sapwood + .11*band - .44*rim;
+        diffuseColor.rgb = diffuse * vec3(1.32,1.17,.89) * grain;
+        height = .003 * (bark + band) - .009 * rim;
+        roughnessFactor = .84;
+      }
+      normal = wildsRelief(normal, -vViewPosition, height);
     #endif`);
 };

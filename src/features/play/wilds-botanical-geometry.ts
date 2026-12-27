@@ -10,11 +10,19 @@ export function createWildsLeafCluster(triangles: 144 | 80, shrub = false): THRE
   const corePosition = core.getAttribute("position"), coreUv = core.getAttribute("uv");
   for (let index = 0; index < corePosition.count; index++) {
     const y = corePosition.getY(index);
-    positions.push(corePosition.getX(index), y, corePosition.getZ(index));
+    // The smallest shrub has only .274 m of vertical scale at a .23 m
+    // offset. Extend the lower core into a woody root below the wind bend.
+    // Leave the actual leaf tips and the full crown height unchanged.
+    const root = shrub ? Math.max(0, -y * 2) : 0;
+    const taper = 1 - .51 * root;
+    positions.push(corePosition.getX(index) * taper, y - .5 * root, corePosition.getZ(index) * taper);
     const shade = .42 + (y + .58) * .29;
-    colors.push(shade, shade, shade * .83);
-    // The middle of the leaf atlas is opaque and also supplies core grain.
-    uvs.push(.48 + coreUv.getX(index) * .04, coreUv.getY(index));
+    colors.push(shade * (1 + .38*root), shade * (1 - .26*root), shade * (.83 - .24*root));
+    // Align the opaque strip with the local ribs on each face. Repeated
+    // horizontal bands across the smooth inner crown look like solid rings.
+    const phase = Math.floor(index/3) * GOLDEN_ANGLE;
+    uvs.push(.48 + coreUv.getX(index) * .04,
+      .5 + .28 * y + .32 * (Math.sin(phase)*corePosition.getX(index) + Math.cos(phase)*corePosition.getZ(index)));
   }
   const count = (triangles - corePosition.count / 3) / 2;
   core.dispose();
@@ -146,28 +154,45 @@ export function createWildsGrassGeometry() {
 
 /** Five petals and a tapered stem use the eight faces of the old bud. */
 export function createWildsFlowerGeometry() {
-  const positions: number[] = [], colors: number[] = [];
+  const positions: number[] = [], colors: number[] = [], uvs: number[] = [];
   const heart = [.16, INV_PHI, 0];
   for (let i = 0; i < 3; i++) {
     const a = i * Math.PI * 2 / 3, b = (i + 1) * Math.PI * 2 / 3;
     positions.push(.13 * Math.cos(a), -1.5, .13 * Math.sin(a),
       .13 * Math.cos(b), -1.5, .13 * Math.sin(b), ...heart);
     colors.push(.12,.34,.05, .12,.34,.05, .4,.74,.16);
+    // A solid interior texel along the stem. All points meeting at the
+    // throat have the same U and height, so they stay joined in the wind.
+    uvs.push(.5,.52, .5,.52, .5,.52);
   }
   for (let i = 0; i < 5; i++) {
-    const a = GOLDEN_ANGLE * i, radius = .94 + .13 * Math.sin(a);
+    const a = i * Math.PI * 2 / 5 + .034*Math.sin(i*GOLDEN_ANGLE);
+    const radius = 1.13 + .11 * Math.sin(a);
     positions.push(...heart);
-    for (const side of [-1, 1]) {
-      const turn = a + side * INV_PHI;
-      positions.push(heart[0] + Math.cos(turn) * radius, .88 + .08 * Math.cos(turn), Math.sin(turn) * radius);
+    for (const side of [1, -1]) {
+      const turn = a + side * .708;
+      positions.push(heart[0] + Math.cos(turn) * radius, .88 + .07 * Math.cos(turn) + .045*Math.sin(3*a), Math.sin(turn) * radius);
     }
+    uvs.push(.5,0, 1,1, 0,1);
     // Roll the outer petal edge toward the sun, keeping a darker throat.
     const petal = .5 + .5*Math.cos(a);
-    colors.push(1,.33,.032, 1,.86+.13*petal,.5+.27*petal, 1,.67+.18*petal,.36+.16*petal);
+    colors.push(1,.49,.052, 1,.86+.13*petal,.5+.27*petal, 1,.67+.18*petal,.36+.16*petal);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
+  const normals = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  const normal = new THREE.Vector3();
+  for (let i = 9; i < normals.count; ++i) {
+    const side = uv.getX(i)*2 - 1;
+    const angle = Math.floor((i-9)/3)*Math.PI*2/5;
+    normal.set(-.32*Math.cos(angle)+side*.25*Math.sin(angle), 1, -.32*Math.sin(angle)-side*.25*Math.cos(angle));
+    if (!side) normal.set(0,1,0);
+    normal.normalize();
+    normals.setXYZ(i,normal.x,normal.y,normal.z);
+  }
   return geometry;
 }

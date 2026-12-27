@@ -103,7 +103,11 @@ test("the world renders Kai darkness instead of clamping a daylight sun above th
   const world = readFileSync("src/features/play/WildsWorldCanvas.tsx", "utf8");
   const atmosphere = readFileSync("src/features/play/WildsAtmosphere.tsx", "utf8");
   assert.match(world, /<WildsCelestialSky paused=\{interior\} expression=\{kaiExpression\}/);
-  assert.match(world, /kaiExpression\.night\.amount \* 0\.7/);
+  const mist = readFileSync("src/features/play/wilds-cloud-light.ts", "utf8");
+  assert.match(world, /const kaiFog = useMemo\(\(\) => wildsSkyMist\(world\.chapter\.palette\.fog, kaiExpression, darkness\.amount\)/);
+  assert.match(world, /<fog attach="fog" args=\{\[interior \? "#020304" : kaiFog,/);
+  assert.match(mist, /const night = expression\.night\.amount/);
+  assert.match(mist, /\.lerp\(horizon, \.24 \+ night \* \.7\)/);
   assert.match(world, /new THREE\.Color\(kaiExpression\.sky\.zenith\)/);
   assert.match(world, /<color attach="background" args=\{\[interior \? "#020304" : kaiSky\]\}/);
   assert.doesNotMatch(atmosphere, /Math\.max\(0\.6, expression\.sun\.elevation/);

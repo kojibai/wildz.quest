@@ -208,7 +208,8 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
     useWildsReadability:()=>readability, wildsFieldForScene:()=>field, foliageWindForScene:()=>undefined
   });
   const submerged = {current:false};
-  const group=mounted.render({player:{x:25,z:-2},count:12,weather:"clear",speed:1,tint:"#f23a33",submerged});
+  const group=mounted.render({player:{x:25,z:-2},count:12,weather:"clear",speed:1,tint:"#f23a33",submerged,
+    sun:new THREE.Vector3(0,1,0),daylight:0});
   const batch=group.props.children;
   const props=batch.props.children[1].props;
   const uniforms=Object.fromEntries(Object.entries(props.uniforms as Record<string,THREE.IUniform>)
@@ -268,4 +269,95 @@ test("pollen follows the same place across chart shifts and varies between neigh
   assert.notDeepEqual(sample(3,-5),sample(3,7));
   const far=2n**130n;
   assert.deepEqual(sample(3,-5,String(far)),sample(3-49152,-5,String(far+2048n)));
+});
+
+test("a red Kai pulse leaves windblown seed silk and dust pale, with no plume on resume", async () => {
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const { deriveKaiKlokMoment } = await import("../src/features/play/kai-klok-moment");
+  const snow = await import("../src/features/play/wilds-snow");
+  const { accent } = deriveKaiKlokMoment({ occurredAt: "2026-12-27T00:59:21.000Z", authority: "local" });
+  assert.equal(accent, "#CC3F3F");
+  const field = {visualPulse:day*222,gust:0,weather:createWildsKaiWeatherSample()};
+  field.weather.windX=2;
+  field.weather.windZ=-1;
+  const readability = {motionScale:1,darkness:0};
+  const room={current:0};
+  const mounted = mountFrameComponent("src/features/play/WildsAtmosphere.tsx",["PollenDrift"],{
+    ...snow, ...await import("../src/features/play/wilds-kai-season"),
+    ...await import("../src/features/play/wilds-natural-form"), ...await import("../src/features/play/wildz-radio-signal"),
+    useWildsReadability:()=>readability, wildsFieldForScene:()=>field, foliageWindForScene:()=>({x:.006,y:-.003})
+  });
+  const fine=snow.createSparkleUniforms(), dust={current:new THREE.ShaderMaterial({uniforms:fine})};
+  const player={x:7188,z:-47905};
+  const sun=new THREE.Vector3(.8,.6,0);
+  const group=mounted.render({player,count:12,weather:"clear",speed:1,tint:accent,dust,room,sun,daylight:.75});
+  const batch=group.props.children, props=batch.props.children[1].props;
+  const material=new THREE.ShaderMaterial({uniforms:props.uniforms});
+  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),material,36);
+  props.ref.current=material;
+  batch.props.ref.current=mesh;
+  mounted.flushEffects();
+  const state={viewport:{dpr:1.25}};
+  try {
+    const tint=material.uniforms.tint!.value as THREE.Color;
+    assert.ok(tint.g > .8*tint.r && tint.b > .5*tint.r);
+    assert.ok(tint.equals(snow.seedLight(new THREE.Color(),accent)));
+    assert.ok(!tint.equals(snow.seedLight(new THREE.Color(),"#65c8ff")));
+    const version=mesh.instanceMatrix.version;
+    mounted.frame(state,15);
+    assert.equal(fine.pixelRatio.value,1.25);
+    assert.equal(fine.visibility.value,1);
+    assert.deepEqual(fine.seedSun.value.toArray(),[.8,.6,0,.75]);
+    assert.deepEqual(fine.seedSun.value,material.uniforms.seedSun!.value);
+    assert.deepEqual(fine.air.value,material.uniforms.air!.value);
+    assert.deepEqual(fine.meadowPhase.value,material.uniforms.meadowPhase!.value);
+    assert.deepEqual(fine.trailOffset.value,material.uniforms.trailOffset!.value);
+    assert.ok(Math.abs(fine.trailOffset.value.x - (12-.05*.19*2))<1e-8);
+    assert.ok(Math.abs(fine.trailOffset.value.y - (11+.05*.19))<1e-8);
+    const offset=fine.trailOffset.value.clone();
+    const gust=fine.air.value.clone();
+    assert.ok(gust.z > 0);
+    mounted.frame(state,0);
+    assert.ok(fine.air.value.equals(gust));
+    assert.ok(fine.trailOffset.value.equals(offset));
+    readability.motionScale=0;
+    sun.set(0,.6,-.8);
+    mounted.frame(state,1);
+    assert.deepEqual(fine.seedSun.value.toArray(),[0,.6,-.8,.75]);
+    assert.ok(fine.trailOffset.value.equals(offset));
+    assert.equal(fine.air.value.length(),0);
+    assert.equal(mesh.instanceMatrix.version,version);
+    room.current=1;
+    mounted.frame(state);
+    assert.equal(fine.visibility.value,0);
+    assert.equal(material.uniforms.opacity!.value,0);
+  } finally {
+    mounted.unmount();
+    mesh.geometry.dispose(); mesh.dispose(); material.dispose(); dust.current.dispose();
+  }
+});
+
+test("the first encounter uses the dust program with its own bright signal and clock", async () => {
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const snow = await import("../src/features/play/wilds-snow");
+  const mounted = mountFrameComponent("src/features/play/WildsWorldCanvas.tsx", ["ClueLight"], { ...snow });
+  const { props } = mounted.render();
+  const dust = snow.createSparkleUniforms();
+  const live = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(props.uniforms) });
+  props.ref.current = live;
+  try {
+    assert.equal(props.vertexShader, snow.sparkleVertex);
+    assert.equal(props.fragmentShader, snow.sparkleFragment);
+    assert.equal(props.transparent, true);
+    assert.equal(props.depthWrite, false);
+    mounted.frame({ clock: { elapsedTime: 32.5 }, viewport: { dpr: 1.25 } });
+    assert.equal(live.uniforms.clue!.value, true);
+    assert.equal(live.uniforms.signalTime!.value, 32.5);
+    assert.equal(live.uniforms.pixelRatio!.value, 1.25);
+    assert.equal(dust.clue.value, false);
+    assert.equal(dust.signalTime.value, 0);
+  } finally {
+    mounted.unmount();
+    live.dispose();
+  }
 });

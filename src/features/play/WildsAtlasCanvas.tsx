@@ -204,87 +204,117 @@ export function WildsAtlasCanvas({
         shadows={false}
       >
         <WildsGraphicsLifecycle surface="atlas" onLossChange={setGraphicsLost} />
-        <color attach="background" args={["#061820"]} />
-        {/* Atlas terrain must remain readable at every zoom; gameplay fog does not belong here. */}
-        <ambientLight intensity={1.12} />
-        <hemisphereLight color="#bffff0" groundColor="#071719" intensity={1.08} />
-        <directionalLight color="#fff2a8" intensity={2.35} position={[4, 10, 3]} />
-        <pointLight color="#71e8c3" intensity={24} position={[-5, 3, 2]} distance={16} />
-        <pointLight color="#ff72bf" intensity={13} position={[6, 2, -5]} distance={13} />
-        <ContinuousWorldSurface active={active} surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
-        <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile}
-          center={sceneryCenter} localDetail={detailRecenter} sceneryClearance={sceneryClearance} harvestedSources={harvestedSources} kaiUPulse={kaiUPulse} placingBuild={Boolean(onDropBuild)} />
-        {visiblePlaces.map(({place, height})=>{
-          const {x,z}=place.position;
-          const Icon=place.home?House:Bookmark;
-          return <Html key={"saved/"+x+"/"+z} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[3,2]}
-            position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),height*atlasTerrainHeightScale(projection.regionUnit)+.12,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
-            <button className="wilds-atlas-wonder wilds-saved-marker" type="button" title={place.label} aria-label={"Show "+place.label}
-              onClick={e=>{e.stopPropagation();if(!e.detail || acceptTap())onPlace?.(place);}}>
-              <Icon size={16} aria-hidden="true"/>
-            </button>
-          </Html>;
-        })}
-        {wonders.map(marker=>{
-          const {x,z}=marker.position;
-          const ground=surface.ground(x,z);
-          if (!ground) return null;
-          const Icon=marker.kind==="cave"?Mountain:marker.kind==="falls"?Waves:Gem;
-          return <Html key={marker.key} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[2,1]}
-            position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),ground.height*atlasTerrainHeightScale(projection.regionUnit)+.04,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
-            <button className="wilds-atlas-wonder" type="button" title={marker.name} aria-label={marker.kind==="cave" ? "Explore "+marker.name : "Inspect "+marker.name}
-              onClick={e=>{e.stopPropagation();if(marker.kind==="cave")onOpenCave?.(marker.key);else onSelectTerrain({x,z});}}>
-              <Icon size={16} aria-hidden="true"/>
-            </button>
-          </Html>;
-        })}
-        {renderMapLayer?.(projection)}
-        {!currentPosition.origin && (detailRecenter ? <MapRoutes projection={projection} compact /> : <MapRoutes projection={projection} />)}
-        {!currentPosition.origin && <RegionNames projection={projection} />}
-        {!detailRecenter ? <LandmarkBeacons projection={projection} selectedId={selectedId} onSelect={(id, keyboard) => { if (keyboard || acceptTap()) onSelectLandmark(id); }} /> : null}
-        {buildingPreview ? <AtlasBuildingPreview preview={buildingPreview} projection={projection} onDropBuild={onDropBuild} />
-          : <DropPin surface={surface} position={selectedDrop} projection={projection} compact={detailRecenter} onDropBuild={onDropBuild} />}
-        <CrewLights projection={projection} markers={crewMarkers} reducedMotion={reducedMotion} />
-        <ExactPlayerLights projection={projection} />
-        <PresenceLights projection={projection} />
-        <TrainerLights projection={projection} />
-        <WorldAdditionMarkers projection={projection} renderedBuildingIds={renderedBuildingIds} />
-        {buildingMeshes.length ? <AtlasAdmittedBuildings buildings={buildingMeshes} projection={projection} /> : null}
-        <CurrentPositionBeam surface={surface} position={currentPosition} projection={projection} compact={detailRecenter} />
-        {/* Resize the group as charted land grows. Drei would otherwise
-            replace the position attribute on the live geometry. */}
-        <group scale={[sparkleSpan, 1, sparkleSpan]}>
-          <Sparkles
-            key={`wilds-atlas-sparkles-${atlasSparkleCount}`}
-            count={atlasSparkleCount}
-            color={sparkleColors}
-            opacity={0.45}
-            scale={[1, 5, 1]}
-            size={1.5}
-            speed={reducedMotion ? 0 : 0.2}
+        <AtlasAssembly active={active} preparing={preparing && !graphicsLost}
+          terrain={<>
+            <color attach="background" args={["#061820"]} />
+            {/* Atlas terrain must remain readable at every zoom; gameplay fog does not belong here. */}
+            <ambientLight intensity={1.12} />
+            <hemisphereLight color="#bffff0" groundColor="#071719" intensity={1.08} />
+            <directionalLight color="#fff2a8" intensity={2.35} position={[4, 10, 3]} />
+            <pointLight color="#71e8c3" intensity={24} position={[-5, 3, 2]} distance={16} />
+            <pointLight color="#ff72bf" intensity={13} position={[6, 2, -5]} distance={13} />
+            <ContinuousWorldSurface active={active} surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
+            <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile}
+              center={sceneryCenter} localDetail={detailRecenter} sceneryClearance={sceneryClearance} harvestedSources={harvestedSources} kaiUPulse={kaiUPulse} placingBuild={Boolean(onDropBuild)} />
+            {visiblePlaces.map(({place, height})=>{
+              const {x,z}=place.position;
+              const Icon=place.home?House:Bookmark;
+              return <Html key={"saved/"+x+"/"+z} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[3,2]}
+                position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),height*atlasTerrainHeightScale(projection.regionUnit)+.12,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
+                <button className="wilds-atlas-wonder wilds-saved-marker" type="button" title={place.label} aria-label={"Show "+place.label}
+                  onClick={e=>{e.stopPropagation();if(!e.detail || acceptTap())onPlace?.(place);}}>
+                  <Icon size={16} aria-hidden="true"/>
+                </button>
+              </Html>;
+            })}
+            {wonders.map(marker=>{
+              const {x,z}=marker.position;
+              const ground=surface.ground(x,z);
+              if (!ground) return null;
+              const Icon=marker.kind==="cave"?Mountain:marker.kind==="falls"?Waves:Gem;
+              return <Html key={marker.key} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[2,1]}
+                position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),ground.height*atlasTerrainHeightScale(projection.regionUnit)+.04,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
+                <button className="wilds-atlas-wonder" type="button" title={marker.name} aria-label={marker.kind==="cave" ? "Explore "+marker.name : "Inspect "+marker.name}
+                  onClick={e=>{e.stopPropagation();if(marker.kind==="cave")onOpenCave?.(marker.key);else onSelectTerrain({x,z});}}>
+                  <Icon size={16} aria-hidden="true"/>
+                </button>
+              </Html>;
+            })}
+            {renderMapLayer?.(projection)}
+          </>}
+          routes={!currentPosition.origin && (detailRecenter ? <MapRoutes projection={projection} compact /> : <MapRoutes projection={projection} />)}
+        >
+          {!currentPosition.origin && <RegionNames projection={projection} />}
+          {!detailRecenter ? <LandmarkBeacons projection={projection} selectedId={selectedId} onSelect={(id, keyboard) => { if (keyboard || acceptTap()) onSelectLandmark(id); }} /> : null}
+          {buildingPreview ? <AtlasBuildingPreview preview={buildingPreview} projection={projection} onDropBuild={onDropBuild} />
+            : <DropPin surface={surface} position={selectedDrop} projection={projection} compact={detailRecenter} onDropBuild={onDropBuild} />}
+          <CrewLights projection={projection} markers={crewMarkers} reducedMotion={reducedMotion} />
+          <ExactPlayerLights projection={projection} />
+          <PresenceLights projection={projection} />
+          <TrainerLights projection={projection} />
+          <WorldAdditionMarkers projection={projection} renderedBuildingIds={renderedBuildingIds} />
+          {buildingMeshes.length ? <AtlasAdmittedBuildings buildings={buildingMeshes} projection={projection} /> : null}
+          <CurrentPositionBeam surface={surface} position={currentPosition} projection={projection} compact={detailRecenter} />
+          {/* Resize the group as charted land grows. Drei would otherwise
+              replace the position attribute on the live geometry. */}
+          <group scale={[sparkleSpan, 1, sparkleSpan]}>
+            <Sparkles
+              key={`wilds-atlas-sparkles-${atlasSparkleCount}`}
+              count={atlasSparkleCount}
+              color={sparkleColors}
+              opacity={0.45}
+              scale={[1, 5, 1]}
+              size={1.5}
+              speed={reducedMotion ? 0 : 0.2}
+            />
+          </group>
+          <AtlasCameraRig
+            preparing={preparing}
+            bounds={viewBounds}
+            centerRegion={projection.centerRegion}
+            currentPosition={currentPosition}
+            detailRecenter={detailRecenter}
+            fitRequest={fitRequest}
+            recenterPosition={recenterPosition}
+            recenterRequest={recenterRequest}
+            northRequest={northRequest}
+            onInstruments={onInstruments}
+            regionUnit={projection.regionUnit}
+            onSurfaceCenterChange={focusSurface}
+            onRenderCenterRegionChange={setRenderCenterRegion}
           />
-        </group>
-        <AtlasCameraRig
-          preparing={preparing}
-          bounds={viewBounds}
-          centerRegion={projection.centerRegion}
-          currentPosition={currentPosition}
-          detailRecenter={detailRecenter}
-          fitRequest={fitRequest}
-          recenterPosition={recenterPosition}
-          recenterRequest={recenterRequest}
-          northRequest={northRequest}
-          onInstruments={onInstruments}
-          regionUnit={projection.regionUnit}
-          onSurfaceCenterChange={focusSurface}
-          onRenderCenterRegionChange={setRenderCenterRegion}
-        />
-        {/* Draw after layout has applied the latest camera, lights and markers. */}
-        {preparing && !graphicsLost && <WildsFirstDrawPreparation suspended={false} />}
-        {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} />}
+          {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} />}
+        </AtlasAssembly>
       </Canvas>
     </div>
   );
+}
+
+// A closed map shares the main thread with the live world. Let the browser
+// present between creating the context, sampling ridge heights along the
+// routes, mounting the remaining meshes and submitting the shader programs.
+// Opening at any stage uses all layers immediately, in normal scene order.
+function AtlasAssembly({ active, preparing, terrain, routes, children }: {
+  active: boolean;
+  preparing: boolean;
+  terrain: ReactNode;
+  routes: ReactNode;
+  children: ReactNode;
+}) {
+  const [phase, setPhase] = useState<"context" | "routes" | "scene" | "shaders">(active ? "shaders" : "context");
+  useLayoutEffect(() => {
+    if (phase === "shaders") return;
+    if (active) { setPhase("shaders"); return; }
+    if (!preparing) return;
+    return scheduleAfterPaint(() => setPhase(phase === "context" ? "routes" : phase === "routes" ? "scene" : "shaders"));
+  }, [active, preparing, phase]);
+  const showScene = active || phase === "scene" || phase === "shaders";
+  return <>
+    {showScene && terrain}
+    {(active || phase !== "context") && routes}
+    {showScene && children}
+    {!active && preparing && phase === "shaders" && <WildsFirstDrawPreparation suspended={false} />}
+  </>;
 }
 
 function AtlasBuildingPreview({ preview, projection, onDropBuild }: {

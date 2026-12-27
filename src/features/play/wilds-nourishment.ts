@@ -156,6 +156,21 @@ export function wildsNourishmentSourceAt(plant: WildsNourishmentPlant, checkpoin
   return { valid, cropDay, harvested, remaining, head,
     nextRegrowthKaiUPulse: Number(BigInt(cropDay + plant.regrowthDays) * KAI_N_DAY_MICRO) };
 }
+// Only the untouched crop on a generated, frozen plant is constant between
+// regrowth boundaries. Never retain a player's checkpoint, reach or distance.
+// The actual gather action always rechecks its source at the action pulse.
+const untouchedCrops = new WeakMap<WildsNourishmentPlant, {
+  from: number; crop: ReturnType<typeof wildsNourishmentSourceAt>;
+}>();
+function visibleCrop(plant: WildsNourishmentPlant, checkpoint: WildsNourishmentSourceState | undefined, kaiUPulse: number) {
+  if (checkpoint !== undefined) return wildsNourishmentSourceAt(plant, checkpoint, kaiUPulse);
+  const prior = untouchedCrops.get(plant);
+  if (prior && kaiUPulse >= prior.from && kaiUPulse < prior.crop.nextRegrowthKaiUPulse) return prior.crop;
+  const crop = wildsNourishmentSourceAt(plant, undefined, kaiUPulse);
+  untouchedCrops.set(plant, { from: kaiUPulse, crop });
+  return crop;
+}
+
 export function projectWildsNourishmentPlants(input: {
   player: Readonly<WorldPoint & {y?:number}>;
   radius: number;
@@ -171,7 +186,7 @@ export function projectWildsNourishmentPlants(input: {
   for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) for (const plant of wildsNourishmentPlantsForTile(x, z,input.player.origin)) {
     const distance = worldDistance(input.player,plant.position);
     if (distance > radius) continue;
-    const crop = wildsNourishmentSourceAt(plant, input.sourceStates?.[plant.sourceId], input.kaiUPulse);
+    const crop = visibleCrop(plant, input.sourceStates?.[plant.sourceId], input.kaiUPulse);
     const verticalReach = input.player.y === undefined || (Number.isFinite(input.player.y) && Math.abs(input.player.y - plant.position.y) <= WILDS_NOURISHMENT_VERTICAL_REACH);
     result.push({ ...plant, ...crop, distance, canGather: crop.remaining > 0 && distance <= WILDS_NOURISHMENT_GATHER_REACH && verticalReach });
   }

@@ -9,8 +9,27 @@ export type WildsOrganicShape = "trunk" | "canopy" | "crown" | "shrub" | "stone"
 function trunkGeometry() {
   const geometry = new THREE.CylinderGeometry(.14,.3,1.2,6,2,true);
   const indices = Array.from(geometry.index!.array);
-  // The top ring starts at 0, the root ring at 14. Each has one UV seam.
-  for (let i=1; i<5; i++) indices.push(0,i,i+1,14,15+i,14+i);
+  const position = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
+  const points = Array.from(position.array), coords = Array.from(uv.array);
+  // A shared vertex would pull the end normals into the sides and stretch
+  // one row of bark across the entire stump. Map the cut to the next UV
+  // repeat of the same texture so its growth rings have a planar radius.
+  for (const start of [0,14]) {
+    const cap = points.length / 3;
+    const scale = .46 / (start === 0 ? .14 : .3);
+    for (let i = start; i < start + 6; ++i) {
+      const x = position.getX(i), z = position.getZ(i);
+      points.push(x,position.getY(i),z);
+      coords.push(1.5 + scale*x,.5 + scale*z);
+    }
+    for (let i=1; i<5; i++) {
+      if (start === 0) indices.push(cap,cap+i,cap+i+1);
+      else indices.push(cap,cap+i+1,cap+i);
+    }
+  }
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points,3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(coords,2));
+  geometry.deleteAttribute("normal");
   geometry.clearGroups();
   geometry.setIndex(indices);
   return geometry;
@@ -52,7 +71,14 @@ export function createWildsOrganicGeometry(shape: WildsOrganicShape, compactShru
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  if (shape === "stone") {
+  if (shape === "trunk") {
+    const normals = geometry.getAttribute("normal"), seam = new THREE.Vector3(), other = new THREE.Vector3();
+    for (const i of [0,7,14]) {
+      seam.fromBufferAttribute(normals,i).add(other.fromBufferAttribute(normals,i+6)).normalize();
+      normals.setXYZ(i,seam.x,seam.y,seam.z);
+      normals.setXYZ(i+6,seam.x,seam.y,seam.z);
+    }
+  } else {
     applyWildsRockUV(geometry);
     // Partial rounding retains hard striations between neighbouring slabs.
     const normal = geometry.getAttribute("normal"), radial = new THREE.Vector3(), face = new THREE.Vector3();

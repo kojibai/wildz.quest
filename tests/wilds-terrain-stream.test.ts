@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Color } from "three";
+import type { BufferGeometry, Intersection } from "three";
 import { wildsDeepWaterColors } from "../src/features/play/wilds-water-surface";
 import { createWildsTerrainPatchStream, visibleTerrainCenter } from "../src/features/play/wilds-terrain-stream";
 import { buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, buildWildsTerrainPatchProjection, gradeWildsTerrainMeshProjection } from "../src/features/play/wilds-terrain-rendering";
@@ -135,4 +136,84 @@ test("a committed crossing reuses the GPU layout while a pending crossing cannot
   assert.notDeepEqual(fine.indices, shifted.indices);
   assert.throws(() => commitWildsTerrainPatch(mesh, fine), /topology_mismatch/);
   mesh.dispose();
+});
+
+test("surface picking preserves Three hits, face order and occlusion across graded ground and shoreline buffers", async () => {
+  const THREE = await import("three");
+  const { commitWildsTerrainPatch, raycastWildsSurface } = await import("../src/features/play/wilds-terrain-geometry");
+  const stream = createWildsTerrainPatchStream();
+  const material = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+  const native = THREE.Mesh.prototype.raycast;
+  const other = new THREE.Mesh();
+  function compare(geometry: BufferGeometry) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.raycast = raycastWildsSurface;
+    mesh.position.set(-31.4, -1.8, 7.2);
+    mesh.rotation.set(.02, -.65, .03);
+    mesh.scale.set(1.1, .9, 1.3);
+    mesh.updateMatrixWorld();
+    const originalRange = {...geometry.drawRange};
+    const indices = geometry.index!.array;
+    let hitCount = 0;
+    for (let i = 0; i < 24; i++) {
+      // Include exact edges, repeated vertices, glancing rays and misses.
+      const at = indices[Math.floor(i * indices.length / 24)];
+      const aim = new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, at);
+      if (i % 3 === 1) aim.add(new THREE.Vector3(.4, 0, .12));
+      const origin = aim.clone().add(new THREE.Vector3(i % 2 ? 0 : 16, 31, i % 3 ? .3 : -6));
+      mesh.localToWorld(aim);
+      mesh.localToWorld(origin);
+      const ray = new THREE.Raycaster(origin, aim.sub(origin).normalize(), i % 8 === 2 ? 100 : 0, i % 8 === 5 ? 4 : Infinity);
+      const prior = {object: other, distance: 1, point: origin.clone()};
+      const expected: Intersection[] = [prior], actual: Intersection[] = [prior];
+      native.call(mesh, ray, expected);
+      mesh.raycast(ray, actual);
+      assert.deepEqual(actual, expected);
+      assert.equal(actual[0].object, other);
+      assert.ok(actual.slice(1).every(hit => hit.object === mesh));
+      hitCount += actual.length - 1;
+    }
+    assert.ok(hitCount > 0);
+    assert.deepEqual(geometry.drawRange, originalRange);
+    assert.equal(geometry.index!.array, indices);
+  }
+
+  const a = stream(416, 413, 4, 8, []);
+  const ground = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(a.indices, 1));
+  commitWildsTerrainPatch(ground, a);
+  compare(ground);
+  const b = stream(417, 413, 4, 8, []);
+  commitWildsTerrainPatch(ground, b);
+  compare(ground);
+  // Same arrays, new revisions. Invalidate bounds when either changes.
+  ground.setIndex(ground.index!.clone());
+  ground.setAttribute("position", ground.attributes.position.clone());
+  compare(ground);
+  ground.translate(113, 2, 0);
+  compare(ground);
+  ground.index!.array.reverse();
+  ground.index!.needsUpdate = true;
+  compare(ground);
+  ground.setDrawRange(3, ground.index!.count - 6);
+  compare(ground);
+  ground.dispose();
+
+  const pad = { id:"pad", ownerId:"owner", sourceHead:"a", center:{x:4,y:8,z:3}, halfExtents:{x:2,z:2}, yaw:.35 };
+  const graded = stream(0, 0, 2, 4, [pad]);
+  const site = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(graded.indices, 1));
+  commitWildsTerrainPatch(site, graded);
+  compare(site);
+  site.dispose();
+  const water = buildWildsTerrainWaterProjection(416, 413, 4, 8, [], "indexed", undefined, a.positions, "visible");
+  for (const layer of [water.deep, water.shallow]) {
+    assert.ok(layer.indices.length >= 768);
+    const geometry = new THREE.BufferGeometry().setIndex(new THREE.Uint32BufferAttribute(layer.indices, 1));
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(layer.positions, 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(layer.normals, 3));
+    if (layer.shore) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(layer.shore, 2));
+    geometry.computeBoundingSphere();
+    compare(geometry);
+    geometry.dispose();
+  }
+  material.dispose();
 });

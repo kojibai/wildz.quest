@@ -9,10 +9,10 @@ export function grassAtlas() {
   for (let i=0; i<pixels.length; i+=4) { pixels[i]=192; pixels[i+1]=211; pixels[i+2]=163; }
   // Crossed sheets each carry a stand of independently bending blades.
   // Paint from the short sheltered back layer to the long sunlit tips.
-  for (let k=0; k<24; k++) {
+  for (let k=0; k<30; k++) {
     const root = 14 + 99 * noise(7*k), height = 53 + 74 * noise(7*k+1);
     const lean = (root-64)*.45 + 16*(noise(7*k+2)-.5);
-    const width = 2.2 + 1.8*noise(7*k+3), bend = 14 * (noise(7*k+4)-.5);
+    const width = 1.95 + 1.64*noise(7*k+3), bend = 14 * (noise(7*k+4)-.5);
     const gold = noise(7*k+5) > .8;
     // The edges change exposure as each blade rolls about its midrib.
     const twist = (noise(7*k+6)-.5)*5;
@@ -22,7 +22,9 @@ export function grassAtlas() {
     for (let y=0; y<height; y++) {
       const v = y / height;
       const axis = root + lean*v*v + bend*v*(1-v)*4;
-      const half = width * (1 - .94*v*v);
+      // Narrow individual stems at ground level so the roots of each
+      // broad fan don't merge into a continuous stripe across the soil.
+      const half = width * (1 - .94*v*v) * (.51 + .49*Math.min(1, v*4.3));
       const edgeLight = Math.sin(twist+v*(2.4 + twist));
       const light = 124 + 81*v + 45*noise(7*k+6);
       const dryTip = v*v*v * (gold ? .56 : .23);
@@ -72,6 +74,35 @@ export function grassAtlas() {
         pixels[i+2] = byte((grain ? 106 : 143)*light);
         pixels[i+3] = Math.max(pixels[i+3],byte(255*a));
       }
+    }
+  }
+  return pixels;
+}
+
+// A petal is one triangle with its throat at (.5,0). Preserve colour
+// behind the cut edge for the filtered silhouette at a distance.
+export function petalAtlas() {
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; ++y) {
+    const v = (y + .5) / size;
+    const breadth = .16 + .68*v + .03*Math.sin(v*9);
+    for (let x = 0; x < size; ++x) {
+      const i = (y*size+x)*4;
+      const u = (2*x+1)/size - 1;
+      const radius = Math.sqrt(v*v + .76*u*u);
+      // Rounded lobes with a small central notch and a lighter rim.
+      const tip = .958 - .48*u*u - .038*Math.cos(12*u) + .01*noise(x);
+      const edge = Math.min(tip-v, breadth-Math.abs(u));
+      const rim = Math.max(0, Math.min(1, 1 - edge*23));
+      const vein = Math.sin(19*u/(.38+v) + .92*Math.sin(v*5+u));
+      const fold = .84 + .086*vein + .078*u + rim*.14 + .06*noise(i);
+      const throat = Math.max(0, 1 - radius*2.35);
+      // Saffron anthers on each side of the central disc.
+      const pollen = Math.max(0, 1 - Math.abs(radius-.17)*25 - Math.abs(Math.abs(u)-.073)*24);
+      pixels[i]   = byte(276*fold - 48*throat + 104*pollen);
+      pixels[i+1] = byte(265*fold - 155*throat + 140*pollen);
+      pixels[i+2] = byte(248*fold - 197*throat + 48*rim);
+      pixels[i+3] = byte(255*(edge*size + .5));
     }
   }
   return pixels;

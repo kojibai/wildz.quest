@@ -1,10 +1,49 @@
 import { primeWildsMesh } from "./wilds-prime-mesh";
+import { observeWildsFirstFrame } from "./wilds-first-frame";
 import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
 import { prepareWildsShadowPrograms } from "./wilds-shadow-programs";
 import { releaseOpeningPrograms } from "./wilds-opening-programs";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 
 type PrewarmRenderer = Pick<WebGLRenderer, "extensions" | "compile" | "getRenderTarget" | "getActiveCubeFace" | "getActiveMipmapLevel" | "setRenderTarget" | "toneMapping">;
+
+// Three has rebuilt its caches by the time our context-restored listener
+// runs. Submit the live display and shadow programs together before the
+// renderer starts reflecting them one by one. Never wait for link status,
+// draw a hidden frame, or hold up the normal loop on a recovery flag.
+export function prewarmRestoredWildsScene(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
+  if (!renderer.extensions.has("KHR_parallel_shader_compile") || renderer.getRenderTarget()) return;
+  const context = renderer.getContext();
+  if (context.isContextLost()) return;
+  const visible = new Object3D();
+  visible.traverse = visit => scene.traverseVisible(object => {
+    if (!object.layers.test(camera.layers)) return;
+    // Pick targets are visible to raycasts even with their material hidden.
+    // Three's compile() bypasses the normal material visibility check.
+    const material = (object as import("three").Mesh).material;
+    if (Array.isArray(material) ? material.some(m => m.visible) : material?.visible) visit(object);
+  });
+  let release: (() => void) | undefined;
+  try {
+    // Three caches this per context. Looking up the filter extension for
+    // the first shadow target after queuing links can serialize the whole
+    // queue on Chrome, blocking visibility and input events in the meantime.
+    renderer.capabilities.getMaxAnisotropy();
+    renderer.compile(visible, camera, scene);
+    if (context.isContextLost()) return;
+    release = prepareWildsShadowPrograms(renderer, scene, camera);
+    context.flush();
+  } catch {
+    // Prewarming is optional. Three can still acquire programs on demand.
+    release?.();
+    return;
+  }
+  if (!release) return;
+  // Keep the depth programs alive until the real casters have drawn.
+  // A second loss or unmount can cancel this before the tab is shown.
+  const cancel = observeWildsFirstFrame(scene, release);
+  return () => { cancel(); release(); };
+}
 
 /** Submit as soon as the scene commit unwinds. Subsequent completion probes
  * yield to the browser, without an additional timer turn after each frame. */

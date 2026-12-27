@@ -1,4 +1,4 @@
-import type { DomEvent, EventHandlers, RootState } from "@react-three/fiber";
+import type { DomEvent, EventHandlers, Events, RootState } from "@react-three/fiber";
 
 // OrbitControls reads clientHeight twice per drag sample, often just after
 // the compass and HUD have written styles. Fiber already observes this stage
@@ -19,21 +19,88 @@ export function worldOrbitSurface(element: HTMLElement, read: () => Pick<RootSta
   });
 }
 
-// OrbitControls reads native events directly. Fiber's stock move handler
-// reads layout-dependent offsets and constructs a ray even for click-only
-// scenes. Inspect the live registry so a builder drag works on its first move.
-export function worldPointerMove(get: () => Pick<RootState, "internal">, forward: EventListener): EventListener {
-  return event => {
-    const { interaction, hovered, capturedMap, lastEvent } = get().internal;
-    if (hovered.size || capturedMap.size) return forward(event);
-    for (let i = 0; i < interaction.length; i++) {
-      const item = interaction[i] as { __r3f?: { handlers?: EventHandlers } };
-      const h = item.__r3f?.handlers;
-      // Fall back to Fiber for an unfamiliar registry entry.
-      if (!h || h.onPointerMove || h.onPointerOver || h.onPointerEnter || h.onPointerOut || h.onPointerLeave)
-        return forward(event);
-    }
-    lastEvent.current = event as DomEvent;
+type WorldInput = Pick<RootState, "internal">;
+
+// OrbitControls handles native input. Fiber raycasts the scene even on wheel
+// and release. Check the live registry so construction, hover and capture can
+// take over on the very first event, including midway through an orbit.
+// Canvas always supplies a root miss callback, even without a prop. Every
+// genuine tap still goes through Fiber, including misses on empty ground.
+function cameraOnly({ internal }: WorldInput) {
+  const { interaction, hovered, capturedMap } = internal;
+  if (hovered.size || capturedMap.size) return false;
+  for (let i = 0; i < interaction.length; i++) {
+    const item = interaction[i] as { __r3f?: { handlers?: EventHandlers } };
+    const h = item.__r3f?.handlers;
+    if (!h || h.onWheel || h.onPointerDown || h.onPointerUp || h.onPointerMissed ||
+        h.onPointerMove || h.onPointerOver || h.onPointerEnter || h.onPointerOut || h.onPointerLeave)
+      return false;
+  }
+  return true;
+}
+
+export function worldCameraEvents(get: () => WorldInput, fiber: Events): Events {
+  let press: PointerEvent | undefined, release: PointerEvent | undefined;
+  let dragged = false;
+  function track(point: PointerEvent) {
+    if (!press || dragged || point.pointerId !== press.pointerId) return;
+    // Track the whole path. A camera turn can end exactly over its first hit.
+    const x = point.clientX - press.clientX, y = point.clientY - press.clientY;
+    dragged = x * x + y * y > 8 * 8;
+  }
+  return {
+    ...fiber,
+    onPointerDown(event) {
+      const point = event as PointerEvent;
+      release = undefined;
+      dragged = false;
+      press = point.isPrimary && point.button === 0 && cameraOnly(get()) ? point : undefined;
+      fiber.onPointerDown(event); // Fiber owns initial hits and click coordinates.
+    },
+    onPointerMove(event) {
+      const state = get();
+      if (!cameraOnly(state)) {
+        press = undefined;
+        return fiber.onPointerMove(event);
+      }
+      if (event.type === "pointermove") track(event as PointerEvent);
+      state.internal.lastEvent.current = event as DomEvent;
+    },
+    onPointerUp(event) {
+      const state = get(), point = event as PointerEvent;
+      const orbit = cameraOnly(state);
+      track(point);
+      release = orbit && dragged && press?.pointerId === point.pointerId ? point : undefined;
+      press = undefined;
+      if (!orbit) return fiber.onPointerUp(event);
+      state.internal.lastEvent.current = point;
+    },
+    onPointerCancel(event) {
+      press = release = undefined;
+      fiber.onPointerCancel(event);
+    },
+    onClick(event) {
+      const end = release, click = event as MouseEvent;
+      release = undefined;
+      // Ignore only the compatible click from this completed orbit. Keyboard
+      // activation, independent taps and clicks in an editor still reach Fiber.
+      if (end && click.detail > 0 && click.button === 0 && click.target === end.target &&
+          (!("pointerId" in click) || click.pointerId === end.pointerId) &&
+          click.timeStamp >= end.timeStamp && click.timeStamp - end.timeStamp < 500 &&
+          Math.abs(click.clientX - end.clientX) < 2 && Math.abs(click.clientY - end.clientY) < 2) {
+        const state = get();
+        if (cameraOnly(state)) {
+          state.internal.lastEvent.current = click;
+          return;
+        }
+      }
+      fiber.onClick(event);
+    },
+    onWheel(event) {
+      const state = get();
+      if (!cameraOnly(state)) return fiber.onWheel(event);
+      state.internal.lastEvent.current = event as WheelEvent;
+    },
   };
 }
 

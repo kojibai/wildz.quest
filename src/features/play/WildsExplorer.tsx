@@ -309,10 +309,13 @@ function mergedScubaKitGeometry() {
 
 const ExplorerScubaKit = memo(function ExplorerScubaKit({ accent, kitRef }: { accent: string; kitRef: React.RefObject<THREE.Group | null> }) {
   const geometry = useMemo(mergedScubaKitGeometry, []);
+  // Reuse the explorer's fine surface grain. The pack and the cylinders
+  // now share both mapped programs before the first water crossing.
+  const grain = useWildsNaturalTexture("skin");
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <group name="wilds-scuba-kit" ref={kitRef} visible={false}>
     <mesh castShadow geometry={geometry}>
-      <meshStandardMaterial color="#8debd7" emissive={accent} emissiveIntensity={0.24} metalness={0.16} roughness={0.38} />
+      <meshStandardMaterial map={grain} color="#8debd7" emissive={accent} emissiveIntensity={0.24} metalness={0.16} roughness={0.38} />
     </mesh>
   </group>;
 });

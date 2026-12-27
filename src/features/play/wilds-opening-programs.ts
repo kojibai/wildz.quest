@@ -1,3 +1,4 @@
+import { cloudLitGround } from "./wilds-cloud-light";
 import * as THREE from "three";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
@@ -46,7 +47,7 @@ function outdoorPrograms(coat: Compile) {
     } else if (kind === "skin") meshes.push(new THREE.SkinnedMesh(geometry, material));
     else meshes.push(new THREE.Mesh(geometry, material));
   }
-  add(standard({ map, vertexColors: true }), "mesh", createGroundWeather(WILDS_MAJOR_ROUTES).compile);
+  add(standard({ map, vertexColors: true }), "mesh", cloudLitGround(createGroundWeather(WILDS_MAJOR_ROUTES).compile));
   add(new THREE.MeshPhysicalMaterial({ side, clearcoat: 1, transparent: true, forceSinglePass: true }), "mesh", water.compile);
   add(new THREE.MeshPhysicalMaterial({ clearcoat: 1, transparent: true, alphaTest: .001 }), "mesh", water.compile);
   add(standard());
@@ -58,10 +59,8 @@ function outdoorPrograms(coat: Compile) {
   add(standard({ map, vertexColors: true }), "instances", wildsBarkRelief);
   add(standard({ map, vertexColors: true }), "instances", weatherWildsStone);
   add(standard({ map, vertexColors: true, side, alphaTest: .42 }), "instances", breeze.canopy);
-  const flowers = standard({ side, vertexColors: true }), grass = standard({ map, side, vertexColors: true, alphaTest: .36 });
-  flowers.customProgramCacheKey = () => "wilds-flower";
+  const grass = standard({ map, side, vertexColors: true, alphaTest: .36 });
   grass.customProgramCacheKey = () => "wilds-grass";
-  add(flowers, "instances", breeze.flower);
   add(grass, "instances", breeze.grass);
   add(standard(), "instances");
   add(createWildsAmbientFishMaterial(time), "instances");

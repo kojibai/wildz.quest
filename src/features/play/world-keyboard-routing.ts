@@ -45,7 +45,7 @@ export function worldInputForKeyboardEvent(
 
 export function installWildsWorldKeyboardInput(
   host: Pick<Window, "addEventListener" | "removeEventListener" | "requestAnimationFrame" | "cancelAnimationFrame" | "performance">,
-  onInput: (input: WildsInput) => void,
+  onInput: (input: WildsInput, immediate?: boolean) => void,
   readHeading: () => number,
   readMode: () => WildsMovementMode
 ) {
@@ -53,12 +53,12 @@ export function installWildsWorldKeyboardInput(
   let frame: number | null = null;
   let next: number | null = null;
 
-  const emit = (now: number) => {
+  const emit = (now: number, immediate = false) => {
     next = nextWildsMovementDeadline(next, now);
     const directions = new Set(held.values());
     const x = Number(directions.has("east")) - Number(directions.has("west"));
     const z = Number(directions.has("south")) - Number(directions.has("north"));
-    if (x || z) onInput(dpadMovementIntent(cameraRelativeMovement({ x, z }, readHeading()), readMode()));
+    if (x || z) onInput(dpadMovementIntent(cameraRelativeMovement({ x, z }, readHeading()), readMode()), immediate);
   };
   const tick = (now: number) => {
     frame = null;
@@ -82,8 +82,10 @@ export function installWildsWorldKeyboardInput(
     if (event.repeat) return;
     held.set(event.key.toLowerCase(), input.direction);
     if (frame === null) {
-      emit(host.performance.now());
-      frame = host.requestAnimationFrame(tick);
+      // Match the pad's first accepted step. A synchronous commit may
+      // transfer input ownership to a panel and detach this listener.
+      emit(host.performance.now(), true);
+      if (held.size) frame = host.requestAnimationFrame(tick);
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {

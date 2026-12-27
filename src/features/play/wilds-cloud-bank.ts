@@ -30,12 +30,12 @@ void main() {
   gl_Position = clip.xyww;
 }`;
 
-export const CLOUD_FRAGMENT = `
-varying vec3 vRay;
-uniform mat4 projectionMatrix;
+// Keep the distant deck, the local volume and the sun probe in the same
+// world-space field. The RG texture contains adjacent altitude slices.
+const CLOUD_FIELD = `
 uniform sampler2D uNoise;
-uniform vec3 uOrigin, uLight, uGlow, uMist, uZenith;
-uniform float uNight, uRain, uClearance;
+uniform vec3 uOrigin;
+uniform float uRain;
 uniform vec2 uWind;
 
 float field(vec3 p) {
@@ -63,7 +63,45 @@ float cloud(vec3 p) {
   mass += field(q * 4.8) * .13 + field(q * 10.1) * .07;
   // Fade at the rain-dependent base instead of slicing the bank flat.
   return max(0., mass - cutoff) * smoothstep(0., .10, h);
-}
+}`;
+
+// Above the peaks, a downward ray can reach the bank beyond the last
+// march step. Only fill that gap in the sky, behind the actual landscape.
+// Three heights along the ray retain parallax between the base and crown.
+// A sun probe at the middle layer lights the crest without a second pass.
+export const DISTANT_CLOUDS = `
+${CLOUD_FIELD}
+vec4 distantClouds(vec3 ray) {
+  vec3 eye = uOrigin + cameraPosition;
+  float height = 11. - 3.*uRain + 14.*.41;
+  float above = smoothstep(height+1.,height+12.,eye.y);
+  if (above <= 0. || ray.y >= -.025) return vec4(0.);
+  float t = (eye.y-height)/-ray.y;
+  float fade = smoothstep(34.,51.,t)*(1.-smoothstep(81.,192.,t));
+  if (fade <= 0.) return vec4(0.);
+  vec3 base = eye + t*ray;
+  vec3 rise = ray / ray.y;
+  vec3 d = vec3(cloud(base-2.05*rise),cloud(base+.45*rise),cloud(base+2.95*rise));
+  float clarity = above*smoothstep(.025,.18,-ray.y)*fade;
+  vec3 haze = mix(uMist,uZenith,.67) * (.64 - .17*uRain);
+  float mass = dot(d,vec3(.66,1.,.94));
+  if (mass <= .001) return vec4(haze,.19*clarity);
+  float shade = cloud(base + .45*rise + uLight*2.2);
+  float rim = smoothstep(-.11,.29,d.y - shade + .57*d.z - .22*d.x);
+  float plume = smoothstep(.02,.27,d.z);
+  vec3 lit = mix(uMist,vec3(1.),.74*(1.-uNight)) + .72*uGlow;
+  vec3 dark = mix(uZenith,uMist,.54) * vec3(.32,.38,.58)*(1.-.31*uRain);
+  vec3 cumulus = mix(dark,lit,rim) + uGlow * (.3*plume);
+  float veil = 1.-exp(-8.4*mass);
+  return vec4(mix(haze,cumulus,veil),clarity*(.19+.80*veil));
+}`;
+
+export const CLOUD_FRAGMENT = `
+varying vec3 vRay;
+uniform mat4 projectionMatrix;
+uniform vec3 uLight, uGlow, uMist, uZenith;
+uniform float uNight, uClearance;
+${CLOUD_FIELD}
 void main() {
   vec3 ray = normalize(vRay);
   vec3 eye = uOrigin + cameraPosition;

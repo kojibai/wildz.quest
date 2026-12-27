@@ -7,6 +7,8 @@ test("held keys follow the current view at the movement-pad cadence and stop on 
   const events = new EventTarget();
   const frames = new Map<number, FrameRequestCallback>();
   const inputs: WildsInput[] = [];
+  const expedited: boolean[] = [];
+  let transfer = false;
   let now = 0;
   let frameId = 0;
   let heading = 0;
@@ -16,7 +18,11 @@ test("held keys follow the current view at the movement-pad cadence and stop on 
     requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
     performance: { now: () => now } as Performance
-  }, (input) => inputs.push(input), () => heading, () => "walk");
+  }, (input, immediate) => {
+    inputs.push(input);
+    expedited.push(!!immediate);
+    if (transfer) detach();
+  }, () => heading, () => "walk");
   const key = (type: string, key: string, repeat = false) => {
     return events.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { key, repeat }));
   };
@@ -45,7 +51,19 @@ test("held keys follow the current view at the movement-pad cadence and stop on 
   events.dispatchEvent(new Event("blur"));
   frame(160);
   assert.equal(inputs.length, 3);
-  detach();
+  assert.deepEqual(expedited, [true, false, true]);
+  key("keydown", "m");
+  assert.equal(inputs[3]?.type, "mission");
+  assert.equal(expedited[3], false);
+  assert.equal(frames.size, 0);
+
+  transfer = true;
+  key("keydown", "w");
+  assert.equal(expedited[4], true);
+  assert.equal(frames.size, 0);
+  key("keydown", "d");
+  frame(260);
+  assert.equal(inputs.length, 5);
   assert.equal(frames.size, 0);
 });
 

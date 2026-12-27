@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { WebGLRenderTarget } from "three";
-import { prewarmWildsSceneShadersCooperatively, wildsSceneShaderSignature } from "./wilds-shader-prewarm";
+import { prewarmRestoredWildsScene, prewarmWildsSceneShadersCooperatively, wildsSceneShaderSignature } from "./wilds-shader-prewarm";
 import { createWildsTravelPrograms } from "./wilds-opening-programs";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 
@@ -23,8 +23,10 @@ export function WildsShaderPrewarm() {
     let idle: number | null = null;
     let timer: number | null = null;
     let cancelPreparation: (() => void) | null = null;
+    let releaseRecovery: (() => void) | undefined;
+    let contextLost = false;
     const schedule = () => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || contextLost) return;
       timer = window.setTimeout(check, 2_000);
     };
     const check = () => {
@@ -60,15 +62,35 @@ export function WildsShaderPrewarm() {
       stopPending();
       if (!document.hidden) schedule();
     };
+    const clearPrograms = () => {
+      window.cancelAnimationFrame(first);
+      stopPending();
+      signature = null;
+      releaseRecovery?.();
+      releaseRecovery = undefined;
+    };
+    const lost = () => {
+      contextLost = true;
+      clearPrograms();
+    };
+    const restored = () => {
+      clearPrograms();
+      contextLost = false;
+      releaseRecovery = prewarmRestoredWildsScene(gl, scene, camera);
+      if (!document.hidden) schedule();
+    };
     // The next animation callback follows this scene's initial draw; scheduling
     // work as a task keeps compilation out of the frame/readiness callback.
     const first = window.requestAnimationFrame(() => { timer = window.setTimeout(check, 0); });
     document.addEventListener("visibilitychange", visibility);
+    gl.domElement.addEventListener("webglcontextlost", lost);
+    gl.domElement.addEventListener("webglcontextrestored", restored);
     return () => {
       controller.abort();
       document.removeEventListener("visibilitychange", visibility);
-      stopPending();
-      window.cancelAnimationFrame(first);
+      gl.domElement.removeEventListener("webglcontextlost", lost);
+      gl.domElement.removeEventListener("webglcontextrestored", restored);
+      clearPrograms();
       travel.dispose();
       target.dispose();
     };

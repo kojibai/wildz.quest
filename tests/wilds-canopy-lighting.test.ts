@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { createWildsRootShade } from "../src/features/play/wilds-root-shade";
 import { createWildsFoodLeafGeometry } from "../src/features/play/wilds-nourishment-materials";
 import { prepareWildsShadowPrograms } from "../src/features/play/wilds-shadow-programs";
-import { prepareWildsFirstDraw } from "../src/features/play/wilds-shader-prewarm";
+import { prepareWildsFirstDraw, prewarmRestoredWildsScene } from "../src/features/play/wilds-shader-prewarm";
 
 test("the contact mask follows the planted rest pose across tiers, tile rebases and harvest", () => {
   const shade = createWildsRootShade();
@@ -101,6 +101,97 @@ test("one depth link survives until the real first draw without reparenting or d
   assert.equal(f.renderer.getRenderTarget(),null);
   stop();
   assert.deepEqual(f.counts(),[1,1]);
+});
+
+test("context recovery prepares the visible world once and releases the depth pass on draw or interruption", async () => {
+  for (const mode of ["draw","loss","unmount","unsupported","failure","lost","during-link"]) {
+    const f = fixture();
+    let flushed = 0, draws = 0, queries = 0;
+    const events: string[] = [];
+    const seen: THREE.Object3D[] = [];
+    const excluded = new THREE.Mesh();
+    excluded.layers.set(2);
+    const pick = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ visible: false }));
+    const hidden = new THREE.Mesh(pick.geometry, [pick.material]);
+    const mixed = new THREE.Mesh(pick.geometry, [pick.material, f.foliage]);
+    f.scene.add(excluded,pick,hidden,mixed);
+    const after = f.scene.onAfterRender = () => { ++draws; };
+    const renderer = {
+      ...f.renderer,
+      extensions: {has: () => mode !== "unsupported"},
+      capabilities: {getMaxAnisotropy: () => { events.push("filter"); return 4; }},
+      getContext: () => ({
+        isContextLost: () => mode === "lost" || (mode === "during-link" && events.includes("display")),
+        getProgramParameter: () => { ++queries; },
+        flush: () => { ++flushed; if (mode === "failure") throw Error("interrupted"); }
+      }),
+      compile(source: THREE.Object3D, camera: THREE.Camera, target: THREE.Scene) {
+        events.push(target === f.scene ? "display" : "shadow");
+        if (target === f.scene) source.traverse(o => seen.push(o));
+        else f.renderer.compile(source, camera, target);
+      }
+    } as unknown as THREE.WebGLRenderer;
+    const cancel = prewarmRestoredWildsScene(renderer, f.scene, f.camera);
+    const skipped = mode === "unsupported" || mode === "lost";
+    const submitted = !skipped && mode !== "during-link";
+    assert.equal(draws,0);
+    assert.equal(queries,0);
+    assert.equal(flushed,submitted ? 1 : 0);
+    assert.deepEqual(events, skipped ? [] : submitted ? ["filter","display","shadow"] : ["filter","display"]);
+    assert.deepEqual(seen, skipped ? [] : f.scene.children.filter(o => o instanceof THREE.InstancedMesh || o === mixed));
+    assert.ok(pick.visible && !pick.material.visible && pick.parent === f.scene);
+    if (mode === "draw" || mode === "loss") {
+      assert.deepEqual(f.counts(),[1,0]);
+      f.scene.onAfterRender(renderer,f.scene,f.camera,f.tree.geometry,f.foliage,new THREE.Group());
+      if (mode === "loss") cancel?.();
+      await Promise.resolve();
+      assert.equal(draws,1);
+      assert.deepEqual(f.counts(),[1,1]);
+    }
+    cancel?.();
+    assert.equal(f.scene.onAfterRender,after);
+    assert.deepEqual(f.counts(),submitted ? [1,1] : [0,0]);
+  }
+});
+
+test("a distant mountain keeps its own prepared depth program until the scene releases it",()=>{
+  const f=fixture();
+  const depth = new THREE.MeshDepthMaterial({
+    map:f.foliage.map, side:f.foliage.side, alphaTest:f.foliage.alphaTest, depthPacking:THREE.RGBADepthPacking
+  });
+  const ridges = f.scene.children.filter(o => o instanceof THREE.InstancedMesh);
+  for (const ridge of ridges) {
+    ridge.castShadow = false;
+    ridge.customDepthMaterial = depth;
+  }
+  const release = prepareWildsShadowPrograms(f.renderer,f.scene,f.camera);
+  assert.ok(release);
+  release();
+  assert.deepEqual(f.counts(),[1,0]);
+  for (const ridge of ridges) {
+    assert.equal(ridge.castShadow,false);
+    assert.equal(ridge.material,f.foliage);
+    assert.equal(ridge.customDepthMaterial,depth);
+  }
+  depth.dispose();
+  assert.deepEqual(f.counts(),[1,1]);
+});
+
+test("a depth material with different flags is left alone and its proxy is temporary",()=>{
+  const f=fixture();
+  const custom = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+  for (const ridge of f.scene.children.filter(o => o instanceof THREE.InstancedMesh)) {
+    ridge.castShadow = false;
+    ridge.customDepthMaterial = custom;
+  }
+  assert.equal(prepareWildsShadowPrograms(f.renderer,f.scene,f.camera),undefined);
+  f.tree.castShadow = true;
+  prepareWildsShadowPrograms(f.renderer,f.scene,f.camera)?.();
+  assert.deepEqual(f.counts(),[1,1]);
+  assert.equal(custom.map,null);
+  assert.equal(custom.alphaTest,0);
+  assert.equal(custom.side,THREE.FrontSide);
+  custom.dispose();
 });
 
 test("shadow preparation skips offscreen passes and restores the target on driver failure",()=>{

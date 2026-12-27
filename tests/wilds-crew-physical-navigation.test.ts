@@ -187,6 +187,30 @@ test("live followers sweep thin walls, walk around trunks, and leave space for a
   assert.equal(free.x,to.x);
 });
 
+test("sweeps see moves, removals, expiry and re-entry in the current space immediately",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const traffic=createCreatureTraffic();
+  const place = (id:string, x:number, ms:number, space="room") =>
+    traffic.move(id,{x,y:0,z:0},.12,.6,ms,runtime,space)!;
+  const blocked = (id:string, x:number, ms:number) => {
+    const body = place(id,x,ms);
+    assert.ok(Math.hypot(body.x-x,body.z) > .275);
+    assert.equal(traffic.remove(id),true);
+  };
+  const resident = place("resident",0,0);
+  blocked("visitor",0,0);
+  assert.equal(place("resident",.2,100),resident);
+  assert.equal(resident.x,.2);
+  blocked("other",.42,100);
+  assert.equal(traffic.remove("resident"),true);
+  assert.equal(traffic.remove("resident"),false);
+  assert.equal(place("new",.2,100).x,.2);
+  blocked("other",.2,600);
+  assert.equal(place("replacement",.2,601).x,.2);
+  assert.equal(place("same-address",.2,602,"second-room").x,.2);
+  assert.equal(place("returned",.2,603).x,.2);
+});
+
 test("rapid deck changes on the recorded rock face plant every new follower from frame one",async()=>{
   const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
   const {wildsSiteRuntimeGroundY,summitFormation}=await import("../src/features/play/wilds-site-runtime");

@@ -39,6 +39,10 @@ export function observeWildsWorldVisibility(
     const root = get();
     if (stopped || root.frameloop !== "always" || !root.internal.active || root.gl.xr.isPresenting) return;
     stopped = {clock:root.clock, elapsed:root.clock.elapsedTime};
+    // Fiber services pending invalidations even in "never" mode, where it
+    // would take a browser timestamp (ms) as simulation time (s). Retire this
+    // root's pending draw. The visible transition presents and invalidates it.
+    root.internal.frames = 0;
     root.setFrameloop("never");
   };
   const show = () => {

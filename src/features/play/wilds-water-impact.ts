@@ -15,6 +15,43 @@ const drops = Array.from({ length: 52 }, (_, i) => {
     lift: 2.3 + (i * 11 % 19) * .147, radius: .006 + (i * 13 % 17) * .0013 };
 });
 
+// Feather the trailing wave, trough and bright leading lip into the water.
+// Keep the same RGBA vertex format as the splash and daylight shafts so a
+// first step into shallow water can use their already-rendered program.
+const waveFronts = [
+  // radius, height, red, green, blue, opacity
+  [.55, 0, .25,.58,.62, 0],
+  [.62, .002, .54,.84,.88, .13],
+  [.66, .003, .78,.96,1, .53],
+  [.70, .001, .33,.72,.77, .09],
+  [.75, 0, .16,.39,.42, 0],
+  [.83, -.003, .02,.13,.16, .36],
+  [.88, .001, .26,.65,.64, .22],
+  [.91, .005, .85,1,.96, .98],
+  [.94, .003, .59,.93,.92, .47],
+  [1, 0, .37,.78,.85, 0]
+] as const;
+
+export function createWildsContactRipple() {
+  const steps = SEGMENTS / 2;
+  const wave = new THREE.RingGeometry(waveFronts[0][0], 1, steps, waveFronts.length - 1);
+  const positions = wave.getAttribute("position");
+  const colors = new THREE.BufferAttribute(new Float32Array(positions.count * 4), 4);
+  for (let j = 0; j < waveFronts.length; ++j) {
+    const [radius, height, r, g, b, opacity] = waveFronts[j]!;
+    for (let i = 0; i <= steps; ++i) {
+      const k = j * (steps + 1) + i;
+      const ray = directions[(i % steps) * 2]!;
+      const reach = radius * (1 + (ray.reach - 1) * .11);
+      const energy = .6 + .37 * ray.crest;
+      positions.setXYZ(k, ray.x * reach, ray.z * reach, height * energy);
+      colors.setXYZW(k, r, g, b, opacity * energy);
+    }
+  }
+  wave.setAttribute("color", colors);
+  return wave;
+}
+
 export function createWildsWaterImpact() {
   const sheet = SEGMENTS * ROWS;
   const bead = new THREE.SphereGeometry(1, 7, 5);

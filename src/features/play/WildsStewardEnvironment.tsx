@@ -11,6 +11,7 @@ import { projectWildsTerrainActorPosition } from "./wilds-terrain-rendering";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { projectWildsResourceAffordance } from "./wilds-resource-affordance";
+import { createWildsResourceMarkers } from "./wilds-resource-marker";
 import { projectWildsHarvestWorkPhase, projectWildsWorkPresentation, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { constructionSourcesNear, type WildsStewardPlacement } from "./wilds-steward-craft";
@@ -20,11 +21,8 @@ import { wildsConstructionOccludesCamera } from "./wilds-construction-camera";
 
 function createGeometry() {
   return {
-    timberRing: new THREE.TorusGeometry(.62, .055, 7, 24),
-    stoneRing: new THREE.TorusGeometry(.62, .055, 7, 24),
-    hayTuft: new THREE.ConeGeometry(.12, .7, 5),
+    ...createWildsResourceMarkers(),
     sourceHit: new THREE.CylinderGeometry(.72, .72, 3.8, 10),
-    capacityPip: new THREE.SphereGeometry(.065, 6, 5),
     workChip: new THREE.OctahedronGeometry(.09, 0),
     foundation: new THREE.BoxGeometry(5.6, .4, 4.8),
     post: new THREE.CylinderGeometry(.16, .2, 2.5, 8),
@@ -262,7 +260,7 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
     if (event.object.name === "resource-tap-proxy" && event.intersections.some(hit => hit.object.userData.nourishment)) return;
     event.stopPropagation(); if (!pending) onInteract?.(source);
   }} position={position} userData={{ affordance: affordance.state, availableCapacity, capacity: source.capacity }}>
-    <ResourceMarker geometry={geometry} materials={materials} material={material} timber={timber} hay={hay} ratio={ratio} />
+    <ResourceMarker geometry={geometry} materials={materials} material={material} hay={hay} ratio={ratio} />
     {activeWorkSource ? <ResourceWorkFragments activeWorkSource={activeWorkSource} geometry={geometry.workChip}
       material={timber ? materials.timberChip : hay ? materials.hayBlade : materials.stoneChip} height={timber ? .78 : .34} /> : null}
     <mesh name="resource-tap-proxy" geometry={geometry.sourceHit} material={materials.sourceHit} position={[0, timber ? 1.8 : hay ? .45 : .38, 0]} scale={timber ? [1, 1, 1] : [.72, hay ? .22 : .2, .72]} />
@@ -271,18 +269,19 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
 
 const MemoResourceManifestation = memo(ResourceManifestation);
 
-const ResourceMarker = memo(function ResourceMarker({ geometry, materials, material, timber, hay, ratio }: {
-  geometry: Geometry; materials: Materials; material: THREE.Material; timber: boolean; hay: boolean; ratio: number;
+const ResourceMarker = memo(function ResourceMarker({ geometry, materials, material, hay, ratio }: {
+  geometry: Geometry; materials: Materials; material: THREE.Material; hay: boolean; ratio: number;
 }) {
+  const count = Math.ceil(ratio * 4);
+  const pips = count === 4 ? geometry.capacity4 : count === 3 ? geometry.capacity3
+    : count === 2 ? geometry.capacity2 : count === 1 ? geometry.capacity1 : null;
+  const size = .82 + ratio * .18;
   return <>
-    <mesh geometry={timber ? geometry.timberRing : geometry.stoneRing} material={material} position={[0, .055, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[.82 + ratio * .18, .82 + ratio * .18, 1]} />
-    {hay ? <group name="hay-source-manifestation">
-      {Array.from({ length: 9 }, (_, index) => { const angle = index / 9 * Math.PI * 2; return <mesh castShadow geometry={geometry.hayTuft} key={index} material={materials.hayBlade} position={[Math.cos(angle) * (.18 + index % 3 * .12), .34, Math.sin(angle) * (.18 + index % 3 * .12)]} rotation={[0, angle, (index % 2 ? 1 : -1) * .12]} />; })}
-    </group> : null}
-    {Array.from({ length: Math.ceil(ratio * 4) }, (_, index) => {
-      const angle = index / 4 * Math.PI * 2;
-      return <mesh geometry={geometry.capacityPip} key={index} material={material} position={[Math.cos(angle) * .78, .08, Math.sin(angle) * .78]} />;
-    })}
+    {ratio === 1 ? <mesh geometry={geometry.capacityFull} material={material} /> : <>
+      <mesh geometry={geometry.capacityRing} material={material} position={[0, .055, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[size, size, 1]} />
+      {pips && <mesh geometry={pips} material={material} />}
+    </>}
+    {hay && <mesh name="hay-source-manifestation" castShadow geometry={geometry.hayTuft} material={materials.hayBlade} />}
   </>;
 });
 

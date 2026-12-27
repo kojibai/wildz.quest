@@ -107,6 +107,7 @@ export function useWildsRoamingBattle(input: WildsRoamingBattleControllerInput) 
 
   useEffect(() => {
     const timer = setInterval(() => {
+      if (!lockExpiries.current.size) return;
       const current = latest.current;
       const nowKai = current.getKai().uPulse;
       for (const [assetId, expiry] of lockExpiries.current) {

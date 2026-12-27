@@ -29,7 +29,7 @@ export function createWildsResourceCapacityReader() {
 
 /** Scene-local cache. Clock ticks only invalidate GPU transforms when the
  * admitted capacity or the exact work animation actually changes. */
-export function createWildsResourcePlacementProjector() {
+export function createWildsResourcePlacementReader() {
   type Placement = ReturnType<typeof projectWildsObstaclePlacement> & {
     resourceBody: ReturnType<typeof projectWildsResourceBody>;
     working: boolean;
@@ -42,6 +42,34 @@ export function createWildsResourcePlacementProjector() {
     placement: Placement;
   }>();
   const capacityAt = createWildsResourceCapacityReader();
+  return (obstacle: WildsTerrainObstacle, harvested: WildsWorldProjection["harvestedSources"] | undefined,
+    kaiUPulse: number, work: WildsActiveWorkSource | null | undefined) => {
+    if (obstacle.kind !== "tree" && obstacle.kind !== "rock") return undefined;
+    const cached = cache.get(obstacle);
+    const source = cached?.source ?? projectWildsResourceSourceForObstacle(obstacle);
+    const availableCapacity = capacityAt(source, harvested?.[source.sourceId], kaiUPulse);
+    const working = work?.sourceId === source.sourceId;
+    const workStartedAtMs = working ? work.startedAtMs : undefined;
+    const prior = cached?.placement;
+    if (!cached || cached.availableCapacity !== availableCapacity || prior?.working !== working
+      || prior.workStartedAtMs !== workStartedAtMs || prior.workSource !== (working && work.arrival ? work : undefined)) {
+      const placement: Placement = {
+        ...projectWildsObstaclePlacement(obstacle),
+        resourceBody: projectWildsResourceBody({ kind: source.kind === "timber" ? "timber" : "stone", capacity: source.capacity, availableCapacity }),
+        working,
+        workStartedAtMs,
+        ...(working && work.arrival ? { workSource: work } : {})
+      };
+      cache.set(obstacle, { source, availableCapacity, placement });
+      return placement;
+    }
+    return prior;
+  };
+}
+
+export function createWildsResourcePlacementProjector() {
+  const read = createWildsResourcePlacementReader();
+  type Placement = NonNullable<ReturnType<typeof read>>;
   let trees: Placement[] = [];
   let rocks: Placement[] = [];
   return (obstacles: readonly WildsTerrainObstacle[], harvested: WildsWorldProjection["harvestedSources"] | undefined,
@@ -49,25 +77,9 @@ export function createWildsResourcePlacementProjector() {
     const nextTrees: Placement[] = [];
     const nextRocks: Placement[] = [];
     for (const obstacle of obstacles) {
-      if (obstacle.kind !== "tree" && obstacle.kind !== "rock") continue;
-      const cached = cache.get(obstacle);
-      const source = cached?.source ?? projectWildsResourceSourceForObstacle(obstacle);
-      const availableCapacity = capacityAt(source, harvested?.[source.sourceId], kaiUPulse);
-      const working = work?.sourceId === source.sourceId;
-      const workStartedAtMs = working ? work.startedAtMs : undefined;
-      let placement = cached?.placement;
-      if (!cached || cached.availableCapacity !== availableCapacity || placement?.working !== working
-        || placement.workStartedAtMs !== workStartedAtMs || placement.workSource !== (working && work.arrival ? work : undefined)) {
-        placement = {
-          ...projectWildsObstaclePlacement(obstacle),
-          resourceBody: projectWildsResourceBody({ kind: source.kind === "timber" ? "timber" : "stone", capacity: source.capacity, availableCapacity }),
-          working,
-          workStartedAtMs,
-          ...(working && work.arrival ? { workSource: work } : {})
-        };
-        cache.set(obstacle, { source, availableCapacity, placement });
-      }
-      (obstacle.kind === "tree" ? nextTrees : nextRocks).push(placement!);
+      const placement = read(obstacle, harvested, kaiUPulse, work);
+      if (!placement) continue;
+      (obstacle.kind === "tree" ? nextTrees : nextRocks).push(placement);
     }
     if (trees.length !== nextTrees.length || trees.some((item, index) => item !== nextTrees[index])) trees = nextTrees;
     if (rocks.length !== nextRocks.length || rocks.some((item, index) => item !== nextRocks[index])) rocks = nextRocks;

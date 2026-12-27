@@ -29,7 +29,11 @@ function mountainMaterials(texture: THREE.Texture) {
     map: texture, vertexColors: true, roughness: .98, side: THREE.DoubleSide,
     transparent: true, forceSinglePass: true, alphaTest: .001
   });
-  const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  // Match the directional shadow flags before a distant ridge enters the
+  // shadow frustum, so the real material can retain its prepared program.
+  const shadow = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking, side: rock.side, map: rock.map, alphaTest: rock.alphaTest
+  });
   rock.onBeforeCompile = shadow.onBeforeCompile = blendWildsFoothills;
   return { rock, shadow };
 }

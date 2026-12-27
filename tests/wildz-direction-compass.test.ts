@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  compassTrackMotion,
   headingRadiansToDegrees,
   projectWorldHeadingCompass,
   shortestHeadingDelta
@@ -14,6 +15,35 @@ test("world heading degrees follow the movement and minimap convention", () => {
   assert.equal(headingRadiansToDegrees(-Math.PI / 2), 270);
   assert.equal(shortestHeadingDelta(1, 359), 2);
   assert.equal(shortestHeadingDelta(359, 1), -2);
+});
+
+test("the shared track preserves tick and landmark positions through north and each graduation", () => {
+  const landmarks = [
+    { id: "n", name: "North", position: { x: -.2, z: -8 } },
+    { id: "w", name: "West", position: { x: -5, z: .05 } },
+  ];
+  let previousAnchor = -1;
+  let previousTick: number | undefined;
+  for (let i = 0; i <= 3600; i++) {
+    const compass = projectWorldHeadingCompass({ heading: i * Math.PI / 1800, x: 0, z: 0, landmarks });
+    const track = compassTrackMotion(compass.degrees);
+    assert.deepEqual(compass.track, track);
+    assert.ok(Math.abs(track.percent) <= 6.25);
+    const expected = Array.from({length:24}, (_, tick) => tick * 15)
+      .filter(tick => Math.abs(shortestHeadingDelta(tick, compass.degrees)) <= 60);
+    assert.deepEqual(compass.ticks.map(tick => tick.degrees).sort((a,b) => a-b), expected);
+    for (const mark of [...compass.ticks, ...compass.landmarks]) {
+      const bearing = "degrees" in mark ? mark.degrees : mark.bearing;
+      const position = shortestHeadingDelta(bearing, track.anchor) / 1.2;
+      if ("slot" in mark) assert.equal(mark.slot / 1.2, position);
+      assert.ok(Math.abs(position + track.percent - mark.offsetDegrees / 1.2) < 1e-9);
+      if (bearing === 0) {
+        if (previousAnchor === track.anchor) assert.equal(position, previousTick);
+        previousTick = position;
+        previousAnchor = track.anchor;
+      }
+    }
+  }
 });
 
 test("compass centers the live facing and wraps cardinal ticks", () => {

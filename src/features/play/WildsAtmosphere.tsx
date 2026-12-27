@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import { radioPulse } from "./wildz-radio-signal";
-import { placePollen, pollenOrigin, twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
+import { seedLight, createSparkleUniforms, placePollen, pollenOrigin, twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -60,6 +60,7 @@ function initializeSunShadow(light: THREE.DirectionalLight | null) {
 }
 
 export function WildsAtmosphere({
+  dust, floorY = 0,
   room,
   celestialKey,
   encounter,
@@ -73,6 +74,8 @@ export function WildsAtmosphere({
   crossing = false,
   interior = false
 }: {
+  dust?: React.RefObject<THREE.ShaderMaterial | null>;
+  floorY?: number;
   room?: React.RefObject<number>;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   encounter: PlayState["encounter"];
@@ -162,7 +165,9 @@ export function WildsAtmosphere({
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
       {!interior && <>
       <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <PollenDrift player={player} interior={interior} room={room} submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
+      <PollenDrift dust={dust} floorY={floorY} player={player} interior={interior} room={room} submerged={submerged}
+        sun={celestialKey.direction} daylight={1 - expression.night.amount}
+        count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
       </>}
     </group>
@@ -211,16 +216,19 @@ function SunShafts({ room, strength, color }: { room?: React.RefObject<number>; 
   );
 }
 
-function PollenDrift({ count, weather, speed, tint, submerged, room, player, interior }: { player: PlayState["player"]; interior:boolean; room?:React.RefObject<number>; submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
+function PollenDrift({ dust, floorY = 0, count, weather, speed, tint, submerged, room, player, interior, sun, daylight }: {
+  sun: THREE.Vector3; daylight: number;
+  dust?: React.RefObject<THREE.ShaderMaterial | null>; floorY?: number;
+  player: PlayState["player"]; interior:boolean; room?:React.RefObject<number>; submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
   const readability = useWildsReadability();
   const uniforms = useMemo(() => createDriftUniforms("#ffffff"), []);
   const material = useRef<THREE.ShaderMaterial>(null);
   const regionX=player.origin?.regionX,regionZ=player.origin?.regionZ;
   const originX=useMemo(()=>pollenOrigin(regionX),[regionX]);
   const originZ=useMemo(()=>pollenOrigin(regionZ),[regionZ]);
-  const pollen = useRef({day:-1, intensity:1});
+  const pollen = useRef({day:-1, intensity:1, travelX:0, travelZ:0});
   useLayoutEffect(() => {
-    uniforms.tint.value.set(weather === "sun-shower" ? "#d8fbff" : tint);
+    seedLight(uniforms.tint.value, weather === "sun-shower" ? "#d8fbff" : tint);
   }, [uniforms,tint,weather]);
   const mesh = useRef<THREE.InstancedMesh>(null);
   const motes = useMemo(() => Array.from({ length: count * 3 }, (_, index) => {
@@ -239,7 +247,7 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
     });
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
   }, [motes]);
-  useFrame(({ scene }, delta) => {
+  useFrame(({ scene, viewport }, delta) => {
     const field = wildsFieldForScene(scene);
     const visible = !submerged?.current && !!field && (field.weather.snow ||
       field.weather.precipitation >= .22 || showAmbientMotes(field.weather));
@@ -266,21 +274,42 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
     drift.squall.value = readability.motionScale ? squall : 0;
     drift.twilight.value = !intensity && readability.motionScale && !interior && weather === "pollen-drift"
       ? twilightLights(field.visualPulse, field.weather, pollen.current.intensity) : 0;
-    if (!intensity) placePollen(drift.trailOffset.value,drift.meadowPhase.value,player,originX,originZ);
     drift.snowfall.value = snow;
     drift.rainfall.value = rain;
-    drift.opacity.value = (1 - (room?.current ?? 0)) * (snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity);
-    if (!readability.motionScale) {
-      air.set(0, 0, 0);
-      return;
+    const open = 1 - (room?.current ?? 0);
+    const ambient = 1 - .78 * (readability.darkness ?? 0);
+    const altitude = 1 - .86 * THREE.MathUtils.smoothstep(floorY, 9, 25);
+    const seeds = altitude * Math.max(ambient, drift.twilight.value);
+    drift.opacity.value = open * (snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity * seeds);
+    const dt = readability.motionScale ? Math.min(.05, delta) : 0;
+    if (!readability.motionScale) air.set(0, 0, 0);
+    else if (dt > 0) {
+      const wind = foliageWindForScene(scene);
+      if (driftWithRadio) drift.opacity.value *= 1 + .13 * pulse;
+      drift.seconds.value += dt * (driftWithRadio ? 1 + .09 * pulse : 1);
+      air.z += dt * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
+      const lift = 30 + 26 * field.gust;
+      air.x = (wind?.x ?? 0) * lift;
+      air.y = (wind?.y ?? 0) * lift;
     }
-    const wind = foliageWindForScene(scene);
-    if(driftWithRadio)drift.opacity.value *= 1 + .13 * pulse;
-    drift.seconds.value += Math.min(.05,delta) * (driftWithRadio ? 1 + .09 * pulse : 1);
-    air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
-    const lift = 30 + 26 * field.gust;
-    air.x = (wind?.x ?? 0) * lift;
-    air.y = (wind?.y ?? 0) * lift;
+    if (!intensity) {
+      // Advect both layers in world space. No particle loop, position upload
+      // or large jump when the tab returns from the background.
+      const column = pollen.current;
+      column.travelX += dt * .19 * field.weather.windX;
+      column.travelZ += dt * .19 * field.weather.windZ;
+      drift.seedSun.value.set(sun.x, sun.y, sun.z, daylight * ambient);
+      placePollen(drift.trailOffset.value, drift.meadowPhase.value, player, originX, originZ, column.travelX, column.travelZ);
+      if (dust?.current) {
+        const fine = dust.current.uniforms as ReturnType<typeof createSparkleUniforms>;
+        fine.trailOffset.value.copy(drift.trailOffset.value);
+        fine.meadowPhase.value.copy(drift.meadowPhase.value);
+        fine.air.value.copy(air);
+        fine.seedSun.value.copy(drift.seedSun.value);
+        fine.visibility.value = open * ambient * altitude;
+        fine.pixelRatio.value = viewport.dpr;
+      }
+    }
   });
   return (
     <group name="pollen-drift">

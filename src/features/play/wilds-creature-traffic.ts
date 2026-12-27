@@ -30,6 +30,19 @@ function crossesDisk(x: number,z: number,dx: number,dz: number,cx: number,cz: nu
  * trip or changes an animal's sealed anchor. Every candidate sweeps the whole body. */
 export function createCreatureTraffic() {
   const bodies = new Map<string,Body>();
+  // A blocked step tests many candidates against the same neighbours.
+  // Keep live references in insertion order, including position updates
+  // earlier in this frame. Only membership changes invalidate this list.
+  let neighbours: Body[] | undefined;
+  function remove(id: string) {
+    const removed = bodies.delete(id);
+    if (removed) neighbours = undefined;
+    return removed;
+  }
+  function clearBodies() {
+    bodies.clear();
+    neighbours = undefined;
+  }
   const cache = new WeakMap<Body, {
     x:number; z:number; runtime: WildsSiteRuntimeProjection; cover?:WildsObstacleIndex;
     room?: {leader:Point; target:Point; slot?:Point; radius:number; height:number};
@@ -40,13 +53,13 @@ export function createCreatureTraffic() {
   function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
     spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[];navigation?:CreationNavigation}, leader?:Readonly<Point>, silhouette?:number, sleeper?:Readonly<Point>,roam?:Roam) {
     const frame = spaceId === outer ? runtime.physical.origin : undefined;
-    if (spaceId !== space) { space = spaceId; origin = frame; bodies.clear(); }
+    if (spaceId !== space) { space = spaceId; origin = frame; clearBodies(); }
     else if (!sameOrigin(origin, frame)) {
       // Carry each local steering pose, including its previous leader sample.
       // A frame change is not a journey across the distance between origins.
       const delta = creationFrameOffset({x:0,z:0,origin}, frame);
       origin = frame;
-      if (!delta) bodies.clear();
+      if (!delta) clearBodies();
       else for (const pose of bodies.values()) {
         pose.x += delta.x; pose.z += delta.z;
         if (pose.detour) { pose.detour.x += delta.x; pose.detour.z += delta.z; }
@@ -56,7 +69,7 @@ export function createCreatureTraffic() {
       }
     }
     if (now >= pruneAt) {
-      for (const [key, other] of bodies) if (now-other.at > 500) bodies.delete(key);
+      for (const [key, other] of bodies) if (now-other.at > 500) remove(key);
       pruneAt = now+500;
     }
     let body = bodies.get(id);
@@ -64,6 +77,7 @@ export function createCreatureTraffic() {
     if (!body || fresh) {
       body = { ...(leader ?? goal), radius, height, at:now, side:1, turned:false };
       bodies.set(id,body);
+      neighbours = undefined;
     }
     const b = body;
     const dt = Math.min(.12,Math.max(0,(now-b.at)/1000));
@@ -177,18 +191,22 @@ export function createCreatureTraffic() {
       }
       const low = (placing ? ty : Math.min(y,ty))+.02, high = (placing ? ty : Math.max(y,ty))+height;
       const dx=tx-sx, dz=tz-sz;
-      for (const wall of walls) {
+      for (let i=0; i<walls.length; ++i) {
+        const wall = walls[i]!;
         const c=wall.center, h=wall.halfExtents;
         if (c.y+h.y>low && c.y-h.y<high && sweptBodyBox(rockRadius,sx,sz,tx,tz,c.x,c.z,h.x,h.z)) return false;
       }
-      for (const obstacle of terrain) {
+      for (let i=0; i<terrain.length; ++i) {
+        const obstacle = terrain[i]!;
         if (obstacle.material==="soft") continue;
         const {position:p,shape:s}=obstacle;
         if (s.kind==="box") {
           if (p.y+s.halfY>low && p.y-s.halfY<high && sweptBodyBox(rockRadius,sx,sz,tx,tz,p.x,p.z,s.halfX,s.halfZ)) return false;
         } else if (p.y+s.height>low && p.y<high && crossesDisk(sx,sz,dx,dz,p.x,p.z,rockRadius+s.radius)) return false;
       }
-      for (const other of bodies.values()) {
+      const others = neighbours ??= Array.from(bodies.values());
+      for (let i=0; i<others.length; ++i) {
+        const other = others[i]!;
         if (other===b || now-other.at>500 || other.y>=high || other.y+other.height<=low) continue;
         if (crossesDisk(sx,sz,dx,dz,other.x,other.z,radius+other.radius+.035)) return false;
       }
@@ -366,7 +384,7 @@ export function createCreatureTraffic() {
       for (let ring=1;ring<=rings;ring++) for (let i=0;i<8;i++) {
         if (step(x+directions[i]*ring*.36,z+directions[(i+2)%8]*ring*.36,true)) return b;
       }
-      bodies.delete(id);
+      remove(id);
       return null;
     }
     if (!d2 || !dt && !fresh) return b;
@@ -444,6 +462,6 @@ export function createCreatureTraffic() {
     return move(actor.animalId,goal,(shape.radius+shape.halfLength)*size,shape.height*size,now,runtime,spaceId,cover,
       undefined,shape.reach*size,sleeper,roam);
   }
-  return { move, animal, remove:(id:string)=>bodies.delete(id) };
+  return { move, animal, remove };
 }
 export type CreatureTraffic = ReturnType<typeof createCreatureTraffic>;

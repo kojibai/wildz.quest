@@ -4,6 +4,7 @@ import { useContext, useEffect, useMemo, useRef, type MutableRefObject } from "r
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { stormStrength } from "./wilds-snow";
+import { createBubbleFilm } from "./wilds-bubbles";
 import { FieldContext } from "./WildsFieldCompanion";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createSwimWake, writeSwimWake, createDiveSample, writeDiveSample, type localWaterFlow } from "./wilds-dive";
@@ -12,23 +13,6 @@ import type { WildsQualityProfile } from "./wilds-quality-profile";
 
 const UNDERWATER_FOG_NEAR = 1.8;
 const UNDERWATER_FOG_FAR = 18;
-
-// A soft rim and an off-centre glint in the existing single points draw.
-function bubbleMap() {
-  const rgba = new Uint8Array(32 * 32 * 4);
-  for (let i = 0; i < 1024; i++) {
-    const x = (i % 32 - 15.5) / 16, y = ((i >> 5) - 15.5) / 16;
-    const r = Math.hypot(x, y);
-    const rim = Math.max(0, 1 - Math.abs(r - .77) * 5);
-    const glint = Math.max(0, 1 - Math.hypot(x + .34, y - .46) * 3.2);
-    rgba[i*4] = rgba[i*4+1] = rgba[i*4+2] = 255;
-    rgba[i*4+3] = Math.min(255, (r < .8 ? 21 : 0) + 132 * rim + 255 * glint);
-  }
-  const map = new THREE.DataTexture(rgba,32,32);
-  map.magFilter = map.minFilter = THREE.LinearFilter;
-  map.needsUpdate = true;
-  return map;
-}
 
 export function WildsUnderwaterAtmosphere({
   vertical, surfaceY, flow, player, floor, companion, opensInWater = false,
@@ -56,8 +40,7 @@ export function WildsUnderwaterAtmosphere({
   const { gl, scene } = useThree();
   const local = useMemo(createDiveSample, []);
   const dive = useContext(FieldContext)?.dive ?? local;
-  const map = useMemo(bubbleMap, []);
-  useEffect(() => () => map.dispose(), [map]);
+  const film = useMemo(() => createBubbleFilm("wake"), []);
   const dry = useRef(false);
   const particles = useRef<THREE.Points>(null);
   const particleMaterial = useRef<THREE.PointsMaterial>(null);
@@ -157,7 +140,7 @@ export function WildsUnderwaterAtmosphere({
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
-      <pointsMaterial color="#b8fff3" depthWrite={false} opacity={0} ref={particleMaterial} map={map} size={0.095} transparent />
+      <pointsMaterial color="#b8fff3" depthWrite={false} opacity={0} ref={particleMaterial} onBeforeCompile={film.compile} size={0.095} transparent />
     </points>
   </group>;
 }

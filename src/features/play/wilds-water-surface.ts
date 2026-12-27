@@ -1,3 +1,4 @@
+import { receiveCloudLight } from "./wilds-cloud-light";
 import { primeWildsMesh } from "./wilds-prime-mesh";
 import * as THREE from "three";
 import { createLakeMirror } from "./wilds-lake-mirror";
@@ -57,7 +58,8 @@ export function createWildsWaterSurface(river = false) {
     out.set(ring.x - x + origin.value.x, ring.z - z + origin.value.y, age, ring.impulse);
   };
   const swell = { value: river ? .006 : .032 };
-  const compile: THREE.Material["onBeforeCompile"] = shader => {
+  const compile: THREE.Material["onBeforeCompile"] = (shader, renderer) => {
+    receiveCloudLight(shader, renderer);
     Object.assign(shader.uniforms, mirror.uniforms, { wildsRiver: { value: river }, wildsShallows: { value: shallows }, wildsDepths: { value: depths }, wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
@@ -295,7 +297,7 @@ export function createWildsWaterSurface(river = false) {
             // Subpixel facets broaden the glint instead of blinking
             // between white and dark edges as the camera orbits.
             float spread = smoothstep(.004,.055,fwidth(glint));
-            outgoingLight += directionalLights[0].color *
+            outgoingLight += directionalLights[0].color * vWildsSun *
               ((.076 + .084*spread)*halo + .56*mix(spark,halo*halo,.32*spread)*matte);
             // Analytic optical depth through a low exponential mist layer.
             // Integrate along the view ray from water to eye, with extra
@@ -308,14 +310,14 @@ export function createWildsWaterSurface(river = false) {
               float dusk = 1. - smoothstep(.04,.52,abs(dot(sun,viewMatrix[1].xyz)));
               float veil = 1. - exp(-max(0.,pathLength-3.) * (.011 + .035*dusk + .024*wildsActivity.y));
               float forward = max(0.,dot(-eye,sun));
-            // Let crossing crests break up the near edge of the mist.
-            // The same solar lobe supplies a warm core and a cooler skirt.
-            float lobe = forward*forward;
-            lobe *= lobe;
-            float rim = lobe * (1.-lobe);
-            vec3 scatter = wildsMist + directionalLights[0].color * dusk *
-              (.17*lobe*lobe + vec3(.071,.098,.115)*rim);
-            veil *= 1. - .14*wildsFacet*(1.-veil);
+              // Let crossing crests break up the near edge of the mist.
+              // The same solar lobe supplies a warm core and a cooler skirt.
+              float lobe = forward*forward;
+              lobe *= lobe;
+              float rim = lobe * (1.-lobe);
+              vec3 scatter = wildsMist + directionalLights[0].color * dusk *
+                (.17*lobe*lobe + vec3(.071,.098,.115)*rim);
+              veil *= 1. - .14*wildsFacet*(1.-veil);
               outgoingLight = mix(outgoingLight,scatter,veil);
             }
           #endif

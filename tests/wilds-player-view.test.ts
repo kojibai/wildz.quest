@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { worldOrbitSurface, worldPointerMove } from "../src/features/play/wilds-player-view";
+import type { Events } from "@react-three/fiber";
+import { worldOrbitSurface, worldCameraEvents } from "../src/features/play/wilds-player-view";
 
 test("orbit reads the latest stage size without flushing HUD layout or losing native events", () => {
   let layouts = 0;
@@ -31,19 +32,35 @@ test("orbit reads the latest stage size without flushing HUD layout or losing na
 });
 import { wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE } from "../src/features/play/wilds-player-view";
 
-test("camera-only movement skips picking but live hover and construction capture still use Fiber", () => {
+function cameraFixture() {
   const handlers: Record<string, () => void> = { onClick() {} };
   const internal = {
     interaction: [{ __r3f: { handlers } }],
     hovered: new Map(), capturedMap: new Map(), lastEvent: { current: null }
   };
+  const received: Event[] = [];
+  const forward = (event: Event) => { received.push(event); };
+  const fiber: Events = {
+    onPointerDown: forward, onPointerUp: forward, onPointerMove: forward, onPointerLeave: forward,
+    onPointerCancel: forward, onLostPointerCapture: forward, onClick: forward, onDoubleClick: forward,
+    onWheel: forward, onContextMenu: forward
+  };
+  // The React Canvas supplies this callback even when the prop is omitted.
+  const state = {internal, onPointerMissed() {}} as unknown as ReturnType<Parameters<typeof worldCameraEvents>[0]>;
+  return { handlers, internal, received, events: worldCameraEvents(() => state, fiber) };
+}
+
+function point(type: string, x: number, pointerId = 1, detail = 1) {
+  return Object.assign(new Event(type), {clientX: x, clientY: 12, button: 0, isPrimary: true, pointerId, detail});
+}
+
+test("camera-only movement skips picking but live hover and construction capture still use Fiber", () => {
+  const {handlers, internal, received, events} = cameraFixture();
   const event = new Event("pointermove");
-  let count = 0;
-  const move = worldPointerMove(() => ({internal}) as unknown as ReturnType<Parameters<typeof worldPointerMove>[0]>,
-    next => { assert.equal(next, event); count++; });
+  const move = events.onPointerMove;
   move(event);
   assert.equal(internal.lastEvent.current, event);
-  assert.equal(count, 0);
+  assert.equal(received.length, 0);
   for (const key of ["Move", "Over", "Enter", "Leave", "Out"]) {
     handlers["onPointer"+key] = () => {};
     move(event);
@@ -56,7 +73,73 @@ test("camera-only movement skips picking but live hover and construction capture
   move(event);
   internal.capturedMap.clear();
   move(event);
-  assert.equal(count, 7);
+  assert.equal(received.length, 7);
+  assert.ok(received.every(next => next === event));
+});
+
+test("zoom and release skip picking only on a live click-only scene", () => {
+  const {handlers, internal, received, events} = cameraFixture();
+  const wheel = new Event("wheel", {cancelable: true}), up = point("pointerup", 25);
+  events.onWheel(wheel);
+  assert.equal(internal.lastEvent.current, wheel);
+  assert.equal(wheel.defaultPrevented, false);
+  events.onPointerUp(up);
+  assert.equal(internal.lastEvent.current, up);
+  assert.deepEqual(received, []);
+  handlers.onWheel = () => {};
+  events.onWheel(wheel);
+  delete handlers.onWheel;
+  handlers.onPointerUp = () => {};
+  events.onPointerUp(up);
+  delete handlers.onPointerUp;
+  internal.capturedMap.set(1, new Map());
+  events.onPointerUp(up);
+  internal.capturedMap.clear();
+  handlers.onPointerMissed = () => {};
+  events.onPointerUp(up);
+  delete handlers.onPointerMissed;
+  internal.interaction.push({} as typeof internal.interaction[number]);
+  events.onWheel(wheel);
+  events.onPointerUp(up);
+  assert.deepEqual(received, [wheel, up, up, up, wheel, up]);
+});
+
+test("an orbit that returns to the avatar ignores its release click and preserves the next tap", () => {
+  const {events, received, internal} = cameraFixture();
+  const down = point("pointerdown", 50), end = point("pointerup", 50.5), click = point("click", 50);
+  events.onPointerDown(down);
+  events.onPointerMove(point("pointermove", 175));
+  events.onPointerMove(point("pointermove", 50));
+  events.onPointerUp(end);
+  events.onLostPointerCapture(point("lostpointercapture", 50));
+  events.onClick(click);
+  assert.equal(internal.lastEvent.current, click);
+  assert.deepEqual(received.map(e => e.type), ["pointerdown","lostpointercapture"]);
+  events.onPointerDown(down);
+  events.onPointerMove(point("pointermove", 55));
+  events.onPointerUp(end);
+  events.onClick(click);
+  assert.deepEqual(received.slice(2), [down, click]);
+});
+
+test("cancel, separate pointers, keyboard activation and a newly active builder preserve clicks", () => {
+  for (const mode of ["cancel", "pointer", "keyboard", "capture", "builder", "late", "next", "different target"]) {
+    const {events, received, handlers, internal} = cameraFixture();
+    events.onPointerDown(point("pointerdown", 50));
+    events.onPointerMove(point("pointermove", 118));
+    if (mode === "cancel") events.onPointerCancel(point("pointercancel", 118));
+    if (mode === "capture") internal.capturedMap.set(1, new Map());
+    const end = point("pointerup", 50);
+    events.onPointerUp(end);
+    internal.capturedMap.clear();
+    if (mode === "builder") handlers.onPointerDown = () => {};
+    if (mode === "next") events.onPointerDown(point("pointerdown", 50));
+    const click = point("click", 50, mode === "pointer" ? 3 : 1, mode === "keyboard" ? 0 : 1);
+    if (mode === "late") Object.defineProperty(click, "timeStamp", {value: end.timeStamp + 501});
+    if (mode === "different target") Object.defineProperty(click, "target", {value: new EventTarget()});
+    events.onClick(click);
+    assert.equal(received.at(-1), click, mode);
+  }
 });
 
 test("embodied first person follows the rendered eye and jump without changing free look", () => {

@@ -12,8 +12,8 @@ import { WildsAnimalHuntEffect } from './WildsAnimalHuntEffect';
 import { createWildsHuntAnimationFrame, writeWildsHuntAnimationFrame, type WildsAnimalHuntPresentation, type WildsHuntAnimationFrame } from './wilds-animal-interaction';
 import { projectWildsFaunaMotion, type WildsFaunaLifePose } from './wilds-fauna-motion';
 import { createFaunaJoints, drawWildsFauna, writeWildsPartMatrix, type WildsFaunaPart } from './wilds-fauna-model';
-import { compactWildsPlantBatch, markWildsPlantRange, createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
-import { createWildsFruitTouchRaycast } from './wilds-nourishment-picking';
+import { compactWildsPlantBatch, markWildsPlantRange, createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, WILDS_BERRY_BRANCHES, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
+import { BERRY_CORE, createWildsFruitTouchRaycast, createWildsPlantBodyRaycast } from './wilds-nourishment-picking';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from './wilds-nourishment-materials';
 import type { WildsObstacleIndex, WildsTerrainObstacle } from './wilds-terrain-obstacles';
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
@@ -250,14 +250,12 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           add('leaf',fp.x+.025,fp.y+r*1.08,fp.z,.021,.037,.018,'#4e7433',-.6,.6,.8);
         }
       } else if(plant.kind==='berry-bush') {
-        add('body',p.x,ground+.19,p.z,.266,.21,.266,plant.remaining?'#33582e':'#48583c');
-        for(let branch=0;branch<5;branch++) {
-          const a=branch*2.399,x=p.x+Math.cos(a)*.23,z=p.z+Math.sin(a)*.23;
-          const yaw=Math.PI*.5-a;
-          add('limb',x,ground+.23,z,.012,.33,.012,'#756244',.3,yaw);
-          add('leaf',x,ground+.322,z,.135,.113,.084,'#72a34b',1.81,yaw,.26);
-          add('leaf',x,ground+.242,z,.15,.148,.097,'#478642',2.14,yaw+.85,-.37);
-          add('leaf',x,ground+.322,z,.132,.162,.09,'#659634',-.6,yaw-.7,.31);
+        add('body',p.x,ground+BERRY_CORE.height,p.z,BERRY_CORE.radius,BERRY_CORE.halfHeight,BERRY_CORE.radius,plant.remaining?'#33582e':'#48583c');
+        for (const branch of WILDS_BERRY_BRANCHES) {
+          add('limb',p.x+branch.x*.5,ground+branch.y*.5,p.z+branch.z*.5,
+            .012,branch.length,.012,'#756244',branch.tilt,branch.yaw);
+          for (const leaf of branch.leaves)
+            add('leaf',p.x+leaf.x,ground+leaf.y,p.z+leaf.z,leaf.width,leaf.half,.07,leaf.tone,leaf.tilt,leaf.heading);
         }
         for(let item=0;item<plant.remaining;item++) for(let berry=0;berry<3;berry++) {
           const fp=wildsBerryPosition(plant,ground,item,berry);add('berry',fp.x,fp.y,fp.z,.027,.029,.027,'#b94457');
@@ -605,23 +603,62 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     time.current.lastDraw=now;
     drawAnimals(time.current.clock.read(now), camera, scene ? wildsFieldForScene(scene) : undefined);
   });
-  const activate=(event:ThreeEvent<MouseEvent>,collection:Record<Shape,Batch>,shape:Shape)=>{
-    const pick=event.instanceId===undefined?undefined:collection[shape].picks[event.instanceId];if(!pick)return;event.stopPropagation();
-    if(pick.kind==='hunt')return;
-    if(pick.kind==='plant'){
-      if(latest.current.onGather && (shape==='apple' || pick.plant.kind==='berry-bush') && pick.plant.remaining && pick.plant.distance<=8) latest.current.onGather(pick.plant);
-      else if(latest.current.onInspect)latest.current.onInspect(pick.plant);
-      else if(pick.plant.canGather)latest.current.onGather?.(pick.plant);
+  // A step changes the batch transforms and pick records, not the meshes.
+  // Keep Fiber's refs and event registrations attached until the actual
+  // resources or interaction mode change. Read the current slot at click time.
+  const interactive = props.interactive !== false;
+  const bindings = useMemo(() => {
+    const bodyRaycast = createWildsPlantBodyRaycast(slot => {
+      const pick = plants.body.picks[slot];
+      return pick?.kind === 'plant' && pick.plant.kind === 'berry-bush';
+    });
+    function activate(event: ThreeEvent<MouseEvent>, batch: Batch, shape: Shape) {
+      if (event.instanceId === undefined || latest.current.interactive === false) return;
+      const pick = batch.picks[event.instanceId];
+      if (!pick) return;
+      event.stopPropagation();
+      if (pick.kind === 'hunt') return;
+      const { onInspect, onGather } = latest.current;
+      if (pick.kind === 'animal') {
+        onInspect?.(pick.animal);
+        return;
+      }
+      const { plant } = pick;
+      if (onGather && (shape === 'apple' || plant.kind === 'berry-bush') && plant.remaining && plant.distance <= 8) onGather(plant);
+      else if (onInspect) onInspect(plant);
+      else if (plant.canGather) onGather?.(plant);
     }
-    else latest.current.onInspect?.(pick.animal);
-  };
+
+    const plantMeshes = SHAPES.map(shape => {
+      const batch = plants[shape];
+      const geometry = (shape === 'body' || shape === 'berry') && compactPlantBody ? compactPlantBody
+        : shape === 'limb' ? resources.stem : resources.geometries[shape];
+      const material = shape === 'apple' || shape === 'berry' ? resources.fruitMaterial : resources.plantMaterial;
+      return <instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`}
+        ref={mesh => { batch.mesh = mesh; }} args={[geometry, material, CAPACITY]}
+        raycast={shape === 'apple' ? fruitRaycast : shape === 'body' ? bodyRaycast : undefined} frustumCulled={false}
+        userData={{nourishment:true}} castShadow receiveShadow
+        onClick={interactive ? event => activate(event, batch, shape) : undefined} />;
+    });
+    const animalMeshes = ANIMAL_SHAPES.map(shape => {
+      const batch = animals[shape];
+      return <instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`}
+        ref={mesh => { batch.mesh = mesh; mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }}
+        args={[resources.geometries[shape], resources.animalMaterial, CAPACITY]} frustumCulled={false}
+        userData={{nourishment:true}} castShadow receiveShadow
+        onClick={interactive ? event => activate(event, batch, shape) : undefined} />;
+    });
+    const ring = <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}>
+      <torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} />
+    </mesh>;
+    return { plantMeshes, animalMeshes, ring };
+  }, [animals, compactPlantBody, fruitRaycast, interactive, plants, resources]);
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"
     userData={sceneData}
     position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
-    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants[shape].mesh=mesh;}} args={[(shape==='body'||shape==='berry')&&compactPlantBody?compactPlantBody:shape==='limb'?resources.stem:resources.geometries[shape],
-        shape==='apple'||shape==='berry'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,plants,shape)} />)}
-    {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,animals,shape)} />)}
-    <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} /></mesh>
+    {bindings.plantMeshes}
+    {bindings.animalMeshes}
+    {bindings.ring}
     {props.hunt?<WildsAnimalHuntEffect hunt={props.hunt} origin={sceneOrigin} reducedMotion={props.reducedMotion??false} siteRuntime={props.siteRuntime}/>:null}
   </group>;
 }

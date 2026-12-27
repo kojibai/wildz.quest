@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { createWildsNaturalTextureData } from "../src/features/play/wilds-natural-material";
-import { createWildsGrassGeometry } from "../src/features/play/wilds-botanical-geometry";
+import { createWildsFlowerGeometry, createWildsGrassGeometry } from "../src/features/play/wilds-botanical-geometry";
 import { createWildsOrganicGeometry } from "../src/features/play/wilds-organic-geometry";
 
 test("foliage masks have many separated edges and retain coverage in the lower mip levels", () => {
@@ -26,13 +26,50 @@ test("foliage masks have many separated edges and retain coverage in the lower m
   grass.dispose();
 });
 
+test("the five flower cups stay attached to the stem and share the moving grass program", async () => {
+  const { createWildsFoliageBreeze } = await import("../src/features/play/use-wilds-foliage-breeze");
+  const breeze = createWildsFoliageBreeze();
+  assert.equal(breeze.flower, breeze.grass);
+  const pixels = createWildsNaturalTextureData("petal");
+  const alpha = (u: number, v: number) => pixels[4*(Math.floor(v*128)*128+Math.floor(u*128))+3]!;
+  const average = pixels.filter((_, i) => i%4===3).reduce((a,b) => a+b, 0)/(128*128*255);
+  assert.ok(average > .36 && average < .6);
+  assert.equal(alpha(.5, .52), 255);
+  assert.ok(alpha(.5, .935) < 90 && alpha(.615, .935) > 180, "notch between the lobes");
+  assert.ok(alpha(.04, .88) < 90 && alpha(.97, .96) < 90, "no rectangular corners");
+  const flower = createWildsFlowerGeometry();
+  try {
+    const positions = flower.getAttribute("position"), uv = flower.getAttribute("uv");
+    const normals = flower.getAttribute("normal");
+    const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(positions, i);
+    assert.equal(positions.count, 24);
+    assert.equal(uv.count, positions.count);
+    for (const i of [2,5,8,9,12,15,18,21]) {
+      assert.deepEqual(vertex(i), vertex(2));
+      assert.equal(uv.getX(i), .5, "zero twisting force at every join");
+      assert.equal(alpha(uv.getX(i),uv.getY(i)), 255);
+    }
+    for (let i=9; i<24; i+=3) {
+      const face = new THREE.Triangle(vertex(i),vertex(i+1),vertex(i+2)).getNormal(new THREE.Vector3());
+      assert.ok(face.y > 0);
+      for (let j=i; j<i+3; j++) assert.ok(face.dot(new THREE.Vector3().fromBufferAttribute(normals,j)) > .65);
+    }
+  } finally { flower.dispose(); }
+});
+
 test("shrubs and trunks stay inside their geometry budgets with closed cut ends", () => {
   const shrub = createWildsOrganicGeometry("shrub",true);
   assert.equal(shrub.getAttribute("position").count,80*3);
   shrub.dispose();
   const trunk = createWildsOrganicGeometry("trunk");
   const p = trunk.getAttribute("position"), indices = trunk.index!.array;
+  const uv = trunk.getAttribute("uv"), normals = trunk.getAttribute("normal");
   assert.equal(indices.length,32*3);
+  for (const i of [0,7,14]) {
+    assert.equal(uv.getX(i),0);
+    assert.equal(uv.getX(i+6),1);
+    assert.deepEqual(new THREE.Vector3().fromBufferAttribute(normals,i),new THREE.Vector3().fromBufferAttribute(normals,i+6));
+  }
   const ends = [0,0];
   const points = [new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()];
   for (let i=0;i<indices.length;i+=3) {
@@ -41,6 +78,13 @@ test("shrubs and trunks stay inside their geometry budgets with closed cut ends"
     assert.ok(face.getArea()>.0001);
     if (a!.y===b!.y && a!.y===c!.y) {
       assert.ok(face.getNormal(new THREE.Vector3()).y*a!.y>.59);
+      const planar = [0,1,2].map(j => {
+        const idx = indices[i+j]!;
+        assert.equal(normals.getY(idx), Math.sign(p.getY(idx)));
+        assert.ok(uv.getX(idx) > 1.02);
+        return new THREE.Vector3(uv.getX(idx),0,uv.getY(idx));
+      });
+      assert.ok(new THREE.Triangle(...planar).getArea() > .01, "growth rings cannot use a single bark row");
       ends[a!.y>0?1:0]!++;
     }
   }
@@ -124,4 +168,35 @@ test("a full meadow keeps every visible tuft across straight and diagonal tile b
   mesh.geometry.dispose();
   mesh.material.dispose();
   mesh.dispose();
+});
+
+test("shrub roots and worked rocks intersect the ground while their upper surfaces stay exposed", async () => {
+  const { wildsStonePose } = await import("../src/features/play/wilds-ecology-placement");
+  const { projectWildsResourceBody } = await import("../src/features/play/wilds-work-presentation");
+  for (const compact of [true,false]) {
+    const shrub = createWildsOrganicGeometry("shrub",compact);
+    const p = shrub.getAttribute("position");
+    const uv = shrub.getAttribute("uv");
+    for (const scale of [.72, 1, 1.34]) {
+      let lowest = Infinity, highest = -Infinity;
+      for (let i=0;i<p.count;i++) {
+        const height = .23 + .38 * scale * p.getY(i);
+        if (height < 0 && p.getY(i) < -.55 && Math.abs(uv.getX(i)-.5)<.021) lowest = Math.min(lowest,height);
+        assert.ok(uv.getY(i)>=0 && uv.getY(i)<=1);
+        highest = Math.max(highest,height);
+      }
+      assert.ok(lowest < -.02 && highest > .44);
+    }
+    shrub.dispose();
+  }
+  const stone = createWildsOrganicGeometry("stone");
+  stone.computeBoundingBox();
+  for (const scale of [.5, .8, 1, 1.38, 2]) for (let availableCapacity=0; availableCapacity<=6; availableCapacity++) {
+    const resourceBody = projectWildsResourceBody({ kind: "stone", capacity: 6, availableCapacity });
+    const pose = wildsStonePose({ scale, resourceBody });
+    assert.ok(pose.y + pose.scale[1]*stone.boundingBox!.min.y < 0);
+    assert.ok(pose.y + pose.scale[1]*stone.boundingBox!.max.y > 0);
+    assert.equal(pose.scale[1], .21 * (scale * resourceBody.rock.scale));
+  }
+  stone.dispose();
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { receiveCloudLight } from "./wilds-cloud-light";
 import { useEffect } from "react";
 import * as THREE from "three";
 import { wildsReliefGLSL } from "./wilds-natural-form";
@@ -62,7 +63,8 @@ export function applyWildsRockUV(geometry: THREE.BufferGeometry) {
 
 // The same mineral structure crosses foothills, climbable ridges and falls.
 // Height is local to the formation, so camera and tile shifts cannot slide it.
-export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
+export const weatherWildsStone: THREE.Material["onBeforeCompile"] = (shader, renderer) => {
+  receiveCloudLight(shader, renderer);
   shader.vertexShader = "varying vec3 vStone;\n" + shader.vertexShader.replace(
     "#include <begin_vertex>", `#include <begin_vertex>
     vStone = position;

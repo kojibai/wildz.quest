@@ -1,5 +1,6 @@
 "use client";
 
+import { receiveCloudLight } from "./wilds-cloud-light";
 import { useLayoutEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -23,7 +24,7 @@ export function createWildsFoliageBreeze() {
   const anchor = { pulse: 0, elapsed: 0 };
   const phase = { value: 0 };
   const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
-  const material = (blade: boolean, meadow=false, cover=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
+  const material = (blade: boolean, meadow=false, cover=false): THREE.MeshStandardMaterial["onBeforeCompile"] => (shader, renderer) => {
     if (meadow) shader.uniforms.uWildsTracks = traces;
     // Only the distant meadow fringe thins. Roots and tips keep the same
     // height at every distance. Both grass batches share this program.
@@ -43,7 +44,7 @@ export function createWildsFoliageBreeze() {
         float back = max(0., -dot(normal, sun));
         vec3 leafEye = normalize(vViewPosition);
         float through = max(0., -dot(leafEye, sun));
-        float thin = ${meadow ? (blade ? "smoothstep(.36,1.2,vColor.g)" : "smoothstep(.3,.92,vColor.r)") : "smoothstep(.021,.22,abs(vMapUv.x-.5))"};
+        float thin = ${meadow ? "smoothstep(.36,1.2,vColor.g)" : "smoothstep(.021,.22,abs(vMapUv.x-.5))"};
         vec3 transmitted = diffuseColor.rgb * vec3(1.12,1.,.67);
         // Pale rims come from the same cutout sample as the leaf or blade.
         #ifdef USE_MAP
@@ -53,17 +54,24 @@ export function createWildsFoliageBreeze() {
           // highlight broadens along with the needles at a distance.
           float wax = thin * smoothstep(.16,.76,sampledDiffuseColor.g);
           float grazingLeaf = 1. - min(1.,abs(dot(leafEye, normal)));
+          // A thin blade also transmits diffuse skylight from its upper
+          // face. Keep the root and dense woody parts of the atlas dark.
+          #if NUM_HEMI_LIGHTS > 0
+            float underside = max(0., -dot(normal,viewMatrix[1].xyz));
+            outgoingLight += hemisphereLights[0].skyColor * diffuseColor.rgb
+              * (RECIPROCAL_PI * underside * (.21*thin + .26*wax));
+          #endif
           // The brighter side of a folded blade catches a narrow rim.
           // Preserve soft skylight on the shadow side of the leaf.
           float faceLight = max(0.,dot(normal,sun));
           float sheen = grazingLeaf * grazingLeaf * wax * faceLight;
           float scatter = edge * thin * (1.-faceLight) * grazingLeaf;
           outgoingLight += reflectedLight.indirectDiffuse * vec3(.36,.51,.29) * scatter;
-          outgoingLight += directionalLights[0].color * vec3(.047,.062,.046) * sheen;
+          outgoingLight += directionalLights[0].color * vWildsSun * vec3(.047,.062,.046) * sheen;
           transmitted *= 1. + .67 * edge + .31 * wax;
           outgoingLight += transmitted * thin * edge * .11;
         #endif
-        outgoingLight += transmitted * directionalLights[0].color * thin * back * (.14 + .32 * through * through);
+        outgoingLight += transmitted * directionalLights[0].color * vWildsSun * thin * back * (.14 + .32 * through * through);
       #endif
       #include <opaque_fragment>`);
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
@@ -87,6 +95,9 @@ export function createWildsFoliageBreeze() {
           // A blade flexes at the tip. The two edges twist in opposite
           // directions under gusts while the roots stay planted.
           ${blade ? `
+          #ifdef USE_MAP
+            if (instanceMatrix[0].z < 0.) vMapUv.x = 1. - vMapUv.x;
+          #endif
           float twist = (uv.x - .5) * gust * flex * flex;
           bend += vec2(uWildsWind.y,-uWildsWind.x) * twist * .74;` : ""}
           ${!meadow ? `
@@ -123,8 +134,10 @@ export function createWildsFoliageBreeze() {
 
         #endif
         mvPosition = modelViewMatrix * mvPosition;`));
+    receiveCloudLight(shader, renderer);
   };
-  return { wind, field, vector, anchor, phase, traces, canopy: material(false), cover: material(true,true,true), flower: material(false,true), grass: material(true,true), scene: null as THREE.Scene | null };
+  const grass = material(true,true);
+  return { wind, field, vector, anchor, phase, traces, canopy: material(false), cover: material(true,true,true), flower: grass, grass, scene: null as THREE.Scene | null };
 }
 
 export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number, outer = true, elevation = 0) {

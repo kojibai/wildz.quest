@@ -6,7 +6,7 @@ import { wildsBuildSceneryClearedAt, wildsObstacleCleared, type WildsBuildScener
 import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
-import { createWildsResourcePlacementProjector } from './wilds-resource-placements';
+import { createWildsResourcePlacementReader } from './wilds-resource-placements';
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import type { WildsWorldProjection } from './wilds-world-state';
 import { WILDS_PLAYER_BODY_RADIUS } from './wilds-player-body';
@@ -38,7 +38,7 @@ export function wildsPlantCleared(plant: WildsNourishmentPlant, footprints?: rea
 }
 
 export function createWildsNourishmentPlantPlacement() {
-  const project = createWildsResourcePlacementProjector();
+  const project = createWildsResourcePlacementReader();
   type Location = {
     kind: WildsNourishmentPlant['kind']; treeId: WildsNourishmentPlant['terrainTreeId'];
     groundY: number; obstacle: ReturnType<typeof wildsTerrainObstaclesForTile>[number] | undefined;
@@ -64,14 +64,41 @@ export function createWildsNourishmentPlantPlacement() {
     const inView = !center || (Math.abs(Math.floor(p.x/WILDS_TERRAIN_TILE_SIZE)-center.x) <= WILDS_SCENERY_RADIUS
       && Math.abs(Math.floor(p.z/WILDS_TERRAIN_TILE_SIZE)-center.z) <= WILDS_SCENERY_RADIUS);
     const tree = obstacle && inView && !wildsPlantCleared(plant,site?.physical.sceneryClearance)
-      ? project([obstacle], harvested, kai, null).trees[0] : undefined;
+      ? project(obstacle, harvested, kai, null) : undefined;
     return { plant, groundY, tree, trunkRadius: obstacle?.radius ?? 0 };
   };
 }
 
+const berryHeight = .37, berryRise = .018, berryRadius = .25;
+
+// Work in metres around the existing gather anchor. Bake the offsets once
+// for all bushes. Each leaf's local base (0,-1,0) sits on the stem, and
+// the central berry meets its tip even after the other fruit is picked.
+export const WILDS_BERRY_BRANCHES = Array.from({ length: 5 }, (_, i) => {
+  const angle = i * 2.399, yaw = Math.PI * .5 - angle;
+  const x = Math.cos(angle) * berryRadius, z = Math.sin(angle) * berryRadius;
+  const y = berryHeight + berryRise, curl = Math.sin(3 * angle + .8);
+  function leaf(at: number, heading: number, tilt: number, half: number, width: number, tone: string) {
+    const reach = half * Math.sin(tilt);
+    return {
+      x: x*at + reach*Math.sin(heading), y: y*at + half*Math.cos(tilt), z: z*at + reach*Math.cos(heading),
+      heading, tilt, half, width, tone
+    };
+  }
+  return {
+    x, y, z, yaw, length: Math.hypot(berryRadius,y), tilt: Math.atan2(berryRadius,y),
+    leaves: [
+      leaf(.56, yaw - .35, 2.15 + .12*curl, .162, .236, '#50833b'),
+      leaf(.71, yaw + .80, 1.82 + .25*curl, .159, .234, '#6e9e40'),
+      leaf(.86, yaw + Math.PI + .50*curl, .98 + .19*curl, .156, .24, '#86ae4d')
+    ]
+  };
+});
+
 export function wildsBerryPosition(plant: WildsNourishmentPlant, groundY: number, item: number, berry: number) {
   const angle = item * 2.399;
-  return { x: plant.position.x + Math.cos(angle) * .25 + (berry - 1) * .024, y: groundY + .37 + berry * .018, z: plant.position.z + Math.sin(angle) * .25 };
+  return { x: plant.position.x + Math.cos(angle) * berryRadius + (berry - 1) * .024,
+    y: groundY + berryHeight + berry * berryRise, z: plant.position.z + Math.sin(angle) * berryRadius };
 }
 
 export function projectWildsNourishmentPick(row: WildsNourishmentPlantRenderRow & { trunkRadius: number }, player: { x: number; z: number }) {

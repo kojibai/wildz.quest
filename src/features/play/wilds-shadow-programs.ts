@@ -9,7 +9,8 @@ type Renderer = Pick<THREE.WebGLRenderer, "compile" | "getRenderTarget" | "setRe
 export function prepareWildsShadowPrograms(renderer: Renderer, scene: THREE.Scene, camera: THREE.Camera) {
   if (!renderer.shadowMap?.enabled || renderer.shadowMap.type !== THREE.PCFShadowMap || renderer.getRenderTarget()) return;
   const lighting = new THREE.Scene();
-  const variants = new Map<string, THREE.MeshDepthMaterial>();
+  const variants = new Set<string>();
+  const temporary: THREE.MeshDepthMaterial[] = [];
   const casters = new THREE.Object3D();
   let sun = false;
   scene.traverseVisible(object => {
@@ -22,7 +23,7 @@ export function prepareWildsShadowPrograms(renderer: Renderer, scene: THREE.Scen
       return;
     }
     const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-    if (!mesh.isMesh || !mesh.castShadow || Array.isArray(mesh.material)) return;
+    if (!mesh.isMesh || (!mesh.castShadow && !mesh.customDepthMaterial) || Array.isArray(mesh.material)) return;
     const m = mesh.material;
     if (!m.visible || m.displacementMap || m.clipShadows || m.alphaMap) return;
     const custom = mesh.customDepthMaterial;
@@ -33,15 +34,25 @@ export function prepareWildsShadowPrograms(renderer: Renderer, scene: THREE.Scen
     const skin = (object as THREE.SkinnedMesh).isSkinnedMesh;
     const morph = mesh.geometry.morphAttributes;
     const alphaTest = m.alphaToCoverage ? .5 : m.alphaTest;
+    // A ridge owns one depth material even at its distant LOD. Link it
+    // once with the actual shadow flags and let the scene release it.
+    // Never edit a live material just to make it match a proxy.
+    const retained = custom && custom.side === side && custom.map === (m.map ?? null)
+      && custom.alphaTest === alphaTest ? custom : undefined;
+    if (!mesh.castShadow && !retained) return;
     const key = [custom?.uuid, side, m.map?.channel, alphaTest > 0, instances.isInstancedMesh,
       !!instances.instanceColor, skin, morph.position?.length, morph.normal?.length].join("/");
     if (variants.has(key)) return;
-    const depth = new THREE.MeshDepthMaterial({ side, map: m.map ?? null, alphaTest });
-    if (custom) {
-      depth.depthPacking = custom.depthPacking;
-      depth.onBeforeCompile = custom.onBeforeCompile;
+    variants.add(key);
+    let depth = retained;
+    if (!depth) {
+      depth = new THREE.MeshDepthMaterial({ side, map: m.map ?? null, alphaTest });
+      if (custom) {
+        depth.depthPacking = custom.depthPacking;
+        depth.onBeforeCompile = custom.onBeforeCompile;
+      }
+      temporary.push(depth);
     }
-    variants.set(key, depth);
     // compile reads mesh flags and geometry but never draws these proxies.
     const proxy = Object.create(mesh) as THREE.Mesh;
     proxy.material = depth;
@@ -49,8 +60,8 @@ export function prepareWildsShadowPrograms(renderer: Renderer, scene: THREE.Scen
     casters.children.push(proxy);
   });
   const release = () => {
-    for (const material of variants.values()) material.dispose();
-    variants.clear();
+    for (const material of temporary) material.dispose();
+    temporary.length = 0;
   };
   if (!sun || !variants.size) { release(); return; }
   const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });

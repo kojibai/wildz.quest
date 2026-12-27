@@ -2290,7 +2290,7 @@ export function PlayCampaign({
   },[gestureCancelSignal, ownerReceizId, presenceMotion]);
   const verticalIntentRef = useRef<WildsVerticalTraversalIntent>(0);
   const horizontalAllowedRef = useRef(true);
-  const worldInputDispatcherRef = useRef<((input: WildsInput) => void) | null>(null);
+  const worldInputDispatcherRef = useRef<((input: WildsInput, immediate?: boolean) => void) | null>(null);
   const [aerialEnergy, setAerialEnergy] = useState(100);
   const [verticalReadout, setTraversalReadout] = useState({ layer: "ground" as WildsVerticalTraversalState["layer"], value: 0, safeMin: 0, safeMax: 0, blockerId: null as string | null });
   const publishVerticalReadout = useCallback((layer: WildsVerticalTraversalState["layer"], value: number, safeMin: number, safeMax: number, blockerId: string | null) => {
@@ -3092,7 +3092,7 @@ export function PlayCampaign({
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;
-    return installWildsWorldKeyboardInput(window, (input) => worldInputDispatcherRef.current?.(input),
+    return installWildsWorldKeyboardInput(window, (input, immediate) => worldInputDispatcherRef.current?.(input, immediate),
       () => cameraHeadingRef.current, () => movementMode);
   }, [marketOnly, movementMode, worldInteractionEnabled]);
 
@@ -4096,7 +4096,6 @@ export function PlayCampaign({
     }
     dispatch(input);
   };
-  worldInputDispatcherRef.current = dispatchWorldInput;
   const dispatchJoystickInput = (input: WildsInput, immediate?: boolean) => {
     if (!immediate || !presentJoystickMovement.current) return dispatchWorldInput(input);
     const before = committedPlayerPose.current;
@@ -4104,6 +4103,7 @@ export function PlayCampaign({
     const after = committedPlayerPose.current;
     if (after.x !== before.x || after.z !== before.z) presentJoystickMovement.current?.();
   };
+  worldInputDispatcherRef.current = dispatchJoystickInput;
   const canForage = () => interactionEnabled && !state.battle && modalOwner === 'none' && (canUseWorldStage() || worldOverlayState.panelKey === 'satchel');
   const eatFood = (item: WildsFoodItem) => {
     if (!canForage()||foodSaveInFlight.current||foodUnavailableForExchange(livingWorld.currentSource(),ownerReceizId,item.itemId)||walletSourceLocksRef.current.has(item.itemId)) return;

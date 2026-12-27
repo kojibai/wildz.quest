@@ -1,5 +1,6 @@
 "use client";
 
+import { cloudLitGround } from "./wilds-cloud-light";
 import { echoStandard } from "./wilds-landmark-detail";
 import { prepareArenaCutaway } from "./wilds-arena-cutaway";
 import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
@@ -9,7 +10,7 @@ import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority
 import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface, primeLakeSurface } from "./wilds-water-surface";
-import { commitWildsTerrainPatch } from "./wilds-terrain-geometry";
+import { commitWildsTerrainPatch, raycastWildsSurface } from "./wilds-terrain-geometry";
 import { createWildsTerrainPatchStream, WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsFlowerGeometry, createWildsGrassGeometry } from "./wilds-botanical-geometry";
@@ -35,7 +36,7 @@ import type { WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsSettlementEnvironment, type WildsSettlementWorldMode } from "@/features/play/WildsSettlementEnvironment";
 import { WAYFINDER_HOLLOW } from "@/features/play/wilds-settlements";
 import { useWildsReadability, useWildsCompanionAnchor } from "@/features/play/WildsReadabilityContext";
-import { projectWildsEcologyInstance } from "@/features/play/wilds-ecology-placement";
+import { projectWildsEcologyInstance, wildsStonePose } from "@/features/play/wilds-ecology-placement";
 import { buildWildsTerrainRibbonProjection, buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, wildsTerrainRelativeElevation, type WildsTerrainWaterLayer } from "@/features/play/wilds-terrain-rendering";
 import { wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
 import { MEADOW_INSTANCE_CAPACITY, placeMeadowCover } from "./wilds-meadow-cover";
@@ -558,6 +559,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   }, [centerX,centerZ,geometry,projection,terrainRadius,sceneryClearance]);
   const terrainMap = useWildsGroundTexture();
   const groundWeather = useMemo(() => createGroundWeather(WILDS_MAJOR_ROUTES, rootShade, foliageBreeze.field), [rootShade, foliageBreeze]);
+  const terrainLight = useMemo(() => cloudLitGround(groundWeather.compile), [groundWeather]);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
   const terrainTint = useMemo(() => {
     const biome = new THREE.Color(color).convertLinearToSRGB();
@@ -586,10 +588,11 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     <mesh
       name="world-major-routes"
       geometry={geometry}
+      raycast={raycastWildsSurface}
       receiveShadow
       position={[(centerX - terrainRadius) * WILDS_TILE_SIZE - player.x, -terrainElevation - GROUND_CLEARANCE, (centerZ - terrainRadius) * WILDS_TILE_SIZE - player.z]}
     >
-      <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} onBeforeRender={groundWeather.contact} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
+      <meshStandardMaterial ref={loam} onBeforeCompile={terrainLight} onBeforeRender={groundWeather.contact} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
     {qualityProfile.tier !== "low" && <instancedMesh ref={cover} name="meadow-understory" raycast={() => {}}
       args={[blades, undefined, MEADOW_INSTANCE_CAPACITY]} receiveShadow
@@ -675,8 +678,8 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     {kelp && <instancedMesh name="reef-gardens" ref={plants} args={[kelp, undefined, reefCapacity]} frustumCulled={false}>
       <meshBasicMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={reef.compile} />
     </instancedMesh>}
-    <mesh ref={shallow} geometry={shallowGeometry} name="world-shallow-water" visible={projection.shallow.indices.length > 0} receiveShadow material={material} />
-    <mesh ref={deep} geometry={deepGeometry} name="world-deep-water" visible={projection.deep.indices.length > 0} receiveShadow material={material} />
+    <mesh ref={shallow} geometry={shallowGeometry} name="world-shallow-water" raycast={raycastWildsSurface} visible={projection.shallow.indices.length > 0} receiveShadow material={material} />
+    <mesh ref={deep} geometry={deepGeometry} name="world-deep-water" raycast={raycastWildsSurface} visible={projection.deep.indices.length > 0} receiveShadow material={material} />
   </group>;
 }
 
@@ -725,6 +728,7 @@ function EcologyInstances({
   const readability = useWildsReadability();
   const rockTexture = useWildsRockTexture();
   const grassMap = useWildsNaturalTexture("grass");
+  const petalMap = useWildsNaturalTexture("petal");
   const barkTexture = useWildsNaturalTexture("trunk"), leafTexture = useWildsNaturalTexture("canopy");
   const organic = useMemo(() => ({
     grass: createWildsGrassGeometry(),
@@ -750,7 +754,6 @@ function EcologyInstances({
   const upperCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "upper"), []);
   const middleCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "crown"), []);
   const shrubScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.56, item.scale * 0.38, item.scale * 0.52], []);
-  const rockScale = useMemo(() => (item: Placement): [number, number, number] => { const body = item.resourceBody?.rock.scale ?? 1; return [item.scale * 0.32 * body, item.scale * 0.21 * body, item.scale * 0.38 * body]; }, []);
   const flowerScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.09, item.scale * 0.22, item.scale * 0.09], []);
   const grassScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * .46, item.scale * (qualityProfile.tier === "low" ? .29 : .36), item.scale * .46], [qualityProfile.tier]);
   // Instance transforms belong to a terrain tile, not each walking sample.
@@ -790,7 +793,7 @@ function EcologyInstances({
   useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
   useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
   useInstances(shrubMesh, bushes, instanceAnchor, 0, 0.23, shrubScale, 1.45, siteRuntime, siteSpaceId);
-  useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0, undefined, paused);
+  useInstances(rockMesh, rocks, instanceAnchor, 0, 0, wildsStonePose, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0, undefined, paused);
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId, undefined, false, meadowGround);
   useInstances(grassMesh, flowers, instanceAnchor, 0, -GROUND_CLEARANCE - .025, grassScale, .8, siteRuntime, siteSpaceId, undefined, false, meadowGround);
 
@@ -799,8 +802,10 @@ function EcologyInstances({
     rootShade.place(radius, trunks.current!, lowerCrowns.current!, shrubMesh.current!, rockMesh.current!, grassMesh.current!);
   }, [rootShade, instanceAnchor, trees, bushes, rocks, flowers, siteRuntime, siteSpaceId, qualityProfile.tier]);
 
-  return (
-    <group position={[anchorX - player.x, -terrainElevation, anchorZ - player.z]}>
+  // Only the parent translates on a step. Placement changes still update
+  // the same eight refs above, without reconciling every material per step.
+  const meshes = useMemo(() => (
+    <>
       <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.trunk} name="ecology-trunk" ref={trunks}>
         <meshStandardMaterial vertexColors map={barkTexture} onBeforeCompile={wildsBarkRelief} color="#aa835b" roughness={0.94} />
       </instancedMesh>
@@ -820,13 +825,15 @@ function EcologyInstances({
         <meshStandardMaterial vertexColors map={rockTexture} onBeforeCompile={weatherWildsStone} color="#b8bcb0" roughness={0.98} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={flowerMesh} geometry={organic.flower}>
-        <meshStandardMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
+        <meshStandardMaterial vertexColors map={petalMap} alphaTest={.36} side={THREE.DoubleSide} onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-grass"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={grassMesh} geometry={organic.grass}>
         <meshStandardMaterial vertexColors map={grassMap} alphaTest={.36} onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
       </instancedMesh>
-    </group>
-  );
+    </>
+  ), [barkTexture, bushes.length, flowers.length, foliageBreeze, grassMap, petalMap, leafTexture, leaves, organic,
+    readability.darkness, rockTexture, rocks.length, trees.length]);
+  return <group position={[anchorX - player.x, -terrainElevation, anchorZ - player.z]}>{meshes}</group>;
 }
 
 function Landmark({ player, terrainElevation, tile }: { player: PlayState["player"]; terrainElevation: number; tile: Tile }) {

@@ -6,12 +6,14 @@ export type WorldCompassLandmark = {
 
 export type WorldCompassTick = {
   degrees: number;
+  slot: number;
   label: string;
   offsetDegrees: number;
 };
 
 const CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 const VISIBLE_ARC_DEGREES = 60;
+const TICK_DEGREES = 15;
 const normalizeDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 
 export function headingRadiansToDegrees(heading: number) {
@@ -21,6 +23,13 @@ export function headingRadiansToDegrees(heading: number) {
 export function shortestHeadingDelta(targetDegrees: number, originDegrees: number) {
   const delta = normalizeDegrees(targetDegrees) - normalizeDegrees(originDegrees);
   return delta > 180 ? delta - 360 : delta < -180 ? delta + 360 : delta;
+}
+
+// Leave the graduations in place between tick crossings. One compositor
+// transform carries both the scale and the landmarks around the dial.
+export function compassTrackMotion(degrees: number) {
+  const anchor = TICK_DEGREES * Math.round(degrees / TICK_DEGREES);
+  return { anchor, percent: (anchor - degrees) * 50 / VISIBLE_ARC_DEGREES };
 }
 
 export function cardinalForDegrees(degrees: number) {
@@ -38,12 +47,16 @@ export function projectWorldHeadingCompass({ heading, x, z, landmarks }: {
   landmarks: readonly WorldCompassLandmark[];
 }) {
   const degrees = headingRadiansToDegrees(heading);
+  const track = compassTrackMotion(degrees);
   const ticks: WorldCompassTick[] = [];
-  for (let tick = 0; tick < 360; tick += 15) {
-    const offsetDegrees = shortestHeadingDelta(tick, degrees);
+  // Stable left-to-right slots survive a turn through north or a reversal.
+  for (let slot = -VISIBLE_ARC_DEGREES; slot <= VISIBLE_ARC_DEGREES; slot += TICK_DEGREES) {
+    const offsetDegrees = track.anchor + slot - degrees;
     if (Math.abs(offsetDegrees) <= VISIBLE_ARC_DEGREES) {
+      const tick = normalizeDegrees(track.anchor + slot);
       ticks.push({
         degrees: tick,
+        slot,
         label: tick % 45 === 0 ? cardinalForDegrees(tick) : `${tick}°`,
         offsetDegrees
       });
@@ -64,5 +77,5 @@ export function projectWorldHeadingCompass({ heading, x, z, landmarks }: {
     .sort((left, right) => left.distance - right.distance)
     .slice(0, 3);
 
-  return { degrees, cardinal: cardinalForDegrees(degrees), ticks, landmarks: projectedLandmarks };
+  return { degrees, cardinal: cardinalForDegrees(degrees), track, ticks, landmarks: projectedLandmarks };
 }

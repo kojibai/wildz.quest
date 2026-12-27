@@ -169,8 +169,12 @@ test("authoritative terrain and route art are cell-bound instead of movement-bou
   const environment = source("src/features/play/WildsEnvironment.tsx");
 
   assert.doesNotMatch(worldArt, /horizonCell|Horizon|world-ridge/);
-  assert.match(environment, /buildWildsTerrainPatchProjection\(centerX, centerZ, terrainRadius, segments(?:, terrainPads)?\)/);
-  assert.match(environment, /buildWildsTerrainWaterProjection\(/);
+  // A world-frame rebase must refresh both surfaces together. Ordinary
+  // steps in that frame should translate the patch without rebuilding it.
+  assert.match(environment, /buildWildsTerrainPatchProjection\(centerX, centerZ, terrainRadius, segments, terrainPads, player\.origin\)/);
+  assert.match(environment, /\[buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile\.tier, terrainRadius, terrainPads, player\.origin\]/);
+  assert.match(environment, /buildWildsTerrainWaterProjection\(\s*centerX,\s*centerZ,\s*terrainRadius,[^)]*terrainPads, "indexed", player\.origin, groundPositions, "visible"\s*\)/);
+  assert.match(environment, /\[groundPositions, centerX, centerZ, qualityProfile\.tier, terrainRadius, terrainPads, player\.origin\]/);
   assert.doesNotMatch(environment, /buildWildsTerrain(?:Patch|Water)Projection\(player/);
   const terrainFields = environment.slice(environment.indexOf('function GroundField'), environment.indexOf('function waterLayerGeometry'));
   assert.doesNotMatch(terrainFields, /\}, \[[^\]]*player\.[xz][^\]]*\]\)/);

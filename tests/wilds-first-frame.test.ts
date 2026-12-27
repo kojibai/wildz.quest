@@ -107,6 +107,58 @@ test("the first visible atlas draw advances its own prepared root once and waits
   }
 });
 
+test("a dormant atlas separates context, route heights, meshes and linking, but a tap always gets the full scene", async () => {
+  const {mountFrameComponent} = await import("./support/frame-component-harness");
+  function fixture() {
+    const tasks = new Set<() => void>();
+    const view = mountFrameComponent("src/features/play/WildsAtlasCanvas.tsx", ["AtlasAssembly"], {
+      WildsFirstDrawPreparation: "link",
+      scheduleAfterPaint(task: () => void) {
+        tasks.add(task);
+        return () => tasks.delete(task);
+      }
+    });
+    const render = (active = false, preparing = !active, markers = "markers") => {
+      const root = view.render({ active, preparing, terrain: "ground", routes: "routes", children: markers });
+      view.flushEffects();
+      return Array.from(root.props.children as Array<string | false | {type: string}>, item =>
+        typeof item === "object" ? item.type : item).filter(Boolean);
+    };
+    const paint = () => {
+      assert.equal(tasks.size, 1);
+      const [next] = tasks;
+      next!();
+    };
+    return { tasks, render, paint, unmount: view.unmount };
+  }
+  const full = ["ground", "routes", "markers"];
+  const stages = [[], ["routes"], full, [...full, "link"]];
+  for (let at = 0; at < stages.length; at++) {
+    const page = fixture();
+    for (let step = 0; step <= at; step++) {
+      if (step) page.paint();
+      assert.deepEqual(page.render(), stages[step]);
+    }
+    assert.deepEqual(page.render(true, false, "live"), ["ground", "routes", "live"]);
+    assert.equal(page.tasks.size, 0);
+    assert.deepEqual(page.render(false, false), full);
+    page.unmount();
+  }
+  const initial = fixture();
+  assert.deepEqual(initial.render(true), full);
+  assert.equal(initial.tasks.size, 0);
+  initial.unmount();
+  const cancelled = fixture();
+  cancelled.render();
+  cancelled.paint();
+  assert.deepEqual(cancelled.render(false, false), ["routes"]);
+  assert.equal(cancelled.tasks.size, 0);
+  cancelled.render();
+  assert.equal(cancelled.tasks.size, 1);
+  cancelled.unmount();
+  assert.equal(cancelled.tasks.size, 0);
+});
+
 test("returning to a retained world restarts the next draw exactly once, without replaying time away", async () => {
   const { observeWildsWorldVisibility } = await import("../src/features/play/wilds-first-frame");
   const page = Object.assign(new EventTarget(), { visibilityState:"visible" });
@@ -114,7 +166,7 @@ test("returning to a retained world restarts the next draw exactly once, without
   const calls:string[]=[];
   let lost=false;
   const root = {
-    clock:{elapsedTime:37.25}, internal:{active:true}, frameloop:"always",
+    clock:{elapsedTime:37.25}, internal:{active:true, frames:2}, frameloop:"always",
     gl:{xr:{isPresenting:false},getContext:()=>({isContextLost:()=>lost})},
     setFrameloop(mode:string) { calls.push(mode); this.frameloop=mode; this.clock.elapsedTime=0; },
     advance(time:number, global:boolean){
@@ -124,12 +176,13 @@ test("returning to a retained world restarts the next draw exactly once, without
       assert.equal(global,false);
       calls.push("present");
     },
-    invalidate(){calls.push("draw");}
+    invalidate(){this.internal.frames = 1; calls.push("draw");}
   };
   const stop=observeWildsWorldVisibility(()=>root as unknown as ReturnType<Parameters<typeof observeWildsWorldVisibility>[0]>,
     page as unknown as Document, host as unknown as Window);
   const change=(state:string)=>{page.visibilityState=state;page.dispatchEvent(new Event("visibilitychange"));};
   change("hidden");
+  assert.equal(root.internal.frames, 0, "Fiber must not consume a pending frame as a manual advance while hidden");
   host.dispatchEvent(new Event("pagehide"));
   host.dispatchEvent(new Event("pageshow"));
   assert.deepEqual(calls,["never"]);
@@ -137,10 +190,17 @@ test("returning to a retained world restarts the next draw exactly once, without
   host.dispatchEvent(new Event("pageshow"));
   assert.deepEqual(calls,["never","present","always","draw"]);
   assert.equal(root.clock.elapsedTime,37.25);
+  assert.equal(root.internal.frames, 1, "a visible return queues a fresh draw");
   root.frameloop="never";
   change("hidden");change("visible");
   assert.equal(calls.length,4,"modal or pending preparation stays suspended");
+  assert.equal(root.internal.frames, 1, "a suspended root keeps its own schedule");
   root.frameloop="always";
+  root.gl.xr.isPresenting=true;
+  change("hidden");change("visible");
+  assert.equal(calls.length,4);
+  assert.equal(root.internal.frames, 1, "XR owns its own frames");
+  root.gl.xr.isPresenting=false;
   change("hidden");lost=true;change("visible");
   assert.equal(calls.length,5);
   assert.equal(root.frameloop,"never","context restoration belongs to graphics lifecycle");

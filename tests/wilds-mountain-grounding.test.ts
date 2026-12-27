@@ -191,14 +191,32 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   assert.equal(limb.count,0,'an immediate selection change must use the same camera');
   assert.equal(limb.instanceMatrix.version,version);
   assert.equal(ring!.visible,false);
-  mounted.frame({},1/60);
+  camera.position.set(0,2,6);
+  camera.lookAt(0,0,0);
+  mounted.frame({camera},1/60);
   assert.ok(limb.count>0);
   assert.ok(limb.instanceMatrix.version>version);
   assert.deepEqual(limb.instanceMatrix.updateRanges,[{start:0,count:limb.count*16}]);
   const reader=audio.get(`fauna:${animal.animalId}`);
-  mounted.render({animals:[{...projected}],origin:{...p,x:p.x+.1,y:p.y+10},kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
+  const movedAnimal = { ...projected, distance: .1 };
+  let inspected: unknown;
+  const nextProps = { animals: [movedAnimal], origin: { ...p, x: p.x + .1, y: p.y + 10 },
+    kaiUPulse: 0, siteRuntime, selectedAnimalId: animal.animalId,
+    onInspect: (animal: unknown) => { inspected = animal; } };
+  const moved = mounted.render(nextProps);
   mounted.flushEffects();
   assert.equal(audio.get(`fauna:${animal.animalId}`),reader,'walking past a resident should keep its audio reader');
+  for (let i = 0; i < 3; i++) assert.equal(moved.props.children[i], element.props.children[i]);
+  assert.ok(meshes[5]!.count > 0, 'the animal is visible again');
+  const click = element.props.children[1][0].props.onClick;
+  click({ instanceId: 0, stopPropagation() {} });
+  assert.equal(inspected, movedAnimal, 'unchanged mesh binds the current pick and callback');
+  inspected = undefined;
+  const inactive = mounted.render({ ...nextProps, interactive: false });
+  mounted.flushEffects();
+  assert.equal(inactive.props.children[1][0].props.onClick, undefined);
+  click({ instanceId: 0, stopPropagation() {} });
+  assert.equal(inspected, undefined, 'an old event must respect suspension of interaction');
   mounted.unmount();
   assert.equal(audio.size,0);
 });

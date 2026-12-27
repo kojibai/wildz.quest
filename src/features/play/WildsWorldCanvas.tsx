@@ -25,7 +25,7 @@ import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
 import type {WildsClearancePile} from './wilds-building-clearance';
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
-import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, worldOrbitSurface, worldPointerMove, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
+import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, worldOrbitSurface, worldCameraEvents, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
 import { advanceWildsPresenceStride, recordWildsPresenceContact, recordWildsWaterEntry, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
@@ -84,6 +84,10 @@ import {
 } from "@/features/play/game-state";
 import { creatureForm } from "@/features/play/creature-catalog";
 import type { BattleFighter } from "@/features/play/battle-engine";
+import { createWildsHabitatCover, habitatTones, stoneCover } from "./wilds-habitat-cover";
+import { createBubbleFilm, createClueBubbles } from "./wilds-bubbles";
+import { useWildsNaturalTexture } from "./wilds-natural-material";
+import { useWildsRockTexture } from "./wilds-rock-material";
 import type { HotspotCover } from "@/features/play/hidden-hotspots";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
@@ -123,6 +127,8 @@ import type { WildsResourceSource } from "@/features/play/wilds-resource-authori
 import type { PortableCardAsset } from "@/features/play/portable-card";
 import { KAI_PULSE_DURATION_MS, type KaiKlokMoment } from "@/features/play/kai-klok-moment";
 import { projectKaiWorldExpression } from "@/features/play/kai-moment-expression";
+import { createSparkleUniforms, sparkleVertex, sparkleFragment, seedLight } from "./wilds-snow";
+import { wildsSkyMist } from "./wilds-cloud-light";
 import { WildsKaiAtmosphereGeometry } from "@/features/play/WildsKaiAtmosphereGeometry";
 import { WildsCelestialSky } from "@/features/play/WildsCelestialSky";
 import { WildsAmbientLife } from "@/features/play/WildsAmbientLife";
@@ -407,7 +413,7 @@ export function WildsWorldCanvas({
       <Canvas
         events={store => {
           const events = createPointerEvents(store);
-          if (events.handlers) events.handlers.onPointerMove = worldPointerMove(store.getState, events.handlers.onPointerMove);
+          if (events.handlers) events.handlers = worldCameraEvents(store.getState, events.handlers);
           events.filter = prioritizeWildsLocalPlayerHit;
           return events;
         }}
@@ -710,11 +716,8 @@ function WildsScene({
     reducedMotion: qualityProfile.reducedMotion,
     rim: nightRig.rim
   }), [interior, darkness.amount, nightRig.characterFill, kaiExpression.night.amount, qualityProfile.reducedMotion, nightRig.rim]);
-  const kaiFog = useMemo(() => new THREE.Color(world.chapter.palette.fog)
-    .lerp(new THREE.Color(kaiExpression.sky.horizon), 0.24 + kaiExpression.night.amount * 0.7)
-    .lerp(new THREE.Color(kaiExpression.accent), kaiExpression.atmosphericInfluence)
-    .multiplyScalar((1 - kaiExpression.night.amount * 0.48) * (1 - darkness.amount * 0.38))
-    .getStyle(), [darkness.amount, kaiExpression.accent, kaiExpression.atmosphericInfluence, kaiExpression.night.amount, kaiExpression.sky.horizon, world.chapter.palette.fog]);
+  const kaiFog = useMemo(() => wildsSkyMist(world.chapter.palette.fog, kaiExpression, darkness.amount),
+    [world.chapter.palette.fog, kaiExpression, darkness.amount]);
   const kaiSky = useMemo(() => new THREE.Color(kaiExpression.sky.zenith)
     .lerp(new THREE.Color("#050811"), darkness.amount * 0.72)
     .getStyle(), [darkness.amount, kaiExpression.sky.zenith]);
@@ -722,17 +725,23 @@ function WildsScene({
   // The clock changes speed and tint every pulse. Replacing either
   // attribute leaves its old WebGL buffer behind until context teardown.
   const particles = useRef<THREE.Points>(null);
+  const dust = useRef<THREE.ShaderMaterial>(null);
+  const dustUniforms = useMemo(createSparkleUniforms, []);
   const attributes = useMemo(()=>({
     speed:new Float32Array(worldSparkleCount),
     color:new Float32Array(3*worldSparkleCount)
   }),[worldSparkleCount]);
   const worldSparkles = useMemo(() => (
     <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount}
-      ref={particles} scale={[8,2.4,8]} size={2.1} speed={attributes.speed} color={attributes.color} />
-  ), [worldSparkleCount,attributes]);
+      ref={particles} name="wilds-airborne-dust" scale={[12,2.4,12]} size={2.1} speed={attributes.speed} color={attributes.color}
+      frustumCulled={false} raycast={() => {}}>
+      <shaderMaterial ref={dust} uniforms={dustUniforms} vertexShader={sparkleVertex} fragmentShader={sparkleFragment}
+        transparent depthWrite={false} />
+    </Sparkles>
+  ), [worldSparkleCount,attributes,dustUniforms]);
   useLayoutEffect(()=>{
     const speed=qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed;
-    const color=new THREE.Color(kaiExpression.accent);
+    const color=seedLight(new THREE.Color(),kaiExpression.accent);
     attributes.speed.fill(speed);
     for(let i=0;i<worldSparkleCount;i++)color.toArray(attributes.color,i*3);
     const geometry=particles.current?.geometry;
@@ -909,7 +918,7 @@ function WildsScene({
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {(!interior || hasSky.current) && <WildsCelestialSky paused={interior} expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
-      <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
+      <WildsAtmosphere dust={dust} floorY={activeFloorY} room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere opensInWater={opensInWater} player={state.player} floor={activeFloorY}
         companion={swimming && !suspended && !state.battle ? presenceMotion?.companion : undefined}
@@ -2901,7 +2910,7 @@ function EncounterSequence({ clueEnabled, motion, battleActor, feedback, state, 
   return (
     <group position={position} userData={{ encounterLayer: placement?.layer ?? "ground", encounterWorldY: encounterWorldY ?? null, placementIdentity: placement?.identity ?? null, siteKey: encounter.siteContext?.siteKey ?? siteEncounter?.siteKey ?? null, siteSpaceId: encounter.siteContext?.spaceId ?? siteEncounter?.spaceId ?? siteSpace.spaceId }}>
       <SearchPulse hint position={[0, 0, 0]} />
-      <HabitatCover cover={encounter.cover} open={encounter.phase !== "emerging"} />
+      <HabitatCover cover={encounter.cover} layer={placement?.layer} open={encounter.phase !== "emerging"} />
       <PrepareCapsuleFinish />
       <group ref={battleActor.node} name="wilds-battle-wild-motion">
         <group ref={creature} visible={encounter.phase !== "revealed"}>
@@ -2920,6 +2929,19 @@ function EncounterSequence({ clueEnabled, motion, battleActor, feedback, state, 
       </group>
     </group>
   );
+}
+
+function ClueLight() {
+  const material = useRef<THREE.ShaderMaterial>(null);
+  const uniforms = useMemo(() => createSparkleUniforms("clue"), []);
+  useFrame(({ clock, viewport }) => {
+    if (!material.current) return;
+    const live = material.current.uniforms as ReturnType<typeof createSparkleUniforms>;
+    live.signalTime.value = clock.elapsedTime;
+    live.pixelRatio.value = viewport.dpr;
+  });
+  return <shaderMaterial ref={material} uniforms={uniforms} vertexShader={sparkleVertex}
+    fragmentShader={sparkleFragment} transparent depthWrite={false} />;
 }
 
 function RustlingClue({
@@ -2944,7 +2966,9 @@ function RustlingClue({
       size={hot ? 4 : 2.4}
       speed={hot ? 1.1 : 0.55}
       color={hot ? "#fff0a6" : "#d8fff2"}
-    />
+    >
+      <ClueLight />
+    </Sparkles>
   ), [hot, clueSparkleCount]);
   const distance = encounter.distance ?? 0;
   const direction = encounter.direction ?? { x: 0, z: 0 };
@@ -2970,7 +2994,7 @@ function RustlingClue({
   return (
     <group position={position}>
       <group ref={ref}>
-        <HabitatCover cover={encounter.cover} open={false} onActivate={onActivate} />
+        <HabitatCover cover={encounter.cover} layer={encounter.placement?.layer} open={false} onActivate={onActivate} />
         {clueSparkles}
       </group>
     </group>
@@ -2979,7 +3003,9 @@ function RustlingClue({
 
 function AirborneClue({ position, onActivate }: { position: [number, number, number]; onActivate?: () => void }) {
   const sparkles = useMemo(() => (
-    <Sparkles raycast={() => {}} count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff" />
+    <Sparkles raycast={() => {}} count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff">
+      <ClueLight />
+    </Sparkles>
   ), []);
   return <group position={position} name="airborne-discovery-signal" onClick={onActivate ? event => {
     event.stopPropagation();
@@ -3026,14 +3052,32 @@ function SearchPulse({ hint, medium = "ground", onActivate, position }: { hint: 
   );
 }
 
-function HabitatCover({ cover, open, onActivate }: { cover: HotspotCover; open: boolean; onActivate?: () => void }) {
+function WaterClue({ column }: { column: boolean }) {
+  const { motionScale, threatEmissive } = useWildsReadability();
+  const positions = useMemo(createClueBubbles, []);
+  const film = useMemo(() => createBubbleFilm(column ? "column" : "surface"), [column]);
+  useFrame((_, delta) => {
+    if (motionScale) film.phase.value.y += Math.min(delta, .05);
+  });
+  return <points name="water-clue-bubbles" raycast={() => null} renderOrder={1}>
+    <bufferGeometry>
+      <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+    </bufferGeometry>
+    <pointsMaterial key={column ? "column" : "surface"} size={.41} color="#85dcff"
+      onBeforeCompile={film.compile} depthWrite={false} transparent opacity={Math.min(1, .91 + threatEmissive)} />
+  </points>;
+}
+
+function HabitatCover({ cover, layer, open, onActivate }: {
+  cover: HotspotCover; layer?: WildsEncounterLayer; open: boolean; onActivate?: () => void;
+}) {
   const readability = useWildsReadability();
-  const colors: Record<string, string> = {
-    grass: "#2f8d51", flowers: "#ff8dad", tree: "#236b43", rock: "#7f827d",
-    cave: "#3b3446", water: "#45aee7", ruin: "#b49b75", energy: "#f7c948"
-  };
+  const shape = useMemo(() => createWildsHabitatCover(cover), [cover]);
+  useEffect(() => () => shape.dispose(), [shape]);
+  const rock = useWildsRockTexture();
+  const grain = useWildsNaturalTexture(stoneCover(cover) || cover === "water" || cover === "energy" ? "skin" : "leaf");
   return (
-    <group name={onActivate ? "wilds-discovery-cover" : undefined} rotation={[0, open ? 0.62 : 0, open ? -0.24 : 0]}
+    <group name={onActivate ? "wilds-discovery-cover" : undefined} rotation={[0, open ? 0.62 : 0, open && cover !== "water" ? -0.24 : 0]}
       onClick={onActivate ? event => {
         event.stopPropagation();
         if (event.delta <= 6) onActivate();
@@ -3043,16 +3087,16 @@ function HabitatCover({ cover, open, onActivate }: { cover: HotspotCover; open: 
       {onActivate && <mesh visible={false} position={[0, .28, 0]}>
         <sphereGeometry args={[.49, 8, 6]} />
       </mesh>}
-      {[-1, -0.5, 0, 0.5, 1].map((offset, index) => (
-        <mesh key={offset} castShadow position={[offset * 0.25, 0.2 + Math.abs(offset) * 0.08, index % 2 ? -0.1 : 0.08]} rotation={[0.12, offset * 0.4, offset * -0.32]}>
-          {cover === "rock" || cover === "cave" || cover === "ruin"
-            ? <dodecahedronGeometry args={[0.24, 0]} />
-            : cover === "water" || cover === "energy"
-              ? <icosahedronGeometry args={[.19, 1]} />
-              : <capsuleGeometry args={[.055, .42, 3, 6]} />}
-          <meshStandardMaterial color={colors[String(cover)] ?? colors.grass} roughness={0.78} metalness={cover === "energy" ? 0.24 : 0} emissive={cover === "energy" ? "#f7c948" : colors[String(cover)] ?? colors.grass} emissiveIntensity={cover === "energy" ? 0.28 : readability.threatEmissive * 0.55} />
-        </mesh>
-      ))}
+      {cover === "water" ? <>
+        {/* Keep the original five press volumes. The transparent bubbles
+            neither block a tap nor cast the old solid shadow. */}
+        {onActivate && <mesh visible={false} geometry={shape} />}
+        <WaterClue column={layer === "water-column" || layer === "seabed"} />
+      </> : <mesh castShadow geometry={shape}>
+        <meshStandardMaterial map={stoneCover(cover) ? rock : grain} vertexColors roughness={0.78}
+          metalness={cover === "energy" ? .24 : 0} emissive={habitatTones[cover]}
+          emissiveIntensity={cover === "energy" ? .28 : readability.threatEmissive*.55} />
+      </mesh>}
     </group>
   );
 }

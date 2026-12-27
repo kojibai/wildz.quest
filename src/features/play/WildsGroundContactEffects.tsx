@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { WILDS_QUARRY_STRIKE_MS, WILDS_QUARRY_WINDUP_MS, wildsQuarryStrikeIndex, wildsSplashStrength, type WildsLandingContact } from "./wilds-contact-motion";
-import { createWildsWaterImpact } from "./wilds-water-impact";
+import { createWildsContactRipple, createWildsWaterImpact } from "./wilds-water-impact";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { projectWildsHarvestWorkPhase, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
@@ -55,7 +55,11 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
   suspended: boolean;
 }) {
   const water = useMemo(createWildsWaterImpact, []);
-  useLayoutEffect(() => () => water.geometry.dispose(), [water]);
+  const wave = useMemo(createWildsContactRipple, []);
+  useLayoutEffect(() => () => {
+    water.geometry.dispose();
+    wave.dispose();
+  }, [water, wave]);
   const splash = useRef<THREE.Mesh>(null);
   const particles = useRef<THREE.InstancedMesh>(null);
   const ripple = useRef<THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>(null);
@@ -133,9 +137,8 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
       <octahedronGeometry args={[1, 0]} />
       <meshBasicMaterial />
     </instancedMesh>
-    <mesh name="wilds-contact-ripple" ref={ripple} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={() => {}}>
-      <ringGeometry args={[.84, 1, 20]} />
-      <meshBasicMaterial color="#c4ffef" transparent depthWrite={false} />
+    <mesh name="wilds-contact-ripple" ref={ripple} geometry={wave} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={() => {}}>
+      <meshBasicMaterial vertexColors transparent depthWrite={false} side={THREE.DoubleSide} forceSinglePass />
     </mesh>
   </>;
 }

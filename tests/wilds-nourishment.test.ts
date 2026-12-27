@@ -42,6 +42,37 @@ test('fruit gathering uses the exact canonical terrain tree rather than a caller
   assert.ok(wildsNourishmentPlantsForTile(Number(tile[1]), Number(tile[2])).some(candidate => candidate.kind !== 'fruit-tree'));
 });
 
+test('a walk rechecks reach, current harvest, rollback and regrowth against the exact plant source', () => {
+  const plant = plantFixture();
+  const projected = (kaiUPulse: number, dx: number, dy: number, sources?: ReturnType<typeof createWildsNourishmentState>['sources']) => {
+    const player = { ...plant.position, x: plant.position.x + dx, y: plant.position.y + dy };
+    const row = projectWildsNourishmentPlants({ player, radius: 4, kaiUPulse, sourceStates: sources })
+      .find(r => r.sourceId === plant.sourceId)!;
+    const actual = wildsNourishmentSourceAt(plant, sources?.[plant.sourceId], kaiUPulse);
+    assert.deepEqual(row, { ...plant, ...actual, distance: Math.abs(player.x - plant.position.x),
+      canGather: actual.remaining > 0 && dx <= 2.6 && dy <= 1.8 });
+    return row;
+  };
+  const first = projected(BASE, 0, 0);
+  first.head = 'changed projection';
+  first.remaining = 0;
+  projected(BASE + 1, 2, 0);
+  projected(BASE + 2, 3, 0);
+  projected(BASE + 3, 0, 2);
+  const boundary = first.nextRegrowthKaiUPulse;
+  const full = { schema: 'wildz.nourishment-crop.v1' as const, sourceId: plant.sourceId, cropDay: first.cropDay,
+    harvested: plant.capacity, lastKaiUPulse: BASE };
+  const sources = { [plant.sourceId]: full };
+  assert.equal(projected(BASE + 4, 0, 0, sources).remaining, 0);
+  full.harvested--;
+  assert.equal(projected(BASE + 4, 0, 0, sources).remaining, 1);
+  assert.equal(projected(boundary - 1, 0, 0).cropDay, first.cropDay);
+  assert.ok(projected(boundary, 0, 0).cropDay > first.cropDay);
+  assert.equal(projected(boundary, 0, 0, sources).remaining, plant.capacity);
+  assert.equal(projected(BASE, 0, 0).cropDay, first.cropDay);
+  assert.equal(projected(BASE - 1, 0, 0, sources).valid, false);
+});
+
 test('a crop is finite and replaying its prior source head never creates another item', () => {
   const plant = plantFixture(), state = createWildsNourishmentState(OWNER), head = wildsNourishmentSourceAt(plant, undefined, BASE).head;
   const first = gather(state, plant, BASE, head);

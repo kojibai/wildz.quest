@@ -9,6 +9,38 @@ import { projectWildsFruitAttachments } from '../src/features/play/wilds-nourish
 import { createWildsResourcePlacementProjector } from '../src/features/play/wilds-resource-placements';
 import { projectWildsResourceSourceForObstacle } from '../src/features/play/wilds-resource-authority';
 import * as visuals from '../src/features/play/wilds-nourishment-visuals';
+import { writeWildsPartMatrix } from '../src/features/play/wilds-fauna-model';
+import { createWildsFoodLeafGeometry } from '../src/features/play/wilds-nourishment-materials';
+
+test('each berry stem reaches the pickup cluster and carries three leaves by their bases', () => {
+  const bush = Array.from({length: 100}, (_,i) => wildsNourishmentPlantsForTile(i%10-5, Math.floor(i/10)-5))
+    .flat().find(plant => plant.kind === 'berry-bush')!;
+  assert.ok(bush);
+  const leaf = createWildsFoodLeafGeometry(), buffer = new Float32Array(16);
+  const zero = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  const ground = bush.position.y + 8;
+  assert.equal(visuals.WILDS_BERRY_BRANCHES.length,5);
+  for (const [i,b] of visuals.WILDS_BERRY_BRANCHES.entries()) {
+    writeWildsPartMatrix(buffer,0,b.x/2,b.y/2,b.z/2,.012,b.length,.012,b.tilt,0,Math.sin(b.yaw),Math.cos(b.yaw));
+    matrix.fromArray(buffer);
+    const start = new THREE.Vector3(0,-.5,0).applyMatrix4(matrix);
+    const end = new THREE.Vector3(0,.5,0).applyMatrix4(matrix);
+    assert.ok(start.distanceTo(zero) < 1e-6);
+    const point = visuals.wildsBerryPosition(bush,ground,i,1);
+    assert.ok(end.distanceTo(new THREE.Vector3(point.x-bush.position.x,point.y-ground,point.z-bush.position.z)) < 1e-6);
+    const stem = new THREE.Line3(start,end);
+    assert.equal(b.leaves.length,3);
+    for (const l of b.leaves) {
+      writeWildsPartMatrix(buffer,0,l.x,l.y,l.z,l.width,l.half,.07,l.tilt,0,Math.sin(l.heading),Math.cos(l.heading));
+      const base = new THREE.Vector3().fromBufferAttribute(leaf.getAttribute('position'),0).applyMatrix4(matrix.fromArray(buffer));
+      assert.ok(stem.closestPointToPoint(base,true,new THREE.Vector3()).distanceTo(base) < 1e-6);
+      for (let j = 0; j < leaf.getAttribute('position').count; ++j) {
+        assert.ok(new THREE.Vector3().fromBufferAttribute(leaf.getAttribute('position'),j).applyMatrix4(matrix).y > 0);
+      }
+    }
+  }
+  leaf.dispose();
+});
 
 test('unchanged plants retain their render data while movement updates picking reach', () => {
   type Row = { plant: ReturnType<typeof import('../src/features/play/wilds-nourishment').projectWildsNourishmentPlants>[number]; groundY: number; tree?: ReturnType<typeof projectWildsObstaclePlacement> };

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import type { useWildsCelestialKey } from "./WildsAtmosphere";
-import { CLOUD_FRAGMENT, CLOUD_VERTEX, createWildsCloudNoise } from "./wilds-cloud-bank";
-import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import type { useWildsCelestialKey } from "./WildsAtmosphere";
+import { CLOUD_FRAGMENT, CLOUD_VERTEX, createWildsCloudNoise, DISTANT_CLOUDS } from "./wilds-cloud-bank";
+import { clearCloudLight, cloudLightFor, writeCloudLight } from "./wilds-cloud-light";
+import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import type { KaiWorldExpression } from "./kai-moment-expression";
 import { projectWildsConstellationStars, projectWildsStarField } from "./wilds-celestial-model";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
@@ -27,6 +28,7 @@ uniform vec3 uLight;
 uniform vec3 uGlow;
 uniform vec2 uDrift;
 uniform float uNight;
+${DISTANT_CLOUDS}
 float cloudHash(vec2 p) {
   vec3 h = fract(p.xyx * vec3(.1031, .1030, .0973));
   h += dot(h, h.yzx + 33.33);
@@ -42,6 +44,7 @@ varying vec3 vSkyDirection;
 void main() {
   vec3 ray = normalize(vSkyDirection);
   vec3 sky = mix(uHorizon, uZenith, smoothstep(.015, .72, ray.y));
+  float visibility = smoothstep(-.025, .115, ray.y);
   if (ray.y > 0.) {
     float alignLight = max(0., dot(ray, uLight));
     float halo = pow(alignLight, 13.);
@@ -56,10 +59,14 @@ void main() {
     float fringe = 4. * cover * (1. - cover);
     sky += uGlow * fringe * (.075 + .74*halo) * (1.-uNight);
     sky *= 1. - vec3(.13,.094,.046) * cover * cover * (1.-.68*halo);
+  } else if (ray.y < -.025) {
+    vec4 deck = distantClouds(ray);
+    sky = deck.rgb;
+    visibility = deck.a;
   }
   gl_FragColor = vec4(sky, 1.);
   #include <tonemapping_fragment>
-  gl_FragColor.rgb = mix(uMist, gl_FragColor.rgb, smoothstep(-.025, .115, ray.y));
+  gl_FragColor.rgb = mix(uMist, gl_FragColor.rgb, visibility);
   #include <colorspace_fragment>
 }
 `;
@@ -108,22 +115,34 @@ export function WildsCelestialSky({
   const sky = useRef<THREE.Group>(null);
   const drift = useMemo(() => new THREE.Vector2(), []);
   const noise = useMemo(createWildsCloudNoise, []);
-  useEffect(() => () => noise.dispose(), [noise]);
+  const light = useThree(state => cloudLightFor(state.gl));
+  useEffect(() => () => {
+    clearCloudLight(light, noise);
+    noise.dispose();
+  }, [light, noise]);
   const cloudWind = useMemo(() => new THREE.Vector2(), []);
   const origin = useMemo(() => new THREE.Vector3(), []);
+  const dome = useRef<THREE.ShaderMaterial>(null);
   const clouds = useRef<THREE.ShaderMaterial>(null);
   const steps = useMemo(() => ({ CLOUD_STEPS: qualityProfile.tier === "low" ? 7 : qualityProfile.tier === "medium" ? 11 : 16 }), [qualityProfile.tier]);
   const mist = useMemo(() => new THREE.Color(), []);
   useFrame(({ scene, camera }, delta) => {
     if (!sky.current) return;
     sky.current.visible = !paused && !submerged?.current;
-    if (!sky.current.visible) return;
+    if (!sky.current.visible) {
+      clearCloudLight(light, noise);
+      return;
+    }
     sky.current.position.copy(camera.position);
     if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);
     origin.set(player.x, floorY, player.z);
     const weather = wildsFieldForScene(scene)?.weather;
+    const rain = weather?.precipitation ?? 0;
+    // Fiber copies scalar uniforms into each material. The sky and bank
+    // share their vectors, but both need the current rain level.
+    if (dome.current) dome.current.uniforms.uRain!.value = rain;
     if (clouds.current) {
-      clouds.current.uniforms.uRain!.value = weather?.precipitation ?? 0;
+      clouds.current.uniforms.uRain!.value = rain;
       // At summit height the camera can sit inside a cloud. Leave the
       // character and nearby vegetation in clear air as the camera orbits.
       clouds.current.uniforms.uClearance!.value = combat ? camera.position.length() + 2.2 : THREE.MathUtils.clamp(camera.position.length() + 1.5, 2, 9);
@@ -133,6 +152,7 @@ export function WildsCelestialSky({
       cloudWind.x += weather.windX * dt;
       cloudWind.y += weather.windZ * dt;
     }
+    writeCloudLight(light, noise, origin, cloudWind, celestialKey.direction, expression.night.amount, rain);
     const breeze = foliageWindForScene(scene);
     if (breeze && !qualityProfile.reducedMotion) drift.addScaledVector(breeze, Math.min(.05, delta) * 2.5);
   });
@@ -161,10 +181,11 @@ export function WildsCelestialSky({
       <mesh frustumCulled={false} renderOrder={1_000}>
         <sphereGeometry args={[58, 24, 12]} />
         <shaderMaterial
+          ref={dome}
           depthWrite={false}
           fragmentShader={SKY_FRAGMENT_SHADER}
           side={THREE.BackSide}
-          uniforms={skyUniforms}
+          uniforms={cloudUniforms}
           vertexShader={SKY_VERTEX_SHADER}
         />
       </mesh>
