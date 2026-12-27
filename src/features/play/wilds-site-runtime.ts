@@ -149,17 +149,23 @@ export function wildsSiteHeadroomIsClear(runtime: WildsSiteRuntimeProjection, sp
   }
   return true;
 }
-function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
+function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number): WildsMountainField | undefined;
+function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback: number): number;
+function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback?: number) {
   let selected: WildsMountainField | undefined;
   let highest = Number.NEGATIVE_INFINITY;
-  for (const field of at(indexFor(runtime).mountains, spaceId, x, z)) {
+  const fields = at(indexFor(runtime).mountains, spaceId, x, z);
+  for (let i=0; i<fields.length; ++i) {
+    const field = fields[i]!;
     const top = wildsMountainFieldValue(field, x, z, "topY");
     if (Number.isFinite(top) && top > highest) { selected = field; highest = top; }
   }
   // A ridge is rock over the original ground. Its buried skirt must not
   // replace a higher trail, rock approach or water bank.
-  if (selected?.id.endsWith(":spine") && highest < frameHeight(x, z, runtime.physical.origin)) return undefined;
-  return selected;
+  if (selected?.id.endsWith(":spine") && highest < frameHeight(x, z, runtime.physical.origin)) return fallback;
+  // Ground queries already evaluated the winning triangle above. Keep the
+  // field-returning path for callers that also need its identity.
+  return fallback === undefined ? selected : selected ? highest : fallback;
 }
 // Reuse the movement index, including climbing spines. A peak belongs to the
 // immutable field, so crossing a region boundary never pins a whole runtime.
@@ -181,9 +187,11 @@ export function wildsSummitAt(runtime: WildsSiteRuntimeProjection, spaceId: stri
   if (peak.topY-floor <= .55 && Math.hypot(peak.x-x,peak.z-z) <= 1.8) return field.id;
 }
 
-function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
+function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number,
+  surfaces = at(indexFor(runtime).surfaces, spaceId, x, z)) {
   let top: WildsSiteSurface | undefined;
-  for (const floor of at(indexFor(runtime).surfaces, spaceId, x, z)) {
+  for (let i=0; i<surfaces.length; ++i) {
+    const floor = surfaces[i]!;
     if (floor.kind === 'crossing-floor' && Math.abs(x - floor.center.x) <= floor.halfExtents.x + .000001
       && Math.abs(z - floor.center.z) <= floor.halfExtents.z + .000001 && (!top || floor.center.y > top.center.y)) top = floor;
   }
@@ -196,7 +204,9 @@ export function wildsVisibleFootSupport(runtime: WildsSiteRuntimeProjection, spa
   // Adjacent vaults and handholds above a reachable step are walls
   // for the grounded rig. Climbing owns the transition onto that shelf.
   let height = crossing && crossing.center.y <= floor + .4 ? Math.max(soil, crossing.center.y) : soil;
-  for (const field of at(indexFor(runtime).mountains, spaceId, x, z)) {
+  const fields = at(indexFor(runtime).mountains, spaceId, x, z);
+  for (let i=0; i<fields.length; ++i) {
+    const field = fields[i]!;
     if (field.id.startsWith("construction-terrain:")) continue;
     const top = wildsMountainFieldValue(field, x, z, "topY", field.id.startsWith("mountain-field:"));
     if (top > height) height = top;
@@ -205,12 +215,14 @@ export function wildsVisibleFootSupport(runtime: WildsSiteRuntimeProjection, spa
 }
 
 export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback: number) {
-  const grading = constructionGroundAt(runtime, spaceId, x, z);
-  if (grading) return grading.center.y;
-  const crossing = crossingFloorAt(runtime, spaceId, x, z);
-  if (crossing) return crossing.center.y;
-  const mountain = mountainFieldAt(runtime, spaceId, x, z);
-  return mountain ? wildsMountainFieldValue(mountain, x, z, "topY") : fallback;
+  const surfaces = at(indexFor(runtime).surfaces, spaceId, x, z);
+  if (surfaces.length) {
+    const grading = constructionGroundAt(runtime, spaceId, x, z, surfaces);
+    if (grading) return grading.center.y;
+    const crossing = crossingFloorAt(runtime, spaceId, x, z, surfaces);
+    if (crossing) return crossing.center.y;
+  }
+  return mountainFieldAt(runtime, spaceId, x, z, fallback);
 }
 // Search only on rock and only as the formation target changes. Use a fixed
 // angular order so changing the creature never rolls a new side of the ledge.
@@ -268,9 +280,11 @@ export function summitFormation(runtime: WildsSiteRuntimeProjection, spaceId: st
   }
 }
 
-function constructionGroundAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
+function constructionGroundAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number,
+  surfaces = at(indexFor(runtime).surfaces, spaceId, x, z)) {
   let selected: WildsSiteSurface | undefined, nearest = Infinity;
-  for (const surface of at(indexFor(runtime).surfaces, spaceId, x, z)) {
+  for (let i=0; i<surfaces.length; ++i) {
+    const surface = surfaces[i]!;
     if (!surface.id.startsWith('construction-terrain:')) continue;
     const dx = x - surface.center.x, dz = z - surface.center.z, c = Math.cos(surface.yaw ?? 0), s = Math.sin(surface.yaw ?? 0);
     const distance = Math.max(Math.abs(dx * c - dz * s) - surface.halfExtents.x, Math.abs(dx * s + dz * c) - surface.halfExtents.z);
@@ -332,13 +346,22 @@ function triangleCircleMaximum(a: WildsMountainFieldNode, b: WildsMountainFieldN
   return maximum;
 }
 function mountainCircleValue(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, radius: number, key: MountainCircleValue) {
-  const index = indexFor(runtime).mountains;
+  const index = indexFor(runtime).mountains.get(spaceId);
+  if (!index) return Number.NEGATIVE_INFINITY;
+  let previous: WildsMountainField | undefined;
   const minCellX = Math.floor((x - radius) / CELL), maxCellX = Math.floor((x + radius) / CELL);
   const minCellZ = Math.floor((z - radius) / CELL), maxCellZ = Math.floor((z + radius) / CELL);
   let maximum = Number.NEGATIVE_INFINITY;
   for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
     for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ += 1) {
-      for (const field of index.get(spaceId)?.get(cellX)?.get(cellZ) ?? EMPTY) {
+      const fields = index.get(cellX)?.get(cellZ);
+      if (!fields) continue;
+      for (let i=0; i<fields.length; ++i) {
+        const field = fields[i]!;
+        // The same ridge can own several buckets at a seam. Each visit
+        // below covers the entire query disk, including its adjacent cells.
+        if (previous === field) continue;
+        previous = field;
         const minX = field.center.x - field.halfExtents.x;
         const maxX = field.center.x + field.halfExtents.x;
         const minZ = field.center.z - field.halfExtents.z;
@@ -399,8 +422,9 @@ export function wildsMountainFootprintTop(runtime: WildsSiteRuntimeProjection, s
 
 function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number) {
   const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
+  if (!Number.isFinite(top) || top <= y) return 0;
   const rise = mountainCircleValue(runtime, spaceId, x, z, radius, "rise");
-  return Number.isFinite(top) && rise > 2.2 ? Math.max(0, top - y) : 0;
+  return rise > 2.2 ? top - y : 0;
 }
 export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, runtime: WildsSiteRuntimeProjection, spaceId: string, sx: number, sy: number, sz: number, tx: number, tz: number, radius: number, fallback = sy, canClimb = false, airborneWorldY?: number, groundBodyHeight?: number) {
   movementWrites += 1; output.blockedByClimb = false;

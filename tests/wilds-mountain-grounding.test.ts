@@ -31,6 +31,30 @@ test('moving migration creatures retain their motion while following each local 
   assert.equal(count,540);
 });
 
+test('a footprint across four index cells keeps the neighboring ledge separate from center support', () => {
+  const spaceId = 'wildz.space.outer.v1' as const;
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0);
+  const ridge = (id: string, x: number, y: number) => ({
+    id, siteKey: id, spaceId, center: { x, y, z: -16 }, halfExtents: { x: 2, y: 4, z: 2 },
+    columns: 2, rows: 2,
+    nodes: [[-2,-2],[2,-2],[-2,2],[2,2]].map(([dx,dz]) => ({
+      x: x + dx!, z: -16 + dz!, baseY: 0, topY: y + dx! * .5
+    }))
+  });
+  const slope = ridge('slope', -16, 10);
+  const ledge = ridge('ledge', -13.875, 15);
+  for (const mountainFields of [[slope, ledge], [ledge, slope]]) {
+    const site = runtime.prepareWildsSiteRuntime({ ...physical, mountainFields, surfaces: [], climbingLandmarks: [] });
+    for (const x of [-16.001, -16, -15.999]) {
+      const center = 10 + (x + 16) * .5;
+      assert.ok(Math.abs(runtime.wildsSiteRuntimeGroundY(site, spaceId, x, -16, -1) - center) < 1e-9);
+      const top = runtime.wildsMountainFootprintTop(site, spaceId, x, -16, .25);
+      assert.ok(Math.abs(top - (15 + (x + .25 - ledge.center.x) * .5)) < 1e-6);
+      assert.ok(Math.abs(runtime.wildsVisibleFootSupport(site, spaceId, x, -16, -1, center) - center) < 1e-9);
+    }
+  }
+});
+
 test('grove pollinators stay above their rotating mountain path and reset when the field leaves',()=>{
   const physical=admitWildsDiscoveryPhysicalNeighborhood(0,0),position={x:40,z:40};
   const field={id:'mountain:pollinators',siteKey:'pollinators',spaceId:'wildz.space.outer.v1' as const,

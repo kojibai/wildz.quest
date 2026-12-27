@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ClampToEdgeWrapping, RepeatWrapping, Vector3 } from 'three';
 import { drawWildsFauna, type WildsFaunaDraw } from '../src/features/play/wilds-fauna-model';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from '../src/features/play/wilds-nourishment-materials';
 import type { WildsAnimalSpecies } from '../src/features/play/wilds-animal-ecology';
@@ -33,6 +34,32 @@ test('fruit has a stem dimple and locally generated skin, while leaves have curv
       assert.ok(new Set(texture.image.data).size>20);texture.dispose();
     }
   } finally {apple.dispose();leaf.dispose();}
+});
+
+test('orchard highlights cross the UV seam and both poles without splitting the surface', () => {
+  const apple = createWildsAppleGeometry();
+  try {
+    const n = apple.getAttribute('normal'), uv = apple.getAttribute('uv');
+    const {widthSegments: w, heightSegments: h} = apple.parameters;
+    const a = new Vector3(), b = new Vector3();
+    for (let y=0; y<=h; ++y) {
+      const left = y*(w+1);
+      a.fromBufferAttribute(n,left);
+      b.fromBufferAttribute(n,left+w);
+      assert.ok(a.distanceTo(b)<1e-6);
+      assert.ok(Math.abs(a.length()-1)<1e-6);
+      assert.ok(uv.getX(left+w)-uv.getX(left)>.99);
+      if (y===0 || y===h) for (let i=0; i<=w; i++) {
+        assert.equal(n.getY(left+i), y===0 ? 1 : -1);
+      }
+    }
+  } finally { apple.dispose(); }
+  for (const kind of ['coat','leaf','fruit'] as const) {
+    const texture = createWildsNourishmentTexture(kind);
+    assert.equal(texture.wrapS,kind==='leaf' ? ClampToEdgeWrapping : RepeatWrapping);
+    assert.equal(texture.wrapT,ClampToEdgeWrapping);
+    texture.dispose();
+  }
 });
 
 function livingPose(species: WildsAnimalSpecies, time: number, radius: number) {

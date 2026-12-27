@@ -53,7 +53,12 @@ export function createWildsFoliageBreeze() {
           // highlight broadens along with the needles at a distance.
           float wax = thin * smoothstep(.16,.76,sampledDiffuseColor.g);
           float grazingLeaf = 1. - min(1.,abs(dot(leafEye, normal)));
-          float sheen = grazingLeaf * grazingLeaf * wax * max(0.,dot(normal,sun));
+          // The brighter side of a folded blade catches a narrow rim.
+          // Preserve soft skylight on the shadow side of the leaf.
+          float faceLight = max(0.,dot(normal,sun));
+          float sheen = grazingLeaf * grazingLeaf * wax * faceLight;
+          float scatter = edge * thin * (1.-faceLight) * grazingLeaf;
+          outgoingLight += reflectedLight.indirectDiffuse * vec3(.36,.51,.29) * scatter;
           outgoingLight += directionalLights[0].color * vec3(.047,.062,.046) * sheen;
           transmitted *= 1. + .67 * edge + .31 * wax;
           outgoingLight += transmitted * thin * edge * .11;

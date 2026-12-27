@@ -124,6 +124,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       float quartz = smoothstep(.21,.83,lip) * (1. - oxide) * (1. - seep);
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.59,.52),.43*quartz);
       float lichenRim = 4. * lichen * (1. - lichen);
+      // Moss gathers along the shaded side of the mineral ledge.
+      // Its soft margin breaks up the bright quartz without new samples.
+      float cushion = lichenRim * (1.-quartz) * fissure;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.052,.116,.023)*(.78+mineral),.57*cushion);
       // Oxide stains collect just below the exposed lip of each stratum.
       float stain = oxide * (1. - lichen) * (1. - up) * (fissure + .45*lip);
       // Iron-rich grains leave a recessed ochre band beside exposed
@@ -140,7 +144,7 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = shader => {
       roughnessFactor = mix(roughnessFactor,.27,quartz);
       roughnessFactor = mix(roughnessFactor,.39,seep);
       roughnessFactor = mix(roughnessFactor,.94,crust);
-      roughnessFactor = mix(roughnessFactor,.87,lichenRim);
+      roughnessFactor = mix(roughnessFactor,.87+.09*cushion,lichenRim);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

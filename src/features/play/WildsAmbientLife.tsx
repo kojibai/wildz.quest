@@ -96,7 +96,8 @@ function writeAmbientInstances(
     let startle = passing;
     let origin;
     if (flight && field) {
-      for (const passage of field.passages) {
+      for (let i=0; i<field.passages.length; i++) {
+        const passage = field.passages[i]!;
         const lift = wildsPassingBirdResponse(passage, worldX, rawWorldY, worldZ);
         if (lift > startle) { startle=lift; origin=passage; }
       }

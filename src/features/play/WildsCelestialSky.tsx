@@ -51,6 +51,11 @@ void main() {
     float cover = smoothstep(.46, .74, density) * smoothstep(.005, .11, ray.y);
     vec3 vapor = mix(uHorizon, uZenith, .48) * .69 + uGlow * (.37 + halo * .52);
     sky = mix(sky, vapor, cover * (.6 - .36 * uNight));
+    // High clouds scatter the solar halo along their thin fringes.
+    // Cool the dense cores using the same three density samples.
+    float fringe = 4. * cover * (1. - cover);
+    sky += uGlow * fringe * (.075 + .74*halo) * (1.-uNight);
+    sky *= 1. - vec3(.13,.094,.046) * cover * cover * (1.-.68*halo);
   }
   gl_FragColor = vec4(sky, 1.);
   #include <tonemapping_fragment>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { createLakeMirror } from "../src/features/play/wilds-lake-mirror";
+import { createLakeMirror, prepareLakeLocations } from "../src/features/play/wilds-lake-mirror";
 import { primeLakeSurface } from "../src/features/play/wilds-water-surface";
 import { createHollowGlass, createHollowBloom } from "../src/features/play/wilds-settlement-finish";
 import { createWildsTerrainPatchStream } from "../src/features/play/wilds-terrain-stream";
@@ -167,6 +167,45 @@ test("instanced grass follows the displayed meadow through a tile shift and clea
   mesh.dispose();
   mesh.geometry.dispose();
   mesh.material.dispose();
+});
+
+test("lake location discovery yields between variants and stops at stale or lost programs", () => {
+  for (const mode of ["normal","lost","replaced","cancelled","released","null","pending"]) {
+    const material = new THREE.ShaderMaterial();
+    const queue: Array<() => void> = [];
+    let reads = 0, probes = 0, lost = false;
+    const owner = () => ({program: {}, usedTimes: 1, getUniforms() { reads++; }});
+    const bank = owner(), canopy = owner();
+    const state = {programs: new Map([["bank", bank], ["canopy", canopy]])};
+    const gl = {
+      properties: new Map([[material,state]]), info: { programs: [bank,canopy] },
+      extensions: {get: () => ({COMPLETION_STATUS_KHR: 0x91b1})},
+      getContext: () => ({isContextLost: () => lost, getProgramParameter(handle: object, status: number) {
+        assert.equal(status,0x91b1);
+        assert.equal(handle,reads || (probes > 0 && (mode==="replaced" || mode==="released")) ? bank.program : canopy.program);
+        probes++;
+        return mode==="null" ? null : mode!=="pending" && probes>1;
+      }})
+    };
+    const stop = prepareLakeLocations(gl as unknown as THREE.WebGLRenderer, material,
+      run => { queue.push(run); return () => {}; });
+    assert.equal(probes,0);
+    queue.shift()!();
+    assert.equal(reads,0);
+    if (mode==="lost") lost = true;
+    if (mode==="replaced") canopy.program = {};
+    if (mode==="cancelled") stop!();
+    if (mode==="released") state.programs.delete("canopy");
+    for (let i=0; queue.length && i<12; i++) {
+      const previous = reads;
+      queue.shift()!();
+      assert.ok(reads-previous<=1);
+    }
+    assert.equal(queue.length,0);
+    assert.equal(reads,mode==="normal" ? 2 : mode==="replaced" || mode==="released" ? 1 : 0);
+    assert.equal(probes,mode==="normal" ? 3 : mode==="pending" ? 8 : mode==="replaced" || mode==="released" ? 2 : 1);
+    material.dispose();
+  }
 });
 
 test("parallel mirror compilation happens once on a recovered frame and releases its target", () => {

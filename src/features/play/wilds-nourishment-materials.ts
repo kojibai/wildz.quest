@@ -13,16 +13,26 @@ export function createWildsNourishmentTexture(kind: 'coat' | 'fruit' | 'leaf') {
       const comb = x * Math.PI / 32 + .15*Math.sin(.13*y) + .04*Math.sin(.37*y+.29*x);
       const tuft = Math.sin(9*comb+.17*y);
       const hair = Math.sin(27*comb+.09*y+tuft);
-      grain = .85+.14*(noise-.5)+.07*hair+.048*tuft;
+      // Pale tips stand out where locks part, over a darker undercoat.
+      const parting = Math.max(0,-tuft-.38);
+      const tips = Math.max(0,hair-.5)*noise;
+      grain = .85+.14*(noise-.5)+.07*hair+.048*tuft-.13*parting+.18*tips;
       warmth = .032*tuft;
     } else if (kind === 'fruit') {
       const freckle = noise > .965 ? .095 : 0;
-      const blush = Math.sin(x*.19635+.33*Math.sin(y*.14));
-      grain = .78+.11*noise+.115*y/63+.045*blush+freckle;
-      warmth = .065*blush+.09*freckle;
+      const angle = (x+.5)*Math.PI/32;
+      const blush = Math.sin(2*angle+.33*Math.sin(y*.14));
+      // Fine longitudinal streaks fade into russet skin at the stem.
+      const streak = Math.sin(17*angle+1.6*blush+.06*y);
+      const stem = Math.max(0,(y-50)/13) ** 2;
+      grain = .78+.11*noise+.115*y/63+.045*blush+freckle+.049*streak-.23*stem;
+      warmth = .065*blush+.09*freckle+.086*stem;
     } else {
       const curl = Math.sin(rib*.33-y*.21);
-      grain = .57+noise*.115+y*.0034+(rib<1.5 ? .23 : veins ? .095 : 0)+(x<32 ? .06 : 0)+.035*curl;
+      const fold = Math.max(0,1-Math.abs(rib-2.5)*.6);
+      const branches = Math.max(0,Math.sin(rib*.91+y*.68+curl)-.58);
+      grain = .57+noise*.115+y*.0034+(rib<1.5 ? .23 : veins ? .095 : 0)+(x<32 ? .06 : 0)+.035*curl
+        -.127*fold+.16*branches;
       warmth = .09*y/63;
     }
     pixels[i]=Math.min(255,Math.round(255*(grain+warmth)));
@@ -31,6 +41,7 @@ export function createWildsNourishmentTexture(kind: 'coat' | 'fruit' | 'leaf') {
     pixels[i+3]=255;
   }
   const texture = new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat);
+  if (kind !== 'leaf') texture.wrapS = THREE.RepeatWrapping;
   texture.colorSpace=THREE.SRGBColorSpace; texture.generateMipmaps=true;
   texture.minFilter=THREE.LinearMipmapLinearFilter; texture.magFilter=THREE.LinearFilter; texture.needsUpdate=true;
   return texture;
@@ -43,7 +54,25 @@ export function createWildsAppleGeometry() {
     const dimple=Math.max(0,(Math.abs(y)-.75)/.25)*.16;
     positions.setXYZ(i,x*shoulder,y*.94-Math.sign(y)*dimple,z*shoulder);
   }
-  geometry.computeVertexNormals(); geometry.computeBoundingSphere(); return geometry;
+  geometry.computeVertexNormals();
+  // SphereGeometry splits the longitude for UVs and duplicates each pole.
+  // Rejoin only the shading normals so the wax highlight crosses the seam.
+  const normals = geometry.getAttribute('normal');
+  const {widthSegments, heightSegments} = geometry.parameters;
+  const stride = widthSegments+1;
+  const n = new THREE.Vector3(), other = new THREE.Vector3();
+  for (let row=1; row<heightSegments; row++) {
+    const left = row*stride, right = left+widthSegments;
+    n.fromBufferAttribute(normals,left).add(other.fromBufferAttribute(normals,right)).normalize();
+    normals.setXYZ(left,n.x,n.y,n.z);
+    normals.setXYZ(right,n.x,n.y,n.z);
+  }
+  for (let x=0; x<stride; x++) {
+    normals.setXYZ(x,0,1,0);
+    normals.setXYZ(heightSegments*stride+x,0,-1,0);
+  }
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 export function createWildsFoodLeafGeometry() {
   // Four folded panels share a raised midrib. Keep the same eight

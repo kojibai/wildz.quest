@@ -220,6 +220,11 @@ function displayVariant(mesh: import("three").Mesh, material: import("three").Ma
 // for a single paint. Never change visibility, transforms or picking.
 function firstUseKind(mesh: Object3D) {
   if (mesh.name === "visiting-wildlife" || mesh.name === "wilds-contact-particles") return "locations";
+  // Drei Sparkles are Points, including the off-camera clue emitters.
+  // Warm their linked program without exposing a clue or drawing a particle.
+  const points = mesh as import("three").Points;
+  if (points.isPoints && points.geometry.hasAttribute("noise")
+    && points.geometry.hasAttribute("speed") && points.geometry.hasAttribute("opacity")) return "locations";
   if (mesh.parent?.name === "root-arch" || mesh.parent?.name === "spring-landmark"
     || mesh.name.startsWith("waterfall-water:")) return "landmark";
 }

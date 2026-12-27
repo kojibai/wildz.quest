@@ -1,6 +1,48 @@
 import * as THREE from "three";
 import { GROUND_CLEARANCE } from "./wilds-natural-form";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION as sea } from "./wilds-terrain-authority";
+import { scheduleAfterPaint } from "./schedule-after-paint";
+
+type MirrorProgram = NonNullable<THREE.WebGLRenderer["info"]["programs"]>[number];
+
+// compile() leaves Three's first uniform and attribute lookups until the
+// camera sees water. Resolve the bank and canopy one paint apart without
+// binding a framebuffer or drawing a reflection outside the view.
+export function prepareLakeLocations(gl: THREE.WebGLRenderer, material: THREE.Material,
+  schedule: (run: () => void) => () => void = scheduleAfterPaint) {
+  const generation = gl.info?.programs;
+  if (!generation || !gl.properties.has(material)) return;
+  const state = gl.properties.get(material) as { programs?: Map<string, MirrorProgram> };
+  const programs = state.programs;
+  if (!programs?.size) return;
+  const extension = gl.extensions.get("KHR_parallel_shader_compile") as KHR_parallel_shader_compile | null;
+  if (!extension) return;
+  const context = gl.getContext();
+  const entries = Array.from(programs, ([key, owner]) => ({ key, owner, handle: owner.program }));
+  let cancelled = false, retries = 0;
+  let cancel: () => void;
+  const run = () => {
+    if (cancelled || (typeof document !== "undefined" && document.hidden)
+      || gl.info.programs !== generation || context.isContextLost()
+      || !gl.properties.has(material) || gl.properties.get(material) !== state || state.programs !== programs) return;
+    const { key, owner, handle } = entries[entries.length - 1]!;
+    if (handle && programs.get(key) === owner && owner.program === handle
+      && owner.usedTimes > 0 && generation.includes(owner)) {
+      const ready = context.getProgramParameter(handle, extension.COMPLETION_STATUS_KHR);
+      if (ready == null) return;
+      if (!ready) {
+        if (++retries < 8) cancel = schedule(run);
+        return;
+      }
+      owner.getUniforms();
+    }
+    entries.pop();
+    retries = 0;
+    if (entries.length) cancel = schedule(run);
+  };
+  cancel = schedule(run);
+  return () => { cancelled = true; cancel(); };
+}
 
 // Project the actual graded shoreline and a low-poly canopy into lake space.
 // The image and its projector stay together between updates. The water samples
@@ -14,6 +56,7 @@ export function createLakeMirror() {
   const frustum = new THREE.Frustum();
   const bounds = new THREE.Box3();
   let pass: ReturnType<typeof createPass> | undefined;
+  let stopPreparation: (() => void) | undefined;
   let ground: THREE.BufferGeometry | undefined;
   let groundPositions: ArrayLike<number> | undefined;
   let due = 0, time = 0, recovery = 0;
@@ -46,6 +89,7 @@ export function createLakeMirror() {
       } finally {
         gl.setRenderTarget(null);
       }
+      stopPreparation = prepareLakeLocations(gl, pass.bank.material);
       due = time + .1;
     }
     strength.value = THREE.MathUtils.damp(strength.value, ground && map.value && time >= recovery ? 1 : 0, 8, dt);
@@ -125,6 +169,8 @@ export function createLakeMirror() {
     }
   }
   function dispose() {
+    stopPreparation?.();
+    stopPreparation = undefined;
     pass?.target.dispose();
     pass?.bank.material.dispose();
     pass?.canopy.geometry.dispose();
