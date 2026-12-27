@@ -1,0 +1,59 @@
+import { WebGLRenderer, type WebGLRendererParameters } from 'three';
+
+// Fiber also accepts an offscreen event target. Both game surfaces use DOM canvases.
+type Options = Omit<WebGLRendererParameters, 'canvas'> & { canvas: EventTarget };
+const starting = new WeakMap<EventTarget, Promise<WebGLRenderer>>();
+
+function waitForRestore(canvas: EventTarget, failure: Error) {
+  return new Promise<void>((resolve, reject) => {
+    // Three has detached the failed constructor. Opt into restoration even
+    // when the browser dispatches the loss in a later task.
+    const lost = (event: Event) => event.preventDefault();
+    const cleanup = () => {
+      clearTimeout(timer);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
+    };
+    const restored = () => {
+      cleanup();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(failure);
+    }, 4000);
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', restored);
+  });
+}
+
+async function construct(options: Options) {
+  const { canvas } = options;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return new WebGLRenderer(options as WebGLRendererParameters);
+    } catch (failure) {
+      if (!(failure instanceof Error) || attempt >= 2) throw failure;
+      if (failure.name === 'WebGLContextLostError') await waitForRestore(canvas, failure);
+      else if (failure.name === 'WebGLPrecisionUnavailableError') await new Promise(requestAnimationFrame);
+      else throw failure;
+      if ('isConnected' in canvas && !canvas.isConnected) throw new DOMException('Canvas unmounted', 'AbortError');
+    }
+  }
+}
+
+// A resize may re-enter Fiber.configure while the first call awaits the GPU.
+// Share startup only. After handoff Three and WildsGraphicsLifecycle own loss.
+export function createWorldRenderer(options: Options) {
+  const existing = starting.get(options.canvas);
+  if (existing) return existing;
+  const pending = construct(options);
+  starting.set(options.canvas, pending);
+  const clear = () => starting.delete(options.canvas);
+  void pending.then(clear, clear);
+  return pending;
+}
+
+export function createAtlasRenderer(options: Options) {
+  return createWorldRenderer({ ...options, logarithmicDepthBuffer: true });
+}

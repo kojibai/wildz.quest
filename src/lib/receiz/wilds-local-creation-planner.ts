@@ -227,17 +227,18 @@ function intentFor(text: string): Intent | null {
 }
 const smallCounts: Readonly<Record<string, number>> = Object.freeze({ zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 });
 const countTens: Readonly<Record<string, number>> = Object.freeze({ twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 });
+const countWords = `(?:${Object.keys(countTens).join('|')})(?:[ -](?:${Object.keys(smallCounts).filter(word => smallCounts[word] > 0 && smallCounts[word] < 10).join('|')}))?|${Object.keys(smallCounts).join('|')}`;
+function readPartCount(text: string, label: string, subject: string) {
+  const match = text.match(new RegExp(`(?<![\\w.])-?(?:\\d+(?:\\.\\d+)?|\\.\\d+|${countWords})[ -]*(?:${label})\\b`));
+  if (!match) return undefined;
+  const token = match[0].replace(new RegExp(`[ -]*(?:${label})$`), '').trim();
+  const normalized = token.replace(/-/g, ' '), [tens, unit] = normalized.split(' ');
+  const count = smallCounts[normalized] ?? (countTens[tens] !== undefined ? countTens[tens] + (smallCounts[unit] || 0) : Number(token));
+  if (!Number.isSafeInteger(count) || count < 1) unsupported(subject + ' counts must be positive whole numbers.');
+  return count;
+}
 function buildingCounts(text: string) {
-  const read = (label: string) => {
-    const words = `(?:${Object.keys(countTens).join('|')})(?:[ -](?:${Object.keys(smallCounts).filter(word => smallCounts[word] > 0 && smallCounts[word] < 10).join('|')}))?|${Object.keys(smallCounts).join('|')}`;
-    const match = text.match(new RegExp(`(?<![\\w.])-?(?:\\d+(?:\\.\\d+)?|\\.\\d+|${words})[ -]*(?:${label})\\b`));
-    if (!match) return undefined;
-    const token = match[0].replace(new RegExp(`[ -]*(?:${label})$`), '').trim();
-    const normalized = token.replace(/-/g, ' '), [tens, unit] = normalized.split(' ');
-    const count = smallCounts[normalized] ?? (countTens[tens] !== undefined ? countTens[tens] + (smallCounts[unit] || 0) : Number(token));
-    if (!Number.isSafeInteger(count) || count < 1) unsupported('Room and floor counts must be positive whole numbers.');
-    return count;
-  };
+  const read = (label: string) => readPartCount(text, label, 'Room and floor');
   const mansion = /\b(mansions?|manors?)\b/.test(text);
   const floors = read('floors?|storeys?|stories|story') ?? (/\b(?:multiple|multi)[ -]*(?:floors?|storeys?|stories|story)\b/.test(text) || mansion ? 2 : 1);
   const rooms = read('rooms?') ?? (mansion ? 10 : floors > 1 ? floors * 2 : /\bmultiple rooms\b/.test(text) ? 4 : 1);
@@ -358,7 +359,8 @@ function coveredDeck(
   depth: number,
   height: number,
   floor: number,
-  room?: CreationNode
+  room?: CreationNode,
+  finish?: { base?: string; rafters?: number }
 ): CreationNode[] {
   const attached = !!room;
   if (width < 2.4 || depth < (attached ? 1.1 : 2.4) || height - floor < 2.25 || width > 16 || depth > 16 || height > 8)
@@ -368,7 +370,8 @@ function coveredDeck(
   const z = room ? -(room.shape.depth + depth) / 2 : 0;
   const deck = node(id, box(width, floor, depth), material, { x: 0, y: 0, z }, room?.id ?? null, room ? [room.id] : []);
   const parts = [deck];
-  const beamY = height - 0.3;
+  const rafters = finish?.rafters;
+  const beamY = height - (rafters ? 0.36 : 0.3);
   const beams: string[] = [];
   for (const end of attached ? [-1] : [-1, 1]) {
     const prefix = id + (end < 0 ? '-front' : '-rear'),
@@ -377,7 +380,12 @@ function coveredDeck(
     for (const side of [-1, 1]) {
       const post = prefix + (side < 0 ? '-left' : '-right');
       const x = side * (width / 2 - 0.16);
-      parts.push(node(post, box(0.16, beamY - floor, 0.16), material, { x, y: floor, z: innerZ }, id, [id]));
+      const base = finish?.base;
+      const foot = base ? floor + 0.24 : floor;
+      if (base) parts.push(node(post + '-base', box(0.28, 0.24, 0.28), base, { x, y: floor, z: innerZ }, id, [id]));
+      parts.push(
+        node(post, box(0.16, beamY - foot, 0.16), material, { x, y: foot, z: innerZ }, id, [base ? post + '-base' : id])
+      );
       posts.push(post);
       parts.push(node(post + '-cap', box(0.24, 0.1, 0.24), material, { x, y: beamY, z: innerZ }, id, [post]));
     }
@@ -415,6 +423,24 @@ function coveredDeck(
         );
       }
     }
+  if (rafters) {
+    // Each open rafter spans both transverse beams. No hidden solid roof.
+    const spacing = (width - 0.32) / (rafters - 1);
+    for (let i = 0; i < rafters; i++) {
+      const x = (i - (rafters - 1) / 2) * spacing;
+      parts.push(
+        node(
+          'pavilion-rafter-' + (i + 1),
+          box(Math.min(0.11, spacing * 0.55), 0.14, depth + 0.46),
+          material,
+          { x, y: beamY + 0.22, z: 0 },
+          id,
+          beams
+        )
+      );
+    }
+    return parts;
+  }
   if (room) beams.push(room.id);
   parts.push(
     node(
@@ -519,24 +545,54 @@ function composition(intent: Intent, request: DesignRequest, text: string): Crea
         })
       )
     );
-    return [
-      ...legs,
+    const seat = node(
+      'chair',
+      box(width, 0.05, depth),
+      material,
+      { x: 0, y: 0.42, z: 0 },
+      null,
+      legs.map((p) => p.id)
+    );
+    const z = depth / 2 - 0.03;
+    if (!request.design.detailed && !/\bslatted\b/.test(text))
+      return [
+        ...legs,
+        seat,
+        node('chair-back', box(width - 0.04, height - 0.47, 0.045), material, { x: 0, y: 0.47, z }, null, ['chair']),
+      ];
+    const uprights = [-1, 0, 1].map((side, i) =>
       node(
-        'chair',
-        box(width, 0.05, depth),
+        'chair-upright-' + (i + 1),
+        box(side ? 0.05 : 0.065, height - 0.54, 0.042),
         material,
-        { x: 0, y: 0.42, z: 0 },
+        { x: side * (width / 2 - 0.05), y: 0.47, z },
         null,
-        legs.map((p) => p.id)
-      ),
-      node('chair-back', box(width - 0.04, height - 0.47, 0.045), material, { x: 0, y: 0.47, z: depth / 2 - 0.03 }, null, [
-        'chair',
-      ]),
-    ];
+        ['chair']
+      )
+    );
+    const rail = node(
+      'chair-back',
+      box(width - 0.02, 0.07, 0.06),
+      material,
+      { x: 0, y: height - 0.07, z },
+      null,
+      uprights.map((p) => p.id)
+    );
+    return [...legs, seat, ...uprights, rail];
   }
   if (intent === 'pavilion') {
     const dim = dimensions(text);
-    return coveredDeck('pavilion', materialFor(text, request), dim.width ?? 5, dim.depth ?? 4.5, dim.height ?? 3, 0.12);
+    const width = dim.width ?? 5;
+    const footing = /\b(?:(stone|timber|hay)\s+)?(?:post )?(?:bases?|footings?|shoes?)\b/.exec(text);
+    const material = materialFor(footing ? text.replace(footing[0], '') : text, request);
+    const base = footing?.[1] ?? (request.design.detailed || footing ? material : undefined);
+    const rafters = /\b(?:slatted|slats|rafters)\b/.test(text)
+      ? (readPartCount(text, '(?:evenly spaced )?(?:roof )?(?:slats|rafters)', 'Roof rafter') ??
+        Math.min(24, Math.ceil(width / 0.52) + 1))
+      : undefined;
+    if (rafters !== undefined && (rafters < 2 || rafters > 24))
+      unsupported('Choose between 2 and 24 rafters for the open roof.');
+    return coveredDeck('pavilion', material, width, dim.depth ?? 4.5, dim.height ?? 3, 0.12, undefined, { base, rafters });
   }
   if (intent === 'stone-wall' || intent === 'timber-deck') {
     const wall = intent === 'stone-wall',
@@ -588,6 +644,9 @@ function arrange(
       if (!type) unsupported('Name each part to place, such as a bench, arch, table or planter.', true);
       if (material && !/\b(timber|stone|hay)\b/.test(clause)) clause = material + ' ' + clause;
       if (type === 'bench' || type === 'table') {
+        // A specified length describes the seating run when no separate
+        // width was given. A bare "long" is still only a preference.
+        if (!/\b(?:width|wide)\b/.test(clause)) clause = clause.replace(/(\d(?:\s*(?:m|metres?|meters?))?\s+)long\b/, '$1wide');
         if (!dimensions(clause).width) {
           if (width) clause += ' ' + width + ' m wide';
           else if (/\blong\b/.test(clause)) clause += ' 2.4 m wide';

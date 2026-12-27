@@ -151,3 +151,76 @@ test('a dining set interprets an explicit chair count as facing rows with indepe
     for (const b of solids) if (a.id < b.id) assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
   assert.throws(() => plan('Make a table 1m wide with six chairs'), /longer table/);
 });
+
+test('nested descriptions introduce their own supports before the placed objects', () => {
+  const { find, d } = plan('Arrange six matching chairs around a stone dining table under a 6 by 5 timber pergola');
+  assert.equal(find('table').material, 'stone');
+  assert.equal(find('table-left').parentId, 'pavilion');
+  assert.equal(find('chair-6').material, 'stone');
+  assert.equal(find('chair-6').parentId, 'pavilion');
+  assert.equal(find('pavilion').shape.width, 6);
+  assert.ok(find('table').shape.width >= 1.95);
+  assert.equal(d.nodes.filter((n) => /^chair(-\d+)?$/.test(n.id)).length, 6);
+  const stacked = plan('Set a 0.6 x 0.6 x 1 timber pillar atop a 2 x 2 x 0.4 stone plinth');
+  assert.equal(stacked.find('cylinder').parentId, 'box');
+  assert.equal(stacked.find('cylinder').pose.position.y, 0.4);
+  assert.equal(stacked.find('box').material, 'stone');
+  const pair = plan('Put a stone arch between two timber planters');
+  assert.equal(pair.find('garden').pose.position.x, -pair.find('garden-2').pose.position.x);
+  assert.ok(pair.find('garden').pose.position.x < 0);
+});
+
+test('slatted shade, raised post shoes and open chair backs have real clearance and supports', () => {
+  const { d, find, chunks } = plan(
+    'Build a realistic 6 x 5 x 3 wooden pergola with nine rafters and stone footings.\n' +
+      'A 2.4 m wide timber dining table\nThree matching chairs on each side'
+  );
+  assert.equal(find('pavilion').material, 'timber');
+  assert.equal(find('pavilion-front-left-base').material, 'stone');
+  assert.deepEqual(find('pavilion-front-left').supports, ['pavilion-front-left-base']);
+  assert.equal(d.nodes.filter((n) => n.id.startsWith('pavilion-rafter-')).length, 9);
+  assert.ok(!d.nodes.some((n) => n.id === 'pavilion-roof'));
+  assert.deepEqual(find('pavilion-rafter-5').supports, ['pavilion-front-beam', 'pavilion-rear-beam']);
+  assert.equal(find('pavilion-rafter-5').pose.position.x, 0);
+  assert.equal(find('chair-back-6').supports.length, 3);
+  assert.equal(find('chair-6').pose.position.z, -find('chair-5').pose.position.z);
+  assert.ok(chunks.every((c) => c.positions.length / 3 <= 2730));
+  const solids = chunks.flatMap((c) => c.solids);
+  for (const a of solids)
+    for (const b of solids) if (a.id < b.id) assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
+});
+
+test('dining shorthand respects explicit counts, sizing, exclusions and limits', () => {
+  const { find } = plan('A timber dining table for six');
+  assert.equal(find('chair-6').material, 'timber');
+  assert.equal(plan('A dining table flanked by two matching benches').find('bench-2').shape.width, 1.2);
+  assert.equal(plan('A long table surrounded by four chairs').find('chair-4').pose.yaw, 0);
+  assert.throws(() => plan('A table for six with two chairs'), /count/);
+  assert.throws(() => plan('A table for six without chairs'), /exclusion/);
+  assert.throws(() => plan('A table with seven chairs on each side'), /12 copies/);
+  assert.throws(() => plan('A pergola with 90 rafters'), /rafters/);
+  assert.throws(() => plan('A table between three benches'), /two/);
+});
+
+test('the proposal worker keeps a multiline build usable offline and after a cold reopen', async () => {
+  const message = 'A 6 by 5 timber pergola with twenty-one rafters\nA 2.8 metre long table\nFour matching chairs on each side';
+  const result = await runCreationProposal(
+    input(message),
+    { localOnly: true, cards: [], lots: [], cardAdmissions: {} },
+    signal,
+    async () => {
+      throw Error('unexpected fetch');
+    }
+  );
+  assert.ok(result.status === 'proposed' && 'definition' in result.proposal);
+  const reopened = JSON.parse(JSON.stringify(result.proposal.definition));
+  const preview = compileCreation(reopened, context);
+  assert.ok(preview.status === 'ready' && verifyCreationPlan(preview.plan));
+  const { find, d } = plan(message);
+  assert.equal(d.digest, reopened.digest);
+  assert.equal(find('table').shape.width, 2.8);
+  assert.equal(find('table').shape.depth, 0.8);
+  assert.equal(find('chair-8').parentId, 'pavilion');
+  assert.equal(d.nodes.filter((n) => n.id.startsWith('pavilion-rafter-')).length, 21);
+  assert.throws(() => plan('A timber pergola with twenty-five rafters'), /rafters/);
+});

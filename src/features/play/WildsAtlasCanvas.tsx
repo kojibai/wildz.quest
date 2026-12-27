@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createAtlasRenderer } from "./graphics-startup";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { nearbyAtlasDiscoveries } from "./wilds-atlas-discoveries";
 import type {WildsExplorationAtlas} from "./wilds-exploration-atlas";
@@ -193,7 +194,7 @@ export function WildsAtlasCanvas({
         dpr={qualityProfile.dpr}
         resize={{ debounce: 0, scroll: false }}
         frameloop={!active || graphicsLost ? "never" : reducedMotion ? "demand" : "always"}
-        gl={{ antialias: true, powerPreference: "high-performance", logarithmicDepthBuffer: true }}
+        gl={createAtlasRenderer}
         onCreated={({ gl }) => {
           // Shader log reads synchronize the GPU on first use, as in the world.
           gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";

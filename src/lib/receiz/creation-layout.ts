@@ -44,26 +44,82 @@ const object =
 const relation =
   /\b(?:to (?:the )?)?(left of|right of|behind|in front of|beside|next to|on top of|atop|on|inside|under)\s+(?:the |my |that )?(it|this|table|chair|bench|box|cylinder|pavilion|cabin|house|home|shelter|room|deck|arch|porch|wall|storage)\b/;
 const repeated =
-  /(?<![\w.\-])(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|pair of)\s+(?:(?:small|large|long|matching|identical|timber|stone|raised|wooden|garden|dining|picnic)\s+)*(?:bench|chair|table|garden|box|arch|cylinder|ellipsoid|sphere|storage|bed)\b/;
+  /(?<![\w.\-])(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|pair of)\s+(?:(?:small|large|long|slatted|matching|identical|timber|stone|raised|wooden|garden|dining|picnic)\s+)*(?:bench|chair|table|garden|box|arch|cylinder|ellipsoid|sphere|storage|bed)\b/;
 const either = /\b(?:flanking|(?:either|each|both) side[s]?)\b/;
 const home = /\b(?:house|home|cabin|shelter|room|mansion|hut|manor)s?\b/;
-type Part = { text: string; kind: string; count: number; direction?: string; reference?: string };
+type Part = { text: string; kind: string; count: number; minimumWidth?: number; direction?: string; reference?: string };
 function phrase(text: string): Part | undefined {
   const match = relation.exec(text);
   if (match) text = text.replace(match[0], ' ');
   const kind = object.exec(text)?.[1];
   if (!kind) return;
   const countWord = repeated.exec(text.replace(/(?:\d+(?:\.\d+)?\s*m?\s*(?:by|x|×)\s*){1,2}\d+(?:\.\d+)?\s*m?/g, ' '))?.[1];
-  const count = countWord
-    ? countWord === 'pair of'
-      ? 2
-      : (counts[countWord] ?? Number(countWord))
-    : either.test(text)
-      ? 2
-      : 1;
+  let count = countWord ? (countWord === 'pair of' ? 2 : (counts[countWord] ?? Number(countWord))) : either.test(text) ? 2 : 1;
+  if (countWord && /\b(?:each|either) (?:long )?side\b/.test(text)) count *= 2;
   if (!Number.isInteger(count) || count < 1 || count > 12)
     unsupported('Use up to 12 copies per group and positive whole counts.');
   return { kind, count, text, direction: match?.[1], reference: match?.[2] };
+}
+
+// Only an indefinite article introduces a new anchor. Definite references
+// ("on the table", "behind it") still resolve against earlier groups.
+const introduced =
+  /\b(?:to (?:the )?)?(around|on top of|atop|on|inside|under|beside|next to|behind|in front of|left of|right of|on each side of|flanking)\s+(?=an?\s)/;
+const seating =
+  /\btable\s+(?:for|seating|that seats|to seat)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/;
+function expandClause(clause: string): Part[] {
+  const pair = /\b(between|flanked by|surrounded by)\b/.exec(clause);
+  if (pair) {
+    const center = phrase(clause.slice(0, pair.index));
+    const sides = phrase(clause.slice(pair.index + pair[0].length));
+    if (!center || !sides || (pair[1] !== 'surrounded by' && sides.count !== 2))
+      unsupported('Describe a center object and two matching objects on opposite sides.');
+    if (pair[1] === 'surrounded by' && (center.kind !== 'table' || sides.kind !== 'chair'))
+      unsupported('For surrounding seating, specify a table and the number of chairs.');
+    if (pair[1] !== 'surrounded by') sides.text += ' flanking';
+    sides.reference = center.kind;
+    return [center, sides];
+  }
+  const parts: Part[] = [];
+  for (let match = introduced.exec(clause); match; match = introduced.exec(clause)) {
+    const part = phrase(clause.slice(0, match.index));
+    if (!part) break;
+    const relation = match[1];
+    if (relation === 'on each side of') part.count *= 2;
+    if (part.count > 12) unsupported('Use up to 12 copies per group.');
+    if (!['around', 'flanking', 'on each side of'].includes(relation)) part.direction = relation;
+    if (relation === 'flanking') part.text += ' flanking';
+    parts.push(part);
+    if (parts.length > 24) unsupported('Use up to 24 objects per layout.');
+    clause = clause.slice(match.index + match[0].length);
+  }
+  const base = phrase(clause);
+  if (!parts.length) return base ? [base] : [];
+  if (!base) unsupported('Describe the object supporting this group.');
+  parts.push(base);
+  for (let i = 0; i < parts.length - 1; i++) parts[i].reference = parts[i + 1].kind;
+  return parts.reverse();
+}
+
+function fitSeating(parts: Part[]) {
+  const table = parts.find((p) => p.kind === 'table');
+  if (!table) return;
+  const places = seating.exec(table.text)?.[1];
+  let chairs = parts.find((p) => p.kind === 'chair' && !p.direction);
+  if (places) {
+    const count = counts[places] ?? Number(places);
+    if (count < 1 || count > 12) unsupported('Specify a seating count from one to twelve.');
+    if (chairs && chairs.count !== count) unsupported('The table capacity and chair count disagree.');
+    if (!chairs && !parts.some((p) => p.kind === 'bench')) {
+      chairs = { kind: 'chair', count, text: 'matching chair', reference: 'table' };
+      parts.splice(parts.indexOf(table) + 1, 0, chairs);
+    }
+  }
+  // Allow room for the requested settings only when the user left the
+  // table width open. Explicit widths still go through the clearance check.
+  if (chairs && chairs.count > 4) {
+    table.minimumWidth = Math.max(/\blong\b/.test(table.text) ? 2.4 : 0, Math.ceil(chairs.count / 2) * 0.65);
+  }
 }
 
 // The ordinary single-object path retains its grammar and does no layout work.
@@ -81,7 +137,12 @@ export function layoutParts(text: string): Part[] | undefined {
     /\b(?:and then|then|and|with|plus|including|also|featuring|include|add|put|place)\b|[,;]|\.(?!\d)/
   )) {
     if (!clause.trim()) continue;
-    const item = phrase(clause);
+    const expanded = expandClause(clause);
+    if (expanded.length > 1) {
+      parts.push(...expanded);
+      continue;
+    }
+    const item = expanded[0];
     const last = parts[parts.length - 1];
     // Ordinary home fittings stay scoped to the room. Exterior groupings
     // and repeated objects are placed individually.
@@ -101,6 +162,7 @@ export function layoutParts(text: string): Part[] | undefined {
       last.text += ' ' + clause;
     }
   }
+  fitSeating(parts);
   if (!parts.length || (parts.length === 1 && parts[0].count === 1)) return;
   if (parts.filter((p) => p.kind === 'pavilion' || home.test(p.text)).length > 1)
     unsupported('Place one main structure per layout. Add individual furnishings or a separate building next.', true);
@@ -171,7 +233,7 @@ export function composeLayout(
     const template = make(
       part.text,
       matching ? anchor?.root.material : undefined,
-      namedWidth ? Number(namedWidth[1]) : matching && part.kind === 'bench' ? anchor?.root.shape.width : undefined,
+      namedWidth ? Number(namedWidth[1]) : matching && part.kind === 'bench' ? anchor?.root.shape.width : part.minimumWidth,
       repeatedBeds
     );
     if (result.length + template.length * part.count > 128)
@@ -257,7 +319,7 @@ export function composeLayout(
         }
         if (interior && floor) {
           const inset = house ? (floor.shape.thickness || 0.1) + 0.035 : 0.38;
-          const roof = result.find((n) => n.id === 'pavilion-roof');
+          const roof = result.find((n) => n.id === 'pavilion-roof' || n.id === 'pavilion-rafter-1');
           const clearance = house ? floor.shape.height - 2 * inset : (roof?.pose.position.y ?? 0) - floor.shape.height - 0.23;
           if (
             Math.abs(pos.x) + size.w / 2 > floor.shape.width / 2 - inset ||

@@ -43,12 +43,18 @@ export function creationSurfaceAttributes(chunk: Pick<CreationChunk,'positions'|
       }
       if(corners!==15)continue;
       const width=Math.min(255,Math.max(1,Math.round(w*16))),height=Math.min(255,Math.max(1,Math.round(h*16)));
-      const post=timber && h>w && w<.36;
+      // Map both rails and posts along the grain. Offset adjacent cuts
+      // within a plank, without extra textures, shader passes or attributes.
+      const narrow=timber && Math.min(w,h)<.36 && Math.max(w,h)>.36;
+      const strip=narrow ? .014 + .15*((v/6|0)%6) : 0;
       for(let j=v;j<v+6;j++){
         const x=uv[j*2]-uMin,y=uv[j*2+1]-vMin;
         finish[j*4]=x>w*.5?255:0;finish[j*4+1]=y>h*.5?255:0;
         finish[j*4+2]=width;finish[j*4+3]=height;
-        if(post){uv[j*2]=y;uv[j*2+1]=.014+x/w*.116;}
+        if(narrow){
+          uv[j*2]=h>w?y:x;
+          uv[j*2+1]=strip+(h>w?x/w:y/h)*.116;
+        }
       }
       v+=3;
     }

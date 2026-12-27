@@ -1,0 +1,19 @@
+diff --git a/dist/react-three-fiber.esm.js b/dist/react-three-fiber.esm.js
+--- a/dist/react-three-fiber.esm.js
++++ b/dist/react-three-fiber.esm.js
+@@ -114 +114,5 @@
+-      run();
++      // A pending renderer can fail after navigation. Only the mounted
++      // canvas owns that failure and can forward it to its error boundary.
++      run().catch(error => {
++        if (canvasRef.current === canvas) setError(error);
++      });
+diff --git a/dist/events-b389eeca.esm.js b/dist/events-b389eeca.esm.js
+--- a/dist/events-b389eeca.esm.js
++++ b/dist/events-b389eeca.esm.js
+@@ -15621 +15621,4 @@
+-        const customRenderer = typeof glConfig === 'function' ? await glConfig(defaultProps) : glConfig;
++        const customRenderer = typeof glConfig === 'function' ? await glConfig(defaultProps) : glConfig;
++        // A concurrent configure can finish while the GPU is recovering.
++        // Keep its sized camera, scene and event owners on the shared renderer.
++        if (typeof glConfig === 'function') state = store.getState();

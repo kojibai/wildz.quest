@@ -72,6 +72,7 @@ import { PrepareCapsuleFinish } from "./CapsuleFinish";
 import { CaptureCapsule } from "./CaptureCapsule";
 import { createBattleMeterLayout } from "./battle-meter-layout";
 import { createContext, startTransition, Suspense, useDeferredValue, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
+import { createWorldRenderer } from "./graphics-startup";
 import { Canvas, events as createPointerEvents, flushSync as flushCanvas, useFrame, useThree } from "@react-three/fiber";
 import type { WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { Html, OrbitControls, Sparkles } from "@react-three/drei";
@@ -423,7 +424,7 @@ export function WildsWorldCanvas({
         // measurement. This full-screen stage needs its actual bounds immediately.
         resize={{ debounce: 0, scroll: false }}
         frameloop={!pageVisible || suspended || graphicsLost || !startupPrepared ? "never" : "always"}
-        gl={{ antialias: true, powerPreference: "high-performance" }}
+        gl={createWorldRenderer}
         onCreated={({ gl, size }) => {
           // Shader log reads synchronize the GPU on first use. Keep diagnostic
           // checks in development rather than stalling production exploration.

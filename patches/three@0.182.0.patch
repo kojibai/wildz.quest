@@ -1,13 +1,42 @@
 diff --git a/build/three.module.js b/build/three.module.js
 --- a/build/three.module.js
 +++ b/build/three.module.js
-@@ -4019 +4019 @@
+@@ -2318,1 +2318,15 @@
+-	function getMaxPrecision( precision ) {
++	function shaderPrecision( shader, type ) {
++
++		const format = gl.getShaderPrecisionFormat( shader, type );
++		if ( format === null ) {
++
++			const failure = new Error( 'WebGL shader precision is temporarily unavailable.' );
++			failure.name = 'WebGLPrecisionUnavailableError';
++			throw failure;
++
++		}
++		return format.precision;
++
++	}
++
++	function getMaxPrecision( precision ) {
+@@ -2322 +2336 @@
+-			if ( gl.getShaderPrecisionFormat( gl.VERTEX_SHADER, gl.HIGH_FLOAT ).precision > 0 &&
++			if ( shaderPrecision( gl.VERTEX_SHADER, gl.HIGH_FLOAT ) > 0 &&
+@@ -2323 +2337 @@
+-				gl.getShaderPrecisionFormat( gl.FRAGMENT_SHADER, gl.HIGH_FLOAT ).precision > 0 ) {
++				shaderPrecision( gl.FRAGMENT_SHADER, gl.HIGH_FLOAT ) > 0 ) {
+@@ -2335 +2349 @@
+-			if ( gl.getShaderPrecisionFormat( gl.VERTEX_SHADER, gl.MEDIUM_FLOAT ).precision > 0 &&
++			if ( shaderPrecision( gl.VERTEX_SHADER, gl.MEDIUM_FLOAT ) > 0 &&
+@@ -2336 +2350 @@
+-				gl.getShaderPrecisionFormat( gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT ).precision > 0 ) {
++				shaderPrecision( gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT ) > 0 ) {
+@@ -4019 +4033 @@
 -		geometry.removeEventListener( 'dispose', onGeometryDispose );
 +		info.unlistenForDispose( geometry, onGeometryDispose );
-@@ -4050 +4050 @@
+@@ -4050 +4064 @@
 -		geometry.addEventListener( 'dispose', onGeometryDispose );
 +		info.listenForDispose( geometry, onGeometryDispose );
-@@ -4275,1 +4275,55 @@
+@@ -4275,1 +4289,55 @@
 -
 +
 +	// Shared resources (including the global DFG lookup texture) outlive a
@@ -64,38 +93,94 @@ diff --git a/build/three.module.js b/build/three.module.js
 +	}
 +
 +
-@@ -4332,1 +4386,4 @@
+@@ -4332,1 +4400,4 @@
 -	return {
 +	return {
 +		listenForDispose,
 +		unlistenForDispose,
 +		releaseDisposeListeners,
-@@ -4529 +4586 @@
+@@ -4529 +4600 @@
 -				object.addEventListener( 'dispose', onInstancedMeshDispose );
 +				info.listenForDispose( object, onInstancedMeshDispose );
-@@ -4577 +4634 @@
+@@ -4577 +4648 @@
 -		instancedMesh.removeEventListener( 'dispose', onInstancedMeshDispose );
 +		info.unlistenForDispose( instancedMesh, onInstancedMeshDispose );
-@@ -11012 +11069 @@
+@@ -11012 +11083 @@
 -		texture.removeEventListener( 'dispose', onTextureDispose );
 +		info.unlistenForDispose( texture, onTextureDispose );
-@@ -11385 +11442 @@
+@@ -11385 +11456 @@
 -			texture.addEventListener( 'dispose', onTextureDispose );
 +			info.listenForDispose( texture, onTextureDispose );
-@@ -12380 +12437 @@
+@@ -12380 +12451 @@
 -				renderTarget.depthTexture.addEventListener( 'dispose', onTextureDispose );
 +				info.listenForDispose( renderTarget.depthTexture, onTextureDispose );
-@@ -16590,1 +16647,2 @@
+@@ -15878,1 +15949,10 @@
+-		let _gl = context;
++		let _gl = context;
++		let initialized = false;
++
++		function detachContextListeners() {
++
++			canvas.removeEventListener( 'webglcontextlost', onContextLost, false );
++			canvas.removeEventListener( 'webglcontextrestored', onContextRestore, false );
++			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
++
++		}
+@@ -15931,1 +16011,2 @@
+-			error( 'WebGLRenderer: ' + e.message );
++			detachContextListeners();
++			error( 'WebGLRenderer: ' + e.message );
+@@ -16062,1 +16143,29 @@
+-		initGLContext();
++		// A driver reset can interrupt the constructor before info or shadowMap
++		// exists. A failed instance must never handle a later restore.
++		try {
++
++			if ( ! _isContextLost && ! _gl.isContextLost() ) initGLContext();
++			initialized = ! _isContextLost && ! _gl.isContextLost();
++
++		} catch ( cause ) {
++
++			detachContextListeners();
++			if ( ! _isContextLost && ! _gl.isContextLost() ) throw cause;
++			throw startupLoss();
++
++		}
++
++		if ( ! initialized ) {
++
++			detachContextListeners();
++			throw startupLoss();
++
++		}
++
++		function startupLoss() {
++
++			const failure = new Error( 'WebGL context lost during renderer startup.' );
++			failure.name = 'WebGLContextLostError';
++			return failure;
++
++		}
+@@ -16570,3 +16679,1 @@
+-			canvas.removeEventListener( 'webglcontextlost', onContextLost, false );
+-			canvas.removeEventListener( 'webglcontextrestored', onContextRestore, false );
+-			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
++			detachContextListeners();
+@@ -16590,1 +16697,2 @@
 -			animation.stop();
 +			animation.stop();
 +			info.releaseDisposeListeners();
-@@ -16602,1 +16660,2 @@
+@@ -16602,1 +16710,2 @@
 -			_isContextLost = true;
 +			_isContextLost = true;
-+			info.releaseDisposeListeners();
-@@ -16638 +16697 @@
++			if ( initialized ) info.releaseDisposeListeners();
+@@ -16612,1 +16721,2 @@
+-			_isContextLost = false;
++			_isContextLost = false;
++			if ( ! initialized ) return;
+@@ -16638 +16748 @@
 -			material.removeEventListener( 'dispose', onMaterialDispose );
 +			info.unlistenForDispose( material, onMaterialDispose );
-@@ -17667 +17726 @@
+@@ -17667 +17777 @@
 -				material.addEventListener( 'dispose', onMaterialDispose );
 +				info.listenForDispose( material, onMaterialDispose );

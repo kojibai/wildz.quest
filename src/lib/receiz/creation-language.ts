@@ -28,6 +28,7 @@ const aliases: Record<string, string> = {
   pillar: 'cylinder',
   spheres: 'sphere',
   gazebo: 'pavilion',
+  pergola: 'pavilion slatted',
   verandah: 'porch',
   veranda: 'porch',
   farmhouse: 'house',
@@ -82,6 +83,7 @@ export function readDesignLanguage(message: string): DesignLanguage {
     .toLowerCase()
     .replace(/[\u2010-\u2014]/g, '-')
     .replace(/\b(?:zero|no)[ -]+(?:extra )?(storage|beds?|chests?|gardens?)\b/g, 'no $1')
+    .replace(/\r?\n[ \t]*(?:[-*][ \t]+)?(?=(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)[ \t]+[^,;\n]*\b(?:chairs?|benches|tables?|pergola|pavilion|planters?|boxes|arches)\b)/g, '; ')
     .replace(/\s+/g, ' ')
     .replace(aliasPattern, (word) => aliases[word]);
   const excluded = new Set<string>();

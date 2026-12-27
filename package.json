@@ -97,6 +97,7 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
+      "@react-three/fiber@9.6.1": "patches/react-three-fiber@9.6.1.patch",
       "three@0.182.0": "patches/three@0.182.0.patch",
       "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"
     }
