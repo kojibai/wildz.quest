@@ -4,6 +4,8 @@ import type { PortableCardAsset } from "./portable-card";
 // admission, availability, custody or a copy of a card. Reducers replace arrays.
 type Cards = readonly PortableCardAsset[];
 type Offsets = { first: Map<string, number>; repeated?: Map<string, number> };
+// Reuse the position table for full 100-creature rosters too.
+const indexedRosterSize = 100;
 const offsets = new WeakMap<Cards, Offsets>();
 function positions(cards: Cards) {
   let table = offsets.get(cards);
@@ -22,7 +24,7 @@ function positions(cards: Cards) {
 export function trailCard(cards: Cards, id: string) {
   if (!id || !cards.length) return undefined;
   if (cards[0]?.id === id) return cards[0];
-  if (cards.length < 128) return cards.find(card => card.id === id);
+  if (cards.length < indexedRosterSize) return cards.find(card => card.id === id);
   const index = positions(cards).first.get(id);
   if (index === undefined) return undefined;
   if (cards[index]?.id === id) return cards[index];
@@ -33,7 +35,7 @@ export function trailCard(cards: Cards, id: string) {
 /** Independent travel previously populated a Map in inventory order, so
  * repeated IDs resolve to the last row. Selection still uses the first. */
 export function trailTravelCard(cards: Cards, id: string) {
-  if (cards.length >= 128) {
+  if (cards.length >= indexedRosterSize) {
     const table = positions(cards);
     const index = table.repeated?.get(id) ?? table.first.get(id);
     if (index === undefined) return undefined;
@@ -47,7 +49,7 @@ export function trailTravelCard(cards: Cards, id: string) {
 export function trailPartyPositions(cards: Cards, ids: readonly string[]) {
   if (!ids.length) return [];
   const wanted = new Set(ids);
-  const table = cards.length >= 128 ? positions(cards).first : undefined;
+  const table = cards.length >= indexedRosterSize ? positions(cards).first : undefined;
   if (table && table.size === cards.length) {
     const result: number[] = [];
     for (const id of wanted) {

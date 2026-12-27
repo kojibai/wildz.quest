@@ -60,3 +60,40 @@ test('unrelated startup errors propagate immediately and leave no failed rendere
   await assert.rejects(createWorldRenderer({ canvas }), failure);
   canvas.checkListeners(0);
 });
+
+test('transient context refusal retries only the requested attributes, once per frame and at most twice', async t => {
+  const frames: FrameRequestCallback[] = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true, value: (callback: FrameRequestCallback) => frames.push(callback),
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'requestAnimationFrame', original);
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+  });
+  const requests: WebGLContextAttributes[] = [];
+  const canvas = Object.assign(new EventTarget(), {
+    isConnected: true,
+    getContext(type: string, options: WebGLContextAttributes) {
+      assert.equal(type, 'webgl2');
+      requests.push(options);
+      return null;
+    },
+  });
+  const pending = createWorldRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  assert.equal(createWorldRenderer({ canvas }), pending);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    assert.equal(requests.length, attempt);
+    assert.equal(requests.at(-1)?.antialias, true);
+    assert.equal(requests.at(-1)?.powerPreference, 'high-performance');
+    for (const name of ['webglcontextlost', 'webglcontextrestored', 'webglcontextcreationerror'])
+      assert.equal(getEventListeners(canvas, name).length, 0);
+    if (attempt < 3) {
+      assert.equal(frames.length, 1);
+      frames.shift()!(attempt);
+      await Promise.resolve();
+    }
+  }
+  await assert.rejects(pending, { name: 'WebGLContextCreationError' });
+  assert.equal(frames.length, 0);
+});

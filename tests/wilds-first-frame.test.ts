@@ -209,3 +209,44 @@ test("returning to a retained world restarts the next draw exactly once, without
   change("hidden");change("visible");
   assert.equal(calls.length,5);
 });
+
+test("foreground repaints a retained world without ticking simulation and respects renderer ownership", async () => {
+  const { observeWildsWorldVisibility } = await import("../src/features/play/wilds-first-frame");
+  const page = Object.assign(new EventTarget(), { visibilityState:"visible" });
+  const host = new EventTarget();
+  const calls:string[] = [];
+  const root = {
+    scene:{}, camera:{}, clock:{elapsedTime:42}, internal:{active:true, frames:0, priority:0}, frameloop:"always",
+    gl:{
+      info:{render:{frame:4}}, xr:{isPresenting:false}, getContext:()=>({isContextLost:()=>false}),
+      render(scene:object,camera:object) {
+        assert.equal(scene,root.scene);
+        assert.equal(camera,root.camera);
+        calls.push("render");
+      }
+    },
+    setFrameloop(mode:string) { this.frameloop=mode; this.clock.elapsedTime=0; },
+    advance(){calls.push("advance");},
+    invalidate(){calls.push("invalidate");}
+  };
+  const stop = observeWildsWorldVisibility(()=>root as unknown as ReturnType<Parameters<typeof observeWildsWorldVisibility>[0]>,
+    page as unknown as Document,host as unknown as Window);
+  function cycle(expected:string, change?:()=>void) {
+    host.dispatchEvent(new Event("pagehide"));
+    change?.();
+    host.dispatchEvent(new Event("pageshow"));
+    host.dispatchEvent(new Event("pageshow"));
+    assert.deepEqual(calls.splice(0), [expected,"invalidate"]);
+    assert.equal(root.clock.elapsedTime,42);
+    assert.equal(root.frameloop,"always");
+  }
+  cycle("render");
+  cycle("advance",()=>{root.camera={};});
+  cycle("advance",()=>{root.scene={};});
+  cycle("advance",()=>{root.gl.info={render:{frame:1}};});
+  cycle("advance",()=>{root.internal.priority=1;});
+  cycle("advance",()=>{root.internal.priority=0;});
+  root.gl.info.render.frame=0;
+  cycle("advance");
+  stop();
+});

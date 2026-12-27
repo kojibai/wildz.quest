@@ -126,11 +126,27 @@ diff --git a/build/three.module.js b/build/three.module.js
 +			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
 +
 +		}
-@@ -15931,1 +16011,2 @@
+@@ -15915,9 +15995,6 @@
+-					if ( getContext( contextName ) ) {
+-
+-						throw new Error( 'Error creating WebGL context with your selected attributes.' );
+-
+-					} else {
+-
+-						throw new Error( 'Error creating WebGL context.' );
+-
+-					}
++					// A diagnostic getContext() without options can permanently bind
++					// a non-antialiased context to the canvas. Let the caller retry
++					// the original attributes after the driver becomes available.
++					const failure = new Error( 'Error creating WebGL context.' );
++					failure.name = 'WebGLContextCreationError';
++					throw failure;
+@@ -15931,1 +16008,2 @@
 -			error( 'WebGLRenderer: ' + e.message );
 +			detachContextListeners();
-+			error( 'WebGLRenderer: ' + e.message );
-@@ -16062,1 +16143,29 @@
++			if ( e.name !== 'WebGLContextCreationError' ) error( 'WebGLRenderer: ' + e.message );
+@@ -16062,1 +16140,29 @@
 -		initGLContext();
 +		// A driver reset can interrupt the constructor before info or shadowMap
 +		// exists. A failed instance must never handle a later restore.
@@ -161,26 +177,26 @@ diff --git a/build/three.module.js b/build/three.module.js
 +			return failure;
 +
 +		}
-@@ -16570,3 +16679,1 @@
+@@ -16570,3 +16676,1 @@
 -			canvas.removeEventListener( 'webglcontextlost', onContextLost, false );
 -			canvas.removeEventListener( 'webglcontextrestored', onContextRestore, false );
 -			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
 +			detachContextListeners();
-@@ -16590,1 +16697,2 @@
+@@ -16590,1 +16694,2 @@
 -			animation.stop();
 +			animation.stop();
 +			info.releaseDisposeListeners();
-@@ -16602,1 +16710,2 @@
+@@ -16602,1 +16707,2 @@
 -			_isContextLost = true;
 +			_isContextLost = true;
 +			if ( initialized ) info.releaseDisposeListeners();
-@@ -16612,1 +16721,2 @@
+@@ -16612,1 +16718,2 @@
 -			_isContextLost = false;
 +			_isContextLost = false;
 +			if ( ! initialized ) return;
-@@ -16638 +16748 @@
+@@ -16638 +16745 @@
 -			material.removeEventListener( 'dispose', onMaterialDispose );
 +			info.unlistenForDispose( material, onMaterialDispose );
-@@ -17667 +17777 @@
+@@ -17667 +17774 @@
 -				material.addEventListener( 'dispose', onMaterialDispose );
 +				info.listenForDispose( material, onMaterialDispose );

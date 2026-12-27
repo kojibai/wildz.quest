@@ -35,8 +35,11 @@ async function construct(options: Options) {
     } catch (failure) {
       if (!(failure instanceof Error) || attempt >= 2) throw failure;
       if (failure.name === 'WebGLContextLostError') await waitForRestore(canvas, failure);
-      else if (failure.name === 'WebGLPrecisionUnavailableError') await new Promise(requestAnimationFrame);
-      else throw failure;
+      else if (failure.name === 'WebGLPrecisionUnavailableError' || failure.name === 'WebGLContextCreationError') {
+        // A null context has no restoration event. Retry the same full-quality
+        // request on the next paint, sharing the pending request across resizes.
+        await new Promise(requestAnimationFrame);
+      } else throw failure;
       if ('isConnected' in canvas && !canvas.isConnected) throw new DOMException('Canvas unmounted', 'AbortError');
     }
   }

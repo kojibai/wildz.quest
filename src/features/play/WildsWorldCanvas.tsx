@@ -2386,7 +2386,12 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   const priorVista = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const cameraProjection = useRef<MutableUnderwaterCameraProjection>({ underwaterTargetActive: false, localWaterSurfaceY: 0, targetY: .9, cameraY: 0 });
   const lastHeading = useRef(Number.NaN);
-  const siteCameraRef = useRef({ floorY: 0, ceilingY: Number.POSITIVE_INFINITY, flooded: false, waterSurfaceY: Number.NaN });
+  // The floor, water and ceiling depend only on this prepared site and
+  // world position. Orbit and vertical traversal consume the same sample.
+  const siteCamera = useMemo(() => writeWildsSiteRuntimeCamera(
+    { floorY: 0, ceilingY: Number.POSITIVE_INFINITY, flooded: false, waterSurfaceY: Number.NaN },
+    siteRuntime, siteSpace.spaceId, player.x, terrainElevation, player.z
+  ), [siteRuntime, siteSpace.spaceId, player.x, terrainElevation, player.z]);
   const siteAquaticRef = useRef({ mode: "swim" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: true, scubaVisible: true });
   const siteDryRef = useRef({ mode: "land" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: false, scubaVisible: false });
   const flightControls = useRef(createWildsFlightCameraControlState());
@@ -2460,7 +2465,6 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       orbit.rotateSpeed = controlState.rotateSpeed;
       orbit.zoomSpeed = controlState.zoomSpeed;
       const siteWorldY = terrainElevation;
-      const siteCamera = writeWildsSiteRuntimeCamera(siteCameraRef.current, siteRuntime, siteSpace.spaceId, player.x, siteWorldY, player.z);
       const traversal = verticalTraversalRef.current;
       const clearance = traversal.offset;
       if (firstPersonActive.current) writeWildsEmbodiedEyeAnchor(desiredCamera.position,orbit.target,eyePoseRef.current,clearance);

@@ -31,14 +31,19 @@ export function observeWildsFirstFrame(scene: Scene, onReady: () => void) {
 /** Only resume a loop we actually stopped. This keeps network refresh,
  * scene reconciliation and audio outside the visual wake-up path. */
 export function observeWildsWorldVisibility(
-  get: () => Pick<RootState, "frameloop" | "clock" | "setFrameloop" | "invalidate" | "advance" | "gl" | "internal">,
+  get: () => Pick<RootState, "frameloop" | "clock" | "setFrameloop" | "invalidate" | "advance" | "gl" | "internal" | "scene" | "camera">,
   page: Document = document, host: Window = window
 ) {
-  let stopped: { clock: RootState["clock"]; elapsed: number } | undefined;
+  type Retained = Pick<RootState, "clock" | "scene" | "camera" | "gl">;
+  let stopped: (Retained & { elapsed: number; info?: RootState["gl"]["info"] }) | undefined;
   const hide = () => {
     const root = get();
     if (stopped || root.frameloop !== "always" || !root.internal.active || root.gl.xr.isPresenting) return;
-    stopped = {clock:root.clock, elapsed:root.clock.elapsedTime};
+    const { clock, scene, camera, gl } = root;
+    // Three replaces its renderer info on context restoration. Only reuse a
+    // completed, default-owned frame from this exact renderer generation.
+    const info = root.internal.priority === 0 && gl.info.render.frame > 0 ? gl.info : undefined;
+    stopped = { clock, scene, camera, gl, info, elapsed: clock.elapsedTime };
     // Fiber services pending invalidations even in "never" mode, where it
     // would take a browser timestamp (ms) as simulation time (s). Retire this
     // root's pending draw. The visible transition presents and invalidates it.
@@ -54,12 +59,16 @@ export function observeWildsWorldVisibility(
       || root.gl.xr.isPresenting || root.gl.getContext().isContextLost()) return;
     // Fiber restarts the clock at zero on a loop change. Carry animation
     // time forward without integrating the interval the screen was dark.
-    // Present the retained scene in the visibility event, before the
-    // browser releases its first animation callback. As at startup,
-    // advance only this root and keep its simulation delta at zero.
+    // Repaint the retained transforms now. Run simulation, input and camera
+    // subscribers once on the next real tick, avoiding a duplicate zero step.
     root.clock.elapsedTime = prior.elapsed;
     try {
-      drawPreparedWildsFrame(root);
+      if (prior.info && prior.info === root.gl.info && prior.gl === root.gl
+        && prior.scene === root.scene && prior.camera === root.camera && root.internal.priority === 0) {
+        root.gl.render(root.scene, root.camera);
+      } else {
+        drawPreparedWildsFrame(root);
+      }
     } finally {
       const current = get();
       if (current.internal.active && current.clock === prior.clock && current.frameloop === "never"
