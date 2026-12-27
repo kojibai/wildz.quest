@@ -166,3 +166,41 @@ test("ordinary admission prepares and persists through one worker request", asyn
   assert.equal((result as { projection: { revision: number } }).projection.revision, 1);
   client.close();
 });
+
+test("opening the builder starts only one world worker and never posts a speculative command",async()=>{
+  type Port=ReturnType<NonNullable<Parameters<typeof createWildsWorldWorkerClient>[0]>>;
+  let starts=0,stops=0;
+  const ids:number[]=[];
+  const client=createWildsWorldWorkerClient(()=>{
+    starts++;
+    const port:Port={onmessage:null,onerror:null,terminate(){stops++;},postMessage({id}){
+      ids.push(id);
+      queueMicrotask(()=>port.onmessage?.({data:{id,ok:true,value:[]}} as MessageEvent));
+    }};
+    return port;
+  });
+  client.warm();client.warm();
+  assert.equal(starts,1);
+  assert.deepEqual(ids,[]);
+  const pending=client.run({kind:'read',actorId:'keeper'});
+  client.warm();
+  assert.deepEqual(await pending,[]);
+  assert.deepEqual(ids,[1]);
+  assert.equal(starts,1);
+  client.close();
+  assert.equal(stops,1);
+});
+
+test("an unavailable speculative worker can retry on the real request",async()=>{
+  let attempts=0;
+  const client=createWildsWorldWorkerClient(()=>{
+    if(++attempts===1)throw Error('transient');
+    return {onmessage:null,onerror:null,terminate(){},postMessage({id}){
+      this.onmessage?.({data:{id,ok:true,value:[]}} as MessageEvent);
+    }};
+  });
+  client.warm();
+  assert.deepEqual(await client.run({kind:'read',actorId:'keeper'}),[]);
+  assert.equal(attempts,2);
+  client.close();
+});

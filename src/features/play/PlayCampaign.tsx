@@ -58,7 +58,7 @@ import {creationWorldSourceHead} from './creation/world-source';
 import {currentCreationEquipment,creationEquipmentProfile} from './creation/equipment';
 import {createWildsEquipmentControlState,clearWildsEquipmentControlState,type WildsEquipmentControls} from './wilds-equipment-controls';
 import {terrainPadsInFrame,wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
-import {projectWildsConstructionTerrainAsync} from './wilds-world-work-client';
+import {projectWildsConstructionTerrainAsync,warmWildsWorldWorker} from './wilds-world-work-client';
 import {wildsBuildGroundPoint,sampleWildsBuildGround} from './wilds-build-ground';
 import {creationNodePoses} from './creation/projection';
 import {withWildsWorldCommandKai} from './wilds-world-authority';
@@ -733,7 +733,10 @@ export function PlayCampaign({
   const [atlasBuildOpen, setAtlasBuildOpen] = useState(false);
   const preparingCreation=creationOpen || atlasBuildOpen || Boolean(creationPreview);
   useEffect(()=>{
-    if(preparingCreation && !suppliedCreationController)localCreation.worker.warm();
+    if(preparingCreation && !suppliedCreationController){
+      localCreation.worker.warm();
+      warmWildsWorldWorker();
+    }
   },[preparingCreation,localCreation,suppliedCreationController]);
   const creationPoint=useRef<((position:CreationCompileContext["pose"]["position"])=>void)|null>(null);
   const [creationContext,setCreationContext]=useState<CreationContextSeed|null>(null);

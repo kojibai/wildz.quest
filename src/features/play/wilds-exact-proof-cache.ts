@@ -30,30 +30,32 @@ export function createWildsExactProofCache(options: { maxEntries?: number; maxBy
       const array = Array.isArray(item);
       const prototype = Object.getPrototypeOf(item);
       if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) throw new Error("uncacheable");
-      const descriptors = Object.getOwnPropertyDescriptors(item);
-      if (Object.isExtensible(item) || Reflect.ownKeys(descriptors).some(key => {
-        const descriptor = descriptors[key as string]!;
-        return descriptor.configurable !== false || ("value" in descriptor && descriptor.writable !== false);
-      })) immutable = false;
-      const keys = Reflect.ownKeys(descriptors);
-      if (keys.some(key => typeof key !== "string" || key === "toJSON")) throw new Error("uncacheable");
-      for (const key of keys as string[]) {
-        const descriptor = descriptors[key]!;
-        if (!("value" in descriptor) || (!descriptor.enumerable && !(array && key === "length"))) throw new Error("uncacheable");
+      // Snapshot all own data values before descending. A transferred
+      // creation has many small objects. Avoid materializing and walking
+      // a second tree of descriptors, without reading via property access.
+      const keys = Reflect.ownKeys(item);
+      const fields: Record<string, unknown> = Object.create(null);
+      for (const key of keys) {
+        if (typeof key !== "string" || key === "toJSON") throw new Error("uncacheable");
+        const descriptor = Object.getOwnPropertyDescriptor(item, key);
+        if (!descriptor || !("value" in descriptor) || (!descriptor.enumerable && !(array && key === "length"))) throw new Error("uncacheable");
+        if (descriptor.configurable !== false || descriptor.writable !== false) immutable = false;
+        fields[key] = descriptor.value;
       }
+      if (Object.isExtensible(item)) immutable = false;
       active.add(item);
       let result: string;
       if (array) {
-        const size = descriptors.length?.value;
-        if (!Number.isSafeInteger(size) || size < 0 || keys.length !== size + 1) throw new Error("uncacheable");
+        const size = fields.length;
+        if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0 || keys.length !== size + 1) throw new Error("uncacheable");
         const children: string[] = [];
         for (let index = 0; index < size; index++) {
-          if (!descriptors[String(index)]) throw new Error("uncacheable");
-          children.push(visit(descriptors[String(index)]!.value, depth + 1));
+          if (!Object.hasOwn(fields,index)) throw new Error("uncacheable");
+          children.push(visit(fields[index], depth + 1));
         }
         result = part("[") + children.join(part(",")) + part("]");
       } else {
-        result = part("{") + (keys as string[]).sort().map(key => part(JSON.stringify(key)) + part(":") + visit(descriptors[key]!.value, depth + 1)).join(part(",")) + part("}");
+        result = part("{") + (keys as string[]).sort().map(key => part(JSON.stringify(key)) + part(":") + visit(fields[key], depth + 1)).join(part(",")) + part("}");
       }
       active.delete(item);
       return result;

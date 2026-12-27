@@ -79,13 +79,15 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
   const close = () => {
     if (worker) interrupt(worker, false);
   };
-  const run = (work: WorkerWork): Promise<unknown> => {
+  // Construct the same worker used for real requests. Opening the builder
+  // never snapshots a world, reserves an id or posts an admission.
+  const ensureWorker = (speculative: boolean) => {
     if (!worker && !unavailable) {
       try {
         worker = createWorker ? createWorker() : typeof window !== "undefined" && typeof Worker !== "undefined"
           ? new Worker(new URL("./wilds-world-work.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkPort
           : null;
-        if (!worker) unavailable = true;
+        if (!worker) unavailable = !speculative;
         else {
           const active = worker, epoch = ++generation;
           active.onmessage = ({ data }) => {
@@ -116,8 +118,11 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
           };
           active.onmessageerror = () => interrupt(active, true);
         }
-      } catch { unavailable = true; }
+      } catch { unavailable = !speculative; }
     }
+  };
+  const run = (work: WorkerWork): Promise<unknown> => {
+    ensureWorker(false);
     if (!worker) {
       const exact = cloneWildsWorldWorkerInput(work);
       return onMain(exact).then(value => prepareResult(exact, value));
@@ -133,10 +138,11 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
       catch (cause) { pending.delete(id); clearTimeout(timer); reject(cause instanceof Error ? cause : new Error("wilds_world_worker_dispatch_failed")); }
     });
   };
-  return { run, close };
+  return { run, close, warm: () => ensureWorker(true) };
 }
 
 const client = createWildsWorldWorkerClient();
+export const warmWildsWorldWorker = client.warm;
 export const projectWildsWorldOutboxAsync = (base: WildsWorldProjection, actorId: string, entries: WildsWorldOutboxEntry[]) =>
   entries.length ? client.run({ kind: "project", base, actorId, entries }) as Promise<WildsWorldProjection> : Promise.resolve(base);
 export const prepareWildsWorldOutboxEntryAsync = (base: WildsWorldProjection, entry: WildsWorldOutboxEntry, anchorId?: string | null) =>

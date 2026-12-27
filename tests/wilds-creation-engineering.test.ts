@@ -162,3 +162,22 @@ test('flat contact chain stops at a suspended block even if the upper member tou
   assert.match(strFromU8(files['Vertical contacts.csv']),/Interrupted below/);
   assert.match(designSheet(input),/flat contacts stop/);
 });
+
+test('workshop diagrams show both sides of every flat contact with stable part links and no active content',()=>{
+  const {review,input}=fixture([{...base,pose:{position:{x:2,y:1,z:-3},yaw:1.3}},{...base,id:'ball',shape:{kind:'ellipsoid',width:.4,height:.4,depth:.4}}]);
+  review.components[0].label='<script>alert(1)</script>';
+  const files=unzipSync(workshopArchive(review,{html:'',csv:''},input.plan.digest));
+  const book=strFromU8(files['Contact drawings.html']);
+  assert.equal(book.match(/<article /g)?.length,9);
+  assert.equal(book.match(/<polygon /g)?.length,2*review.contacts.length);
+  assert.equal(book.match(/<svg /g)?.length,8*6);
+  assert.match(book,/Curved part/);
+  assert.match(book,/&lt;script&gt;/);
+  assert.doesNotMatch(book,/<script|NaN|Infinity/);
+  for(const p of review.components){
+    assert.ok(book.includes('id="'+p.id+'"'));
+    assert.ok(book.includes('href="#'+p.id+'"'));
+  }
+  assert.match(book,/4000 × 5000 mm/);
+  assert.ok(book.includes(input.plan.digest));
+});

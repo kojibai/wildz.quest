@@ -1,12 +1,8 @@
 import { strToU8, zipSync } from 'fflate';
 import { mm, type Review } from './design-parts';
 
-// Distances from the part's left, front and bottom planes, independent
-// of viewer position, yaw or which component came first in the sweep.
-export function localOffsets(p:Review['components'][number],point:{x:number;y:number;z:number}){
-  const x=point.x-p.x,z=point.z-p.z,c=Math.cos(p.angle),s=Math.sin(p.angle);
-  return [p.w+x*c-z*s,p.d+x*s+z*c,p.h+point.y-p.y].map(mm);
-}
+import { faceBook, localOffsets } from './design-faces';
+export { localOffsets } from './design-faces';
 
 function contactOutlines(review:Review){
   const parts=new Map(review.components.map(p=>[p.id,p]));
@@ -84,6 +80,14 @@ export function workshopArchive(review:Review,files:{html:string;csv:string;mode
     paths.push([p.id,mm(p.y-p.h),below.join(' '),next??'',status].join(','));
   }
   data['Vertical contacts.csv']=strToU8([...paths,''].join('\r\n'));
+  // Keep very large assemblies within the existing mobile export budget.
+  // The full point schedules remain available independently of the diagrams.
+  const diagrams=review.components.length<=512 && review.contacts.length<=2048;
+  if(diagrams){
+    const register=new Map<string,string>();
+    for(const group of profiles.groups)for(const id of group.members)register.set(id,group.name);
+    data['Contact drawings.html']=strToU8(faceBook(review,reference,register));
+  }
   const instructions=[
     'WILDZ     /     ASSEMBLY REVIEW     /     MILLIMETRES',
     'Draft '+reference,'',
@@ -93,6 +97,7 @@ export function workshopArchive(review:Review,files:{html:string;csv:string;mode
     'Each drawing is one full-size nominal rectangle. Confirm import dimensions. Stock subdivision, grain, joints, clearances, tool offsets and kerf remain unspecified.',
     'No rectangular profile for these parts: '+(profiles.excluded.join(', ')||'none')+'. Check curved and functional parts separately.',
     'Interfaces.csv reports flat box faces in contact, their shared area and the centre of that area. Curves are excluded. Centres are not drilling positions.',
+    diagrams?'Open Contact drawings.html for dimensioned face maps and links between mating parts.':'Large assembly. Use the contact point schedules. Face diagrams are omitted above 512 parts or 2048 contacts.',
     'Contact outlines.csv gives each contact perimeter in assembly coordinates and as offsets on both members. Join vertices in order, then close back to 1.',
     'Each member uses its own left, front and bottom planes as zero. Offsets increase toward the right, back and top. Match width, depth and height to Profiles.csv before rotating stock.',
     'Coordinates are rounded to 0.001 mm for interchange. This precision does not specify any tolerance.',

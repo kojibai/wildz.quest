@@ -184,3 +184,22 @@ test("transfer clone churn cannot evict immutable construction tokens for byte p
   assert.equal(held,1);
   assert.ok(cache.stats().bytes <= 1000);
 });
+
+test("exact keys preserve unusual own fields and reject non-data, hidden and sparse entries",()=>{
+  const cache=createWildsExactProofCache();
+  const source=JSON.parse('{"__proto__":{"v":1},"constructor":2,"values":[0,-0]}');
+  assert.equal(cache.exactKey(source),'{"__proto__":{"v":1},"constructor":2,"values":[0,-0]}');
+  assert.notEqual(cache.exactKey(source),cache.exactKey({constructor:2,values:[0,-0]}));
+  assert.equal(cache.exactKey([,1]),null);
+  assert.equal(cache.exactKey(Object.assign([1],{extra:1})),null);
+  assert.equal(cache.exactKey({[Symbol()]:1}),null);
+  assert.equal(cache.exactKey(Object.defineProperty({},'hidden',{value:1})),null);
+  let reads=0;
+  assert.equal(cache.exactKey({get value(){reads++;return 1;}}),null);
+  assert.equal(reads,0);
+  const mutable=Object.seal({v:1});
+  const verify=(data:typeof mutable)=>data.v===1;
+  assert.equal(cache.verify(mutable,verify),true);
+  mutable.v=2;
+  assert.equal(cache.verify(mutable,verify),false);
+});
