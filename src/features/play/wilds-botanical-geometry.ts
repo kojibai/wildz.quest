@@ -66,9 +66,12 @@ export function createWildsLeafCluster(triangles: 144 | 80, shrub = false): THRE
     for (const [point, u, v, light] of [[a,0,0,.62],[b,1,0,.66],[c,1,1,1.24],
       [a,0,0,.62],[c,1,1,1.24],[d,0,1,1.18]] as const) {
       positions.push(point.x, point.y, point.z);
-      const luminance = shade * light;
-      colors.push(Math.min(1, luminance * (.72 + .38*fresh)),
-        Math.min(1, luminance * 1.06), Math.min(1, luminance * (.96 - .29*fresh)));
+      // Green filtered skylight inside the spray, warmer flush on exposed
+      // new growth. Keep the colour gradient continuous across the fold.
+      const exposed = fresh * v;
+      const luminance = shade * light * (.79 + .21*v);
+      colors.push(Math.min(1, luminance * (.64 + .46*exposed)),
+        Math.min(1, luminance * 1.06), Math.min(1, luminance * (1.19 - .5*exposed)));
       uvs.push(u,v);
     }
   }
@@ -124,7 +127,9 @@ export function createWildsGrassGeometry() {
       const drift = blade % 2 ? age*.28 : -age*.16;
       positions.push(x*radius-z*side+drift,v*(1.33-age*.69+curl*.32),z*radius+x*side);
       const light = v ? 1.34-.23*age+.22*curl : .53;
-      colors.push(light*(.83+.18*x),light,light*.69);
+      // Cooler sheaths near the soil. Outer, older blades dry at the tips.
+      const straw = age*age*v;
+      colors.push(light*(.68+.15*x+.32*straw),light*(1-.085*straw),light*(.87-.32*straw));
       uvs.push(blade % 2 ? 1-u : u,v);
     }
   }

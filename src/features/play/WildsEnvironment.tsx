@@ -13,13 +13,13 @@ import { createWildsWaterSurface, primeLakeSurface } from "./wilds-water-surface
 import { commitWildsTerrainPatch, raycastWildsSurface } from "./wilds-terrain-geometry";
 import { createWildsTerrainPatchStream, WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
-import { createWildsFlowerGeometry, createWildsGrassGeometry } from "./wilds-botanical-geometry";
+import { createWildsFlowerGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
 import { kaiCanopyDay, canopySeason } from "./wilds-kai-season";
 import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createWildsRootShade } from "./wilds-root-shade";
 import { createGroundWeather } from "./wilds-ground-weather";
-import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
+import { createWildsFoliageBatch, createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture, weatherWildsStone } from "./wilds-rock-material";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -551,7 +551,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     return () => { foliageBreeze.field.visibleLoam = undefined; };
   }, [foliageBreeze, visibleLoam, paused]);
   const cover = useRef<THREE.InstancedMesh>(null);
-  const blades = useMemo(createWildsGrassGeometry, []);
+  const blades = useMemo(() => createWildsFoliageBatch("grass"), []);
   const grassMap = useWildsNaturalTexture("grass");
   useEffect(() => () => blades.dispose(), [blades]);
   useLayoutEffect(() => {
@@ -731,13 +731,13 @@ function EcologyInstances({
   const petalMap = useWildsNaturalTexture("petal");
   const barkTexture = useWildsNaturalTexture("trunk"), leafTexture = useWildsNaturalTexture("canopy");
   const organic = useMemo(() => ({
-    grass: createWildsGrassGeometry(),
+    grass: createWildsFoliageBatch("grass"),
     flower: createWildsFlowerGeometry(),
     trunk: createWildsOrganicGeometry("trunk"),
-    lower: createWildsOrganicGeometry("canopy").scale(.72, .72, .72),
-    upper: createWildsOrganicGeometry("canopy").rotateY(2.399963).scale(.56, .56, .56),
-    crown: createWildsOrganicGeometry("crown").scale(.52, .52, .52),
-    shrub: createWildsOrganicGeometry("shrub",true),
+    lower: createWildsFoliageBatch("canopy").scale(.72, .72, .72),
+    upper: createWildsFoliageBatch("canopy").rotateY(2.399963).scale(.56, .56, .56),
+    crown: createWildsFoliageBatch("crown").scale(.52, .52, .52),
+    shrub: createWildsFoliageBatch("shrub"),
     stone: createWildsOrganicGeometry("stone")
   }), []);
   useEffect(() => () => Object.values(organic).forEach((geometry) => geometry.dispose()), [organic]);
@@ -855,7 +855,7 @@ function Landmark({ player, terrainElevation, tile }: { player: PlayState["playe
 
 const HearttreeSanctum = memo(function HearttreeSanctum() {
   const bark = useWildsNaturalTexture("trunk"), leaves = useWildsNaturalTexture("canopy");
-  const crown = useMemo(() => createWildsOrganicGeometry("canopy").scale(.9,.9,.9), []);
+  const crown = useMemo(() => createWildsFoliageBatch("canopy").scale(.9,.9,.9), []);
   useEffect(() => () => crown.dispose(),[crown]);
   return (
     <group name="hearttree-sanctum">

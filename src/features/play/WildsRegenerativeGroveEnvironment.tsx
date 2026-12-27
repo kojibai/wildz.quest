@@ -1,6 +1,6 @@
 "use client";
 
-import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
+import { createWildsFoliageBatch, createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { useFrame } from "@react-three/fiber";
@@ -14,7 +14,7 @@ import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wild
 function createGroveGeometry() {
   return {
     trunk: createWildsOrganicGeometry("trunk").scale(1,1/1.2,1),
-    canopy: createWildsOrganicGeometry("crown").scale(.82,.82,.82),
+    canopy: createWildsFoliageBatch("crown").scale(.82,.82,.82),
     flower: new THREE.OctahedronGeometry(.1, 0),
     hive: new THREE.CylinderGeometry(.42, .55, .8, 10),
     nursery: new THREE.TorusGeometry(.72, .08, 8, 24),

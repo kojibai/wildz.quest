@@ -63,7 +63,8 @@ export function createWildsWaterSurface(river = false) {
     Object.assign(shader.uniforms, mirror.uniforms, { wildsRiver: { value: river }, wildsShallows: { value: shallows }, wildsDepths: { value: depths }, wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
-        varying vec2 vWildsWater, vWildsBank;
+        varying vec2 vWildsWater;
+        varying vec3 vWildsBank;
         uniform bool wildsRiver;
         varying vec3 lakeClip;
         uniform mat4 lakeProjector;
@@ -74,14 +75,16 @@ export function createWildsWaterSurface(river = false) {
         lakeClip = projectedLake.xyw;
         vec2 waterXZ = position.xz + wildsOrigin;
         vWildsWater = waterXZ * (6.28318530718 / 192.0);
-        vWildsBank = uv;
         float span = wildsRiver ? 1. : uv.y * smoothstep(0., .38, uv.x);
-        transformed.y += wildsSwell * span * (
+        float surge = (
           sin(dot(vWildsWater, vec2(14., 7.)) - 1.23 * wildsWaveTime) +
-          .52 * sin(dot(vWildsWater, vec2(-8., 21.)) - 1.57 * wildsWaveTime));`);
+          .52 * sin(dot(vWildsWater, vec2(-8., 21.)) - 1.57 * wildsWaveTime));
+        transformed.y += wildsSwell * span * surge;
+        vWildsBank = vec3(uv, surge);`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
-        varying vec2 vWildsWater, vWildsBank;
+        varying vec2 vWildsWater;
+        varying vec3 vWildsBank;
         uniform bool wildsRiver;
         varying vec3 lakeClip;
         uniform sampler2D lakeMirror;
@@ -178,7 +181,9 @@ export function createWildsWaterSurface(river = false) {
             diffuseColor.rgb += vec3(.014,.085,.087) * turquoise * fold;
             if (depth < .48) {
               // A receding wash leaves a ragged second line over shallow sand.
-              float wash = depth - .12 - .056*crest - .035*chop - .023*facets;
+              // A rising wave drives the lip into shallower water. The
+              // trailing bubbles lag it along the slope of the same swell.
+              float wash = depth - .12 + .041*vWildsBank.z - .021*crest - .035*chop - .023*facets;
               float bubbles = smoothstep(.18,.92,.54*capillary + .46*ripple + .32*fleck);
               float fringe = (1. - smoothstep(.008,.086,abs(wash+.064))) * bubbles;
               float lace = (1. - smoothstep(.006,.055,abs(wash))) * smoothstep(-.39,.57,facets+.21*chop);
@@ -261,7 +266,10 @@ export function createWildsWaterSurface(river = false) {
           }
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
           // Facets reflect the sky more strongly on their leeward faces.
-          float fresnel = .035 + .94 * grazing * grazing * (.42 + .58*grazing);
+          // Schlick reflectance for air to water. Keep the bed clear
+          // looking down and preserve the mirror at grazing angles.
+          float g2 = grazing * grazing;
+          float fresnel = .0204 + .9796 * g2 * g2 * grazing;
           // Keep the distant reflected bank intact. Surface foam scatters
           // the reflected image and broadens its specular response.
           fresnel *= 1. - .52 * min(1.,wildsFoam);

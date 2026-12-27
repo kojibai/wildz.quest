@@ -24,3 +24,22 @@ for (const shape of ["trunk", "canopy", "crown", "shrub", "stone"] as WildsOrgan
     geometry.dispose(); baseline.dispose(); again.dispose();
   });
 }
+
+test("batched foliage shares only exact duplicates including both sides of the UV and lighting seams", async () => {
+  const { createWildsFoliageBatch } = await import("../src/features/play/wilds-organic-geometry");
+  const { createWildsGrassGeometry } = await import("../src/features/play/wilds-botanical-geometry");
+  for (const kind of ["grass", "shrub", "crown", "canopy"] as const) {
+    const source = kind === "grass" ? createWildsGrassGeometry() : createWildsOrganicGeometry(kind, true);
+    const batch = createWildsFoliageBatch(kind);
+    const expanded = batch.toNonIndexed();
+    assert.equal(batch.index!.count,source.getAttribute("position").count);
+    assert.ok(batch.getAttribute("position").count <= .75 * batch.index!.count);
+    assert.deepEqual(batch.boundingSphere,source.boundingSphere);
+    for (const key of Object.keys(source.attributes)) {
+      assert.deepEqual(expanded.getAttribute(key).array, source.getAttribute(key).array, kind+" "+key);
+    }
+    source.dispose();
+    batch.dispose();
+    expanded.dispose();
+  }
+});

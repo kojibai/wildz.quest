@@ -240,6 +240,19 @@ test("foreground repaints a retained world without ticking simulation and respec
     assert.equal(root.clock.elapsedTime,42);
     assert.equal(root.frameloop,"always");
   }
+  page.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  page.dispatchEvent(new Event("resume"));
+  assert.deepEqual(calls,[]);
+  page.visibilityState = "visible";
+  host.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(calls.splice(0), ["render","invalidate"]);
+  page.dispatchEvent(new Event("visibilitychange"));
+  host.dispatchEvent(new Event("pageshow"));
+  assert.deepEqual(calls,[]);
+  host.dispatchEvent(new Event("pagehide"));
+  page.dispatchEvent(new Event("resume"));
+  assert.deepEqual(calls.splice(0), ["render","invalidate"]);
   cycle("render");
   cycle("advance",()=>{root.camera={};});
   cycle("advance",()=>{root.scene={};});

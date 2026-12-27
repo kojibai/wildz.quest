@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { applyWildsRockUV } from "./wilds-rock-material";
-import { createWildsLeafCluster } from "./wilds-botanical-geometry";
+import { createWildsGrassGeometry, createWildsLeafCluster } from "./wilds-botanical-geometry";
 
 export type WildsOrganicShape = "trunk" | "canopy" | "crown" | "shrub" | "stone";
 
@@ -91,4 +91,32 @@ export function createWildsOrganicGeometry(shape: WildsOrganicShape, compactShru
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+// The authoring geometry keeps separate corners for calculating creases.
+// At upload each spray has the exact stream A B C / A C D. Share its
+// diagonal, keeping core UV seams and the order of every triangle intact.
+export function createWildsFoliageBatch(kind: "grass" | "canopy" | "crown" | "shrub") {
+  const geometry = kind === "grass" ? createWildsGrassGeometry() : createWildsOrganicGeometry(kind, true);
+  const core = kind === "grass" ? 0 : (kind === "canopy" ? 36 : 20) * 3;
+  const count = geometry.getAttribute("position").count;
+  const indices = new Uint16Array(count);
+  for (let i=0; i<core; i++) indices[i]=i;
+  let vertices = core;
+  for (let i=core; i<count; i+=6) {
+    indices[i] = indices[i+3] = vertices;
+    indices[i+1] = vertices+1;
+    indices[i+2] = indices[i+4] = vertices+2;
+    indices[i+5] = vertices+3;
+    vertices += 4;
+  }
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    const { array, itemSize: n } = attr;
+    for (let src=core, dst=core; src<count; src+=6, dst+=4) {
+      array.copyWithin(dst*n, src*n, (src+3)*n);
+      array.copyWithin((dst+3)*n, (src+5)*n, (src+6)*n);
+    }
+    geometry.setAttribute(name, new THREE.BufferAttribute(array.subarray(0,vertices*n),n,attr.normalized));
+  }
+  return geometry.setIndex(new THREE.BufferAttribute(indices,1));
 }

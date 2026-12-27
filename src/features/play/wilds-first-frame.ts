@@ -81,11 +81,18 @@ export function observeWildsWorldVisibility(
   };
   const visibility = () => page.visibilityState === "visible" ? show() : hide();
   const capture = { capture:true };
+  // Capture at the window before document-level refresh handlers. A
+  // thaw can occur while hidden, so only present once visibility allows it.
+  // Keep the document hook for hosts dispatching non-propagating events.
+  host.addEventListener("visibilitychange",show,capture);
+  page.addEventListener("resume",show,capture);
   page.addEventListener("visibilitychange",visibility,capture);
   host.addEventListener("pagehide",hide,capture);
   host.addEventListener("pageshow",show,capture);
   return () => {
     stopped = undefined;
+    host.removeEventListener("visibilitychange",show,capture);
+    page.removeEventListener("resume",show,capture);
     page.removeEventListener("visibilitychange",visibility,capture);
     host.removeEventListener("pagehide",hide,capture);
     host.removeEventListener("pageshow",show,capture);

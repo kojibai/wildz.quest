@@ -138,7 +138,10 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = (shader, ren
       diffuseColor.rgb += vec3(.119,.044,.011)*rind;
       diffuseColor.rgb *= 1. - vec3(.08,.32,.48)*stain;
       diffuseColor.rgb += vec3(.048,.089,.016)*lichen + vec3(.074,.071,.029)*lichenRim;
-      diffuseColor.rgb *= 1. - .38*lichen*fissure;
+      // Recessed moss retains moisture alongside seep lines while the
+      // quartz face stays exposed. Reuse the filtered mineral masks.
+      float dampMoss = cushion * (1. - mineral) * (1. - up);
+      diffuseColor.rgb *= 1. - .38*lichen*fissure - vec3(.35,.13,.08)*dampMoss;
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.13,.84,.65),oxide*(1.-lichen)*(.32+.68*fissure));
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
@@ -147,6 +150,7 @@ export const weatherWildsStone: THREE.Material["onBeforeCompile"] = (shader, ren
       roughnessFactor = mix(roughnessFactor,.39,seep);
       roughnessFactor = mix(roughnessFactor,.94,crust);
       roughnessFactor = mix(roughnessFactor,.87+.09*cushion,lichenRim);
+      roughnessFactor = mix(roughnessFactor,.42,dampMoss);
     `)
     .replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>

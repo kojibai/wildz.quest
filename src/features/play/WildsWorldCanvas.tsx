@@ -2358,6 +2358,11 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
     desiredCamera.fov=embodied?64:thirdPersonFov.current;
     camera.fov=desiredCamera.fov;desiredCamera.updateProjectionMatrix();camera.updateProjectionMatrix();
   };
+  // Drei subscribes by handler identity. Keep the same listener across
+  // walking updates and only expose a pose from a committed scene.
+  const committedPose = useRef(publishCameraPose);
+  useLayoutEffect(() => { committedPose.current = publishCameraPose; });
+  const onOrbitChange = useCallback(() => committedPose.current(), []);
   useLayoutEffect(() => {
     const orbit = controls.current;
     if (!orbit || firstPerson === firstPersonActive.current) return;
@@ -2675,7 +2680,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       minDistance={.45}
       minPolarAngle={.38}
       rotateSpeed={.62}
-      onChange={publishCameraPose}
+      onChange={onOrbitChange}
       ref={controls}
       target={[0, .9, 0]}
       touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }}

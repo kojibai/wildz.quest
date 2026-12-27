@@ -51,11 +51,12 @@ function mountCamera(desired:THREE.Vector3,projection?:CreationPhysicalProjectio
   const source=readFileSync('src/features/play/WildsWorldCanvas.tsx','utf8');
   const body=source.slice(source.indexOf('function CameraRig('),source.indexOf('\nfunction frameSeconds('));
   const output=ts.transpileModule(body+'\nexports.CameraRig=CameraRig;', {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const exports={CameraRig:null as unknown as (props:any)=>{props:{ref:{current:typeof orbit};camera?:THREE.PerspectiveCamera}}};
+  const exports={CameraRig:null as unknown as (props:any)=>{props:{ref:{current:typeof orbit};onChange:()=>void;camera?:THREE.PerspectiveCamera}}};
   const environment={exports,THREE,OrbitControls:()=>null,...navigation,...siteRuntime,...flightCamera,...underwaterCamera,...obstacles,...playerView,writeWildsEquipmentCameraOffset,
     buildWildsObstacleIndex(input:readonly obstacles.WildsTerrainObstacle[]){indexBuilds++;return obstacles.buildWildsObstacleIndex(input);},
     useThree:()=>({camera}),useRef:(value:unknown)=>(slots[cursor++]??={value:{current:value}}).value,
     useMemo(factory:()=>unknown,deps:unknown[]){const slot=cursor++;if(!slots[slot]?.deps||!deps.every((d,i)=>Object.is(d,slots[slot].deps![i])))slots[slot]={value:factory(),deps};return slots[slot].value;},
+    useCallback(callback:()=>void,deps:unknown[]){return environment.useMemo(()=>callback,deps);},
     useEffect:()=>{},useLayoutEffect(effect:()=>void,deps:unknown[]){const slot=cursor++;if(!slots[slot]?.deps||!deps.every((d,i)=>Object.is(d,slots[slot].deps![i]))){slots[slot]={value:null,deps};effects.push(effect);}},useFrame:(callback:(_:unknown,delta:number)=>void,priority=0)=>frames.set(priority,callback),
     require:(name:string)=>{if(name==='react/jsx-runtime')return {jsx:(type:unknown,props:unknown)=>({type,props})};throw Error(name);}
   };
@@ -63,8 +64,8 @@ function mountCamera(desired:THREE.Vector3,projection?:CreationPhysicalProjectio
   const runtime=emptySiteRuntime(),creationNavigation=projection?navigation.prepareCreationNavigation([projection]):undefined;
   const props={firstPerson:false,eyeHeight:1.38,eyePoseRef:{current:{x:0,y:1.38,z:0}},onExitFirstPerson:()=>{},actualCameraSubmergedRef:{current:false},verticalTraversalRef:{current:{layer:'ground',offset:0,worldY:origin.y,intent:0,safeMin:0,safeMax:0}},
     aquaticPresentation:{mode:'land',terrainElevation:origin.y,waterSurfaceY:origin.y-2,waterDepth:0,actorLocalY:0,actorWorldY:origin.y,cameraSubmersionAllowed:false,scubaVisible:false},
-    onCameraHeadingChange:()=>{},vistaHeading:null,siteRuntime:runtime,siteSpace:{spaceId:OUTER,position:{x:999,y:-50,z:999}},player:{x:origin.x,z:origin.z},terrainElevation:origin.y,creationNavigation,livingPhysicalObstacles};
-  const render=()=>{cursor=0;effects=[];const element=exports.CameraRig(props);orbit.object=element.props.camera??camera;element.props.ref.current=orbit;effects.forEach(effect=>effect());};render();
+    onCameraHeadingChange: (()=>{}) as (heading:number)=>void,vistaHeading:null,siteRuntime:runtime,siteSpace:{spaceId:OUTER,position:{x:999,y:-50,z:999}},player:{x:origin.x,z:origin.z},terrainElevation:origin.y,creationNavigation,livingPhysicalObstacles};
+  const render=()=>{cursor=0;effects=[];const element=exports.CameraRig(props);orbit.object=element.props.camera??camera;element.props.ref.current=orbit;effects.forEach(effect=>effect());return element.props.onChange;};render();
   const before=siteRuntime.wildsSiteRuntimeDiagnostics();
   return {camera,orbit,props,creationNavigation,render,indexBuilds:()=>indexBuilds,
     frame(){frames.get(-2)?.({},1/60);if(realControls)orbit.update();frames.get(-.25)?.({},1/60);},
@@ -73,6 +74,20 @@ function mountCamera(desired:THREE.Vector3,projection?:CreationPhysicalProjectio
     unchangedAuthority(){assert.equal(siteRuntime.wildsSiteRuntimeDiagnostics().indexBuilds,before.indexBuilds);assert.equal(siteRuntime.wildsSiteRuntimeDiagnostics().authorityBuilds,before.authorityBuilds);}
   };
 }
+
+test('the same orbit listener publishes the latest committed walking view',()=>{
+  const mounted=mountCamera(new THREE.Vector3(4.2,6.1,6.6));
+  const listener=mounted.render();
+  const headings:number[]=[];
+  mounted.props.player={...mounted.props.player,x:mounted.props.player.x+1};
+  mounted.props.onCameraHeadingChange=(heading:number)=>{headings.push(heading);};
+  assert.equal(mounted.render(),listener);
+  mounted.orbit.object.position.set(3,4,5);
+  listener();
+  assert.equal(headings.length,1);
+  assert.ok(Math.abs(headings[0]!-Math.atan2(3,5))<1e-6);
+  mounted.unchangedAuthority();
+});
 
 test('a sheltered lens preserves reduced motion and first person, then restores the outdoor view',()=>{
   const mounted=mountCamera(new THREE.Vector3(4.2,6.1,6.6));

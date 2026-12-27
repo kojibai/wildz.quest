@@ -299,3 +299,33 @@ test("a planted boot keeps a sole ring in contact throughout heel strike and toe
     assert.ok(Math.abs(gap)<.0007, String(gap));
   }
 });
+
+test("elongated contacts rotate with planted objects and retain shade beneath a canopy", () => {
+  const shade = createWildsRootShade();
+  const {data, width} = shade.map.image;
+  const empty = new THREE.InstancedMesh(undefined,undefined,1);
+  empty.count = 0;
+  const tree = new THREE.InstancedMesh(undefined,undefined,1);
+  const stone = new THREE.InstancedMesh(undefined,undefined,1);
+  const matrix = new THREE.Matrix4();
+  const read = (dx:number, dz:number) => {
+    const origin = Math.floor(width * (24*shade.transform.x + shade.transform.y));
+    return data![(origin+dz)*width+origin+dx]!;
+  };
+  stone.setMatrixAt(0,matrix.makeScale(1,1,.25));
+  shade.place(2,empty,empty,empty,stone,empty);
+  assert.ok(read(4,0)>50);
+  assert.equal(read(0,4),0);
+  const center = read(0,0);
+  stone.setMatrixAt(0,matrix.makeRotationY(Math.PI/2).scale(new THREE.Vector3(1,1,.25)));
+  shade.place(2,empty,empty,empty,stone,empty);
+  assert.ok(read(0,4)>50);
+  assert.equal(read(4,0),0);
+  shade.place(2,empty,tree,empty,stone,empty);
+  assert.ok(read(0,0)>center && read(0,0)<255);
+  assert.ok(read(4,0)>0);
+  shade.place(2,empty,empty,empty,empty,empty);
+  assert.equal(data!.some(value=>value!==0),false);
+  shade.map.dispose();
+  for (const mesh of [empty, tree, stone]) mesh.dispose();
+});

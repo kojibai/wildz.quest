@@ -299,6 +299,10 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       float undergrowth = meadow * (1. - path) * (1. - cover) * (1. - strand);
       // Short dry stems break through the loam, while rain gathers
       // between them. Retain a diffuse raised surface under each tree.
+      // The sheltered surface holds a cool, damp edge around grass
+      // clumps. Bare trails and exposed sand keep their own finish.
+      float shelteredLoam = shelter * undergrowth * (1. - grit);
+      diffuseColor.rgb *= 1. - vec3(.29,.085,.04)*shelteredLoam;
       float thatch = undergrowth * grit * (1.-film) * (.5-.5*patchiness);
       diffuseColor.rgb += vec3(.078,.057,.016) * thatch * (1.-.74*soilDamp);
       float dripLine = 4. * shelter * (1. - shelter) * undergrowth;
@@ -328,6 +332,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       roughnessFactor = mix(roughnessFactor, .28, max(wetSand, rut * soilDamp));
       // Thin frost catches the sky. Powder softens the same highlight.
       roughnessFactor = mix(roughnessFactor, .19, film);
+      roughnessFactor = mix(roughnessFactor, .38, shelteredLoam * soilDamp);
       roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
       roughnessFactor = mix(roughnessFactor, .91, cover);
     `);
