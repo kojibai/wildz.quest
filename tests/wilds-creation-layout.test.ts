@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { proposeLocalCreation } from '../src/lib/receiz/wilds-local-creation-planner';
+import { compileCreation, verifyCreationPlan } from '../src/features/play/creation/compiler';
+import { overlapsCreationSolids } from '../src/features/play/creation/geometry';
+import { creationContextFixture } from './support/creation-fixtures';
+import { applyCreationPatch } from '../src/features/play/creation/patch';
+import { runCreationProposal } from '../src/features/play/creation/proposal-work';
+const context = creationContextFixture({
+  techniques: ['assembly', 'masonry', 'cultivation'],
+  pose: { position: { x: 16, y: 0, z: 16 }, yaw: 0.32 },
+});
+const input = (message: string) => ({
+  actorId: 'owner',
+  requestId: 'design',
+  context,
+  message,
+  selected: null,
+  workers: [
+    {
+      assetId: 'card',
+      subjectId: 'creature',
+      head: 'sha256:' + 'a'.repeat(64),
+      proofDigest: 'sha256:' + 'b'.repeat(64),
+      techniques: context.techniques,
+      ready: true,
+      reasons: [],
+    },
+  ],
+});
+const signal = new AbortController().signal;
+function plan(message: string) {
+  const r = proposeLocalCreation(input(message), signal);
+  assert.ok('definition' in r);
+  const d = r.definition;
+  const c = compileCreation(d, context);
+  assert.ok(c.status === 'ready', JSON.stringify(c.status === 'blocked' ? c.blockers : []));
+  assert.ok(verifyCreationPlan(c.plan));
+  const find = (id: string) => {
+    const n = d.nodes.find((n) => n.id === id);
+    assert.ok(n, id);
+    return n;
+  };
+  return { d, find, chunks: c.plan.chunks };
+}
+const cabin =
+  'Build a realistic stone cabin 6 x 5 x 3 with timber trim, a covered timber porch and two planters flanking the entrance, no storage';
+test('a compound cabin keeps clear access between mirrored planters, with supported porch joinery', () => {
+  const { find, d, chunks } = plan(cabin);
+  assert.equal(find('room').material, 'stone');
+  assert.equal(find('room').shape.width, 6);
+  assert.equal(find('porch').material, 'timber');
+  assert.equal(find('porch-roof').supports.length, 2);
+  assert.equal(find('garden').pose.position.x, -find('garden-2').pose.position.x);
+  assert.equal(find('garden-2').behaviors[0].id, 'garden');
+  assert.ok(!d.nodes.some((n) => n.id === 'storage'));
+  // At 1020 triangles the full bed, two planters and porch need two
+  // existing upload pages. Each remains inside its hard 2730 vertex limit.
+  assert.equal(chunks.length, 2);
+  assert.ok(chunks.every((c) => c.positions.length / 3 <= 2730));
+  assert.equal(chunks.flatMap((c) => c.nodeIds).length, d.nodes.length);
+  assert.equal(chunks.flatMap((c) => c.materials).length, 3);
+  const solids = chunks.flatMap((c) => c.solids);
+  for (const a of solids)
+    for (const b of solids)
+      if (a.id < b.id && !(a.id.startsWith('room:') && b.id.startsWith('room:')))
+        assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
+});
+test('pavilion furniture is seated on the deck with separate dimensions and named supports', () => {
+  const { find, d, chunks } = plan(
+    'Design a detailed six by five by three metre wooden pavilion with a 2.4 m wide dining table, and two matching benches.'
+  );
+  assert.equal(find('pavilion').shape.width, 6);
+  assert.equal(find('table').shape.width, 2.4);
+  assert.equal(find('table-left').parentId, 'pavilion');
+  assert.equal(find('table-left').pose.position.y, find('pavilion').shape.height);
+  assert.equal(find('bench').pose.position.z, -find('bench-2').pose.position.z);
+  assert.equal(find('bench-2').shape.width, 2.4);
+  assert.deepEqual(find('bench-2').supports, ['bench-left-2', 'bench-right-2']);
+  assert.ok(d.nodes.length < 40);
+  assert.equal(chunks[0].materials.length, 1);
+  const solids = chunks.flatMap((c) => c.solids);
+  for (const a of solids)
+    for (const b of solids) if (a.id < b.id) assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
+});
+test('independent object phrases, imperial and metric units, relative position and stacking', () => {
+  const { find } = plan(
+    'Make a 2 x 2 x 0.6 stone plinth, then place a timber cylinder 40 cm wide, 40 cm deep and 1m tall on top of it. Add a bench to the left of the plinth.'
+  );
+  assert.equal(find('box').material, 'stone');
+  assert.equal(find('cylinder').material, 'timber');
+  assert.equal(find('cylinder').shape.width, 0.4);
+  assert.equal(find('cylinder').parentId, 'box');
+  assert.equal(find('cylinder').pose.position.y, 0.6);
+  assert.deepEqual(find('cylinder').supports, ['box']);
+  assert.ok(find('bench').pose.position.x < -1);
+  assert.equal(plan('Make a wooden table 6 feet wide').find('table').shape.width, 1.8288);
+  assert.equal(plan('Make a table 36 inches high').find('table-left').shape.height + 0.08, 0.9144);
+});
+test('compound requests never silently truncate groups or stack unsupported parts', () => {
+  for (const text of [
+    'Build 90 benches',
+    'Make a 1m wide bench with a 5m wide box on top of it',
+    'Make a stone sphere with a box on top of it',
+    'Build a two-storey home with a covered porch',
+    'A 3 x 3 pavilion with a 6m table and two benches',
+  ]) {
+    assert.throws(() => plan(text), /fit|limit|supported|porch|up to|floor|clear|flat/i, text);
+  }
+});
+test('offline compound plans and additive edits preserve anchors and the original definition', async () => {
+  const r = await runCreationProposal(
+    input('A timber table with two matching benches'),
+    { localOnly: true, cards: [], lots: [], cardAdmissions: {} },
+    signal,
+    async () => {
+      throw Error('unexpected fetch');
+    }
+  );
+  assert.ok(r.status === 'proposed' && 'definition' in r.proposal);
+  const original = plan('A timber table').d;
+  const edit = proposeLocalCreation({ ...input('Add two matching benches'), selected: original }, signal);
+  assert.ok('patch' in edit);
+  const next = applyCreationPatch(original, edit.patch);
+  assert.deepEqual(next.nodes.slice(0, original.nodes.length), original.nodes);
+  assert.deepEqual(next.nodes, r.proposal.definition.nodes);
+  assert.equal(next.seed, original.seed);
+});
+
+test('indoor furniture rests on the room floor with a clear entrance and bounded headroom', () => {
+  const { find, d, chunks } = plan('A timber home 7 x 7 x 3 with two beds, a table in the middle and two matching benches');
+  assert.equal(d.nodes.filter((n) => n.id === 'bed' || n.id === 'bed-2').length, 2);
+  assert.equal(find('table-left').parentId, 'room');
+  assert.equal(find('table-left').pose.position.y, find('room').shape.thickness);
+  assert.equal(find('bench-left-2').pose.position.y, find('room').shape.thickness);
+  const solids = chunks.flatMap((c) => c.solids);
+  for (const a of solids)
+    for (const b of solids)
+      if (a.id < b.id && !(a.id.startsWith('room:') && b.id.startsWith('room:')))
+        assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
+  assert.throws(() => plan('A timber cabin with a 4m wide table inside the cabin'), /fit|overlap/);
+});
+
+test('a dining set interprets an explicit chair count as facing rows with independent feet', () => {
+  const { find, d, chunks } = plan('Make a long timber dining table with six matching chairs');
+  assert.equal(d.nodes.filter((n) => /^chair(?:-\d+)?$/.test(n.id)).length, 6);
+  assert.ok(find('chair-back').pose.position.z < find('chair').pose.position.z);
+  assert.ok(find('chair-back-2').pose.position.z > find('chair-2').pose.position.z);
+  const solids = chunks.flatMap((c) => c.solids);
+  for (const a of solids)
+    for (const b of solids) if (a.id < b.id) assert.ok(!overlapsCreationSolids(a, b), a.id + ' overlaps ' + b.id);
+  assert.throws(() => plan('Make a table 1m wide with six chairs'), /longer table/);
+});

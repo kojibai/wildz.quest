@@ -13,6 +13,25 @@ export function unsupported(reason: string, allowGeneratedProposal = false): nev
 }
 
 const aliases: Record<string, string> = {
+  chairs: 'chair',
+  benches: 'bench',
+  tables: 'table',
+  arches: 'arch',
+  columns: 'cylinder',
+  pillars: 'cylinder',
+  cylinders: 'cylinder',
+  pedestal: 'box',
+  plinth: 'box',
+  boxes: 'box',
+  blocks: 'box',
+  column: 'cylinder',
+  pillar: 'cylinder',
+  spheres: 'sphere',
+  gazebo: 'pavilion',
+  verandah: 'porch',
+  veranda: 'porch',
+  farmhouse: 'house',
+  chalet: 'cabin',
   wooden: 'timber',
   wood: 'timber',
   straw: 'hay',
@@ -54,9 +73,9 @@ const detailPattern =
 const negative =
   /\b(?:no|not(?!\s+(?:only|just)\b)|without|omit|skip|exclude|excluding|avoid|minus|instead of|rather than|leave out|don['’]t|do not|never)\b/g;
 const target =
-  /^(?:(?:add|use|include|put|build|make|give|place|create|want|any|a|an|the|extra|separate|usable|small|large|additional|built-in|outdoor|indoor|raised|with)\s+)*(?:(?:timber|hay|stone)\s+)?(storage|garden|bed|table|bench|timber|stone|hay|detail|details|trim|ornamentation|furniture|furnishings|house|home|cabin|box|arch|sword|spear|axe|tool|weapon|hammer|cylinder|sphere|doorway|roof|stairs)\b/;
+  /^(?:(?:add|use|include|put|build|make|give|place|create|want|any|a|an|the|extra|separate|usable|small|large|additional|built-in|outdoor|indoor|raised|with)\s+)*(?:(?:timber|hay|stone)\s+)?(storage|garden|bed|table|bench|chair|porch|pavilion|timber|stone|hay|detail|details|trim|ornamentation|furniture|furnishings|house|home|cabin|box|arch|sword|spear|axe|tool|weapon|hammer|cylinder|sphere|doorway|roof|stairs)\b/;
 const join = /^(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor)\s+)/;
-const furnishing = /\b(storage|garden|bed|doorway)\b/;
+const furnishing = /\b(storage|garden|bed|doorway|porch)\b/;
 export type DesignLanguage = { text: string; excluded: Set<string>; detailed: boolean };
 export function readDesignLanguage(message: string): DesignLanguage {
   let text = message
@@ -82,7 +101,8 @@ export function readDesignLanguage(message: string): DesignLanguage {
         break;
       }
       const name = part[1];
-      if (name === 'furniture' || name === 'furnishings') for (const id of ['bed', 'storage', 'table', 'bench']) excluded.add(id);
+      if (name === 'furniture' || name === 'furnishings')
+        for (const id of ['bed', 'storage', 'table', 'bench', 'chair']) excluded.add(id);
       else excluded.add(name === 'details' || name === 'trim' || name === 'ornamentation' ? 'detail' : name);
       rest = rest.slice(part[0].length);
       const separator = join.exec(rest);
@@ -126,18 +146,21 @@ export function honorsExclusions(nodes: readonly CreationNode[], excluded: Set<s
 // Keep adjacent dimensions and material modifiers with their owner. Numeric
 // axis lists stay intact, including commas, decimals and "wide and ... deep".
 export function homeClauses(text: string) {
-  const parts = { home: '', storage: '', garden: '', bed: '', doorway: '', trim: '' };
-  text = text.replace(/\b(timber|stone)\s+(?:doorway\s+)?(?:trim|casing|jambs|framing|posts|beams)\b/g, (_, material: string) => {
-    parts.trim = material;
-    return ' ';
-  });
+  const parts = { home: '', storage: '', garden: '', bed: '', doorway: '', porch: '', trim: '' };
+  text = text.replace(
+    /\b(timber|stone)\s+(?:doorway\s+)?(?:trim|casing|jambs|framing|posts|beams)\b/g,
+    (_, material: string) => {
+      parts.trim = material;
+      return ' ';
+    }
+  );
   let scope: keyof typeof parts = 'home';
   for (const clause of text.split(/(?:\b(?:with|plus|including|add|include|and|also|featuring)\b|[,;]|\.(?!\d))/)) {
     if (!clause.trim()) continue;
     const item = furnishing.exec(clause);
     if (/\b(?:homes?|houses?|shelters?|huts?|rooms?|cabins?|mansions?|manors?|floors?|storeys?|stories)\b/.test(clause))
       scope = 'home';
-    else if (item) scope = item[1] as 'storage' | 'garden' | 'bed' | 'doorway';
+    else if (item) scope = item[1] as 'storage' | 'garden' | 'bed' | 'doorway' | 'porch';
     parts[scope] += ' ' + clause;
   }
   return parts;

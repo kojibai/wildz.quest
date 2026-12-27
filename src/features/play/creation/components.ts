@@ -1,6 +1,6 @@
 import { parseCreationDefinition } from './definition';
 import { CREATION_MATERIALS } from './registry';
-import { deriveCreationGeometry } from './geometry';
+import { creationComponentVolume } from './geometry';
 import { constructionProofDigest, freezeConstructionProof, validConstructionKai } from '../wilds-construction-project';
 import type { CreationDefinition } from './types';
 import type { CreationNodeState } from './instance';
@@ -17,7 +17,7 @@ export function initializeCreationComponents(input: CreationDefinition, kaiUPuls
         throw Error('creation_component_time_invalid');
     const nodes = new Set(definition.nodes.map(n => n.id)), output: Record<string, CreationNodeState> = {};
     const equipmentNodes = definition.nodes.filter(n => n.behaviors.some(b => b.id === 'tool' || b.id === 'weapon'));
-    const assemblyMass = equipmentNodes.length ? definition.nodes.reduce((sum, node) => sum + deriveCreationGeometry(node, { position: { x: 0, y: 0, z: 0 }, yaw: 0 }).volume * (CREATION_MATERIALS[node.material]?.density || 0), 0) : 0;
+    const assemblyMass = equipmentNodes.length ? definition.nodes.reduce((sum, node) => sum + creationComponentVolume(node) * (CREATION_MATERIALS[node.material]?.density || 0), 0) : 0;
     if (equipmentNodes.length && (equipmentNodes.length !== 1 || !Number.isFinite(assemblyMass) || assemblyMass <= 0 || assemblyMass > 25 || definition.nodes.some(n => n.behaviors.some(b => !['tool', 'weapon'].includes(b.id)))))
         throw Error('creation_equipment_assembly_mass_or_component_unavailable');
     for (const node of definition.nodes) {
@@ -34,7 +34,7 @@ export function initializeCreationComponents(input: CreationDefinition, kaiUPuls
         const allowed = behavior.id === 'joint' ? ['axis', 'travel'] : ['sensor', 'logic'].includes(behavior.id) ? ['target'] : ['tool','weapon'].includes(behavior.id)?['equipment']:[];
         if (keys.some(k => !allowed.includes(k)))
             throw Error('creation_component_parameter_unavailable');
-        const volume = deriveCreationGeometry(node, { position: { x: 0, y: 0, z: 0 }, yaw: 0 }).volume;
+        const volume = creationComponentVolume(node);
         let state: CreationNodeState;
         switch (behavior.id) {
             case 'storage':

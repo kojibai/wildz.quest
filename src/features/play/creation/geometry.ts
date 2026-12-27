@@ -13,6 +13,16 @@ export function overlapsCreationSolids(a:CreationSolid,b:CreationSolid):boolean 
 const corners=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
 const faces=[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,4,7],[0,7,3],[1,2,6],[1,6,5],[3,7,6],[3,6,2],[0,1,5],[0,5,4]];
 export function deriveCreationGeometry(n:CreationNode,pose:CreationPose) {
+ return buildGeometry(n,pose,true);
+}
+
+// The component check needs the same validated solids and volume as the
+// compiler. Defer emitting the vertex buffers until the real mesh is requested.
+export function creationComponentVolume(n:CreationNode) {
+ return buildGeometry(n,{position:{x:0,y:0,z:0},yaw:0},false).volume;
+}
+
+function buildGeometry(n:CreationNode,pose:CreationPose,mesh:boolean) {
  if(n.shape.kind==='cylinder'||n.shape.kind==='ellipsoid')return deriveCreationCurvedGeometry(n,pose);
  const shape=n.shape,w=shape.width,h=shape.height,d=shape.depth,t=shape.thickness||.15;
  const solids:CreationSolid[]=[],walkable:CreationSurface[]=[],interiors:CreationBounds[]=[],connections:CreationConnection[]=[];
@@ -34,7 +44,27 @@ export function deriveCreationGeometry(n:CreationNode,pose:CreationPose) {
  } else if(shape.kind==='sweep') {
   const points=shape.points;if(!points||points.length<2)throw new Error('Sweep requires at least two path points');for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.z-a.z);if(a.y!==b.y||len<=0)throw new Error('This sweep requires a horizontal path');box(`segment:${i}`,(a.x+b.x)/2,a.y+h/2,(a.z+b.z)/2,w/2,h/2,len/2,-Math.atan2(b.x-a.x,b.z-a.z));}
  } else {if(shape.kind==='extrusion'&&shape.points)throw new Error('Custom polygon extrusion is not yet qualified');box('body',0,h/2,0,w/2,h/2,d/2);}
- const positions:number[]=[],normals:number[]=[];
- for(const s of solids){const vertices=corners.map(([x,y,z])=>({x:s.center.x+x*s.halfExtents.x*Math.cos(s.yaw)+z*s.halfExtents.z*Math.sin(s.yaw),y:s.center.y+y*s.halfExtents.y,z:s.center.z-x*s.halfExtents.x*Math.sin(s.yaw)+z*s.halfExtents.z*Math.cos(s.yaw)}));for(const [ia,ib,ic] of faces){const a=vertices[ia],b=vertices[ib],c=vertices[ic],u={x:b.x-a.x,y:b.y-a.y,z:b.z-a.z},v={x:c.x-a.x,y:c.y-a.y,z:c.z-a.z},normal={x:u.y*v.z-u.z*v.y,y:u.z*v.x-u.x*v.z,z:u.x*v.y-u.y*v.x},len=Math.hypot(normal.x,normal.y,normal.z);for(const p of [a,b,c]){positions.push(p.x,p.y,p.z);normals.push(normal.x/len,normal.y/len,normal.z/len);}}}
+ const length=mesh?solids.length*faces.length*9:0;
+ const positions=new Array<number>(length),normals=new Array<number>(length);
+ let cursor=0;
+ if(mesh)for(const s of solids){
+   const cos=Math.cos(s.yaw),sin=Math.sin(s.yaw);
+   const vertices=corners.map(([x,y,z])=>({
+     x:s.center.x+x*s.halfExtents.x*cos+z*s.halfExtents.z*sin,
+     y:s.center.y+y*s.halfExtents.y,
+     z:s.center.z-x*s.halfExtents.x*sin+z*s.halfExtents.z*cos
+   }));
+   for(const face of faces){
+     const a=vertices[face[0]],b=vertices[face[1]],c=vertices[face[2]];
+     const ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z,vx=c.x-a.x,vy=c.y-a.y,vz=c.z-a.z;
+     const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,len=Math.hypot(nx,ny,nz);
+     for(const i of face){
+       const p=vertices[i];
+       positions[cursor]=p.x;normals[cursor++]=nx/len;
+       positions[cursor]=p.y;normals[cursor++]=ny/len;
+       positions[cursor]=p.z;normals[cursor++]=nz/len;
+     }
+   }
+ }
  return {solids,walkable,interiors,connections,positions,normals,volume:solids.reduce((sum,s)=>sum+8*s.halfExtents.x*s.halfExtents.y*s.halfExtents.z,0)};
 }
