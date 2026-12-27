@@ -1,5 +1,5 @@
 import { applyCreationFinish, creationTile } from './surface-finish';
-import { DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, type Texture } from 'three';
+import { BufferGeometry, Mesh, type WebGLRenderer, type Camera, type Scene, DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, type Texture } from 'three';
 type Surface='timber'|'stone'|'hay';
 type Options={resolution:256|512;anisotropy:number;load?:(url:string)=>Promise<Texture>;stageUploads?:boolean};
 const SOURCE:Partial<Record<Surface,string>>={timber:'wood',stone:'stone'};
@@ -130,4 +130,25 @@ export function creationSceneMaterials(gl:SceneRenderer,resolution:256|512) {
   let resources=pool.get(resolution);
   if(!resources){resources=sceneLibrary(gl,resolution);pool.set(resolution,resources);}
   return resources;
+}
+
+
+// Use the preview's own library and the renderer's current lights, fog and
+// color space. Never put the probe in the scene or submit a draw. WebGL
+// without parallel linking still gets the normal staggered texture uploads.
+export function prepareCreationSurface(
+  renderer: Pick<WebGLRenderer,'extensions'|'getRenderTarget'|'compile'>,
+  scene: Scene, camera: Camera, library: ReturnType<typeof createCreationMaterialLibrary>,
+  surface: Surface
+) {
+  if(renderer.getRenderTarget()) return false;
+  void library.load(surface);
+  if(!renderer.extensions.has('KHR_parallel_shader_compile')) return true;
+  const probe = new Mesh(new BufferGeometry(),library.material(surface));
+  try {
+    renderer.compile(probe,camera,scene);
+  } finally {
+    probe.geometry.dispose();
+  }
+  return true;
 }

@@ -1,11 +1,11 @@
 'use client';
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { CreationDefinition, CreationPoint, CreationPose } from './types';
 import type { CreationChunk, CreationDraftGeometry } from './compiler';
 import { creationPreviewPages, creationPreviewTransform, type CreationPreview } from './preview';
 import { createCreationRenderGeometry } from './render-geometry';
 import { useFrame, useThree } from '@react-three/fiber';
-import { type createCreationMaterialLibrary, creationSceneMaterials } from './material-library';
+import { type createCreationMaterialLibrary, creationSceneMaterials, prepareCreationSurface } from './material-library';
 import { creationKitFit, type CreationKitFit } from './creation-kit';
 import { CreationKitMesh, useCreationKitModel } from './CreationKitMesh';
 function Page({chunk,library,loadMaps=true}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>;loadMaps?:boolean}) {
@@ -33,6 +33,27 @@ export function useCreationRenderMaterials(resolution:256|512=256) {
  useFrame(()=>lease.paint());
  return lease.library;
 }
+const surfaces = ['timber', 'stone', 'hay'] as const;
+
+// Start only while the editor owns the scene. Spread the three variants
+// over separate display frames and let preview/placement reuse this lease.
+export function CreationSurfacePreparation({resolution=256}:{resolution?:256|512}) {
+ const library = useCreationRenderMaterials(resolution);
+ const progress = useRef({library, index:0});
+ useFrame(({gl,scene,camera})=>{
+   if(progress.current.library!==library)progress.current={library,index:0};
+   const surface=surfaces[progress.current.index];
+   if(!surface || gl.getContext().isContextLost())return;
+   try{
+     if(prepareCreationSurface(gl,scene,camera,library,surface))progress.current.index++;
+   }catch{
+     // Preparation is optional. Leave normal material admission and drawing intact.
+     progress.current.index=surfaces.length;
+   }
+ });
+ return null;
+}
+
 export function WildsCreationRenderPages({chunks,library}:{chunks:readonly CreationChunk[];library:ReturnType<typeof createCreationMaterialLibrary>}) {
  return <>{chunks.map(chunk=><Page key={chunk.id} chunk={chunk} library={library}/>)}</>;
 }

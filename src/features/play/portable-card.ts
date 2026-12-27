@@ -136,15 +136,22 @@ export const comparePortableFields = new Intl.Collator("en-US").compare;
 // The final JSON encoding and every digest comparison still run in full.
 const sortedHistoryValues = new WeakMap<object, unknown>();
 function canonicalValue(value: unknown, retain = true, compare = comparePortableFields): unknown {
-  if (Array.isArray(value)) return value.map(child => canonicalValue(child, retain, compare));
+  // Construction plans carry thousands of mesh coordinates. Copy scalar
+  // values directly while preserving sparse array and JSON number semantics.
+  if (Array.isArray(value)) return value.map(child =>
+    child !== null && typeof child === "object" ? canonicalValue(child, retain, compare) : child);
   if (value && typeof value === "object") {
     const prior = compare === comparePortableFields && sortedHistoryValues.get(value);
     if (prior) return prior;
-    const sorted = Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => compare(left,right))
-        .map(([key, child]) => [key, canonicalValue(child, retain, compare)])
-    );
+    // Object.entries owns these pairs. Reuse them in canonical order without
+    // allocating a second tree of pairs or touching the caller's proof.
+    const entries = Object.entries(value as Record<string, unknown>);
+    entries.sort((left, right) => compare(left[0], right[0]));
+    for (let i = 0; i < entries.length; i++) {
+      const child = entries[i][1];
+      if (child !== null && typeof child === "object") entries[i][1] = canonicalValue(child, retain, compare);
+    }
+    const sorted = Object.fromEntries(entries);
     if (retain && compare === comparePortableFields && (sorted.schema === "receiz.wildz.creature_observer_turn.v1"
       || sorted.schema === "receiz.wildz.creature_history_event.v1")
       && isDeeplyFrozenPlainProofData(value)) sortedHistoryValues.set(value,sorted);

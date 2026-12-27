@@ -33,9 +33,9 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
  const [gathering,setGathering]=useState(false);
  const crew=useMemo(()=>creationCrew(input.cards,input.conditions),[input.cards,input.conditions]);
  const proposalClient=useRef<ReturnType<typeof createCreationProposalClient>|null>(null);
- const planner=useMemo<CreationPlannerPort>(()=>({propose(request,signal){
+ const planner=useMemo<CreationPlannerPort>(()=>({propose(request,signal,onDraft){
   if(input.planner && !isFloorPlanPrompt(request.message))return input.planner.propose(request,signal);
-  const client=proposalClient.current||(proposalClient.current=createCreationProposalClient());return client.propose(request,{cards:input.cards,cardAdmissions:input.cardAdmissions,lots:input.lots,allowLocalOnUnavailable:true},signal);}}),[input.planner,input.cards,input.cardAdmissions,input.lots]);
+  const client=proposalClient.current||(proposalClient.current=createCreationProposalClient());return client.propose(request,{cards:input.cards,cardAdmissions:input.cardAdmissions,lots:input.lots,allowLocalOnUnavailable:true},signal,onDraft);}}),[input.planner,input.cards,input.cardAdmissions,input.lots]);
  useEffect(()=>()=>{proposalClient.current?.close();proposalClient.current=null;},[]);
  const library=input.objectLibrary;
  const readWorldDraft = input.readWorldDraft;
@@ -77,7 +77,7 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
  };
  const change=conversation.change,onPreview=input.onPreview,opened=useRef(false);
  useEffect(()=>{if(!opened.current){opened.current=true;change({type:'open'});}},[change]);
- useLayoutEffect(()=>{onPreview(conversation.state.plan?createCreationPreview(conversation.state.plan,conversation.state.placement,conversation.state.definition??undefined,saving):null);},[conversation.state.plan,conversation.state.placement,conversation.state.definition,saving,onPreview]);
+ useLayoutEffect(()=>{onPreview(conversation.state.plan?createCreationPreview(conversation.state.plan,conversation.state.placement,conversation.state.definition??undefined,saving):conversation.pendingPreview);},[conversation.pendingPreview,conversation.state.plan,conversation.state.placement,conversation.state.definition,saving,onPreview]);
  useEffect(()=>()=>onPreview(null),[onPreview]);
  const placementStatus=saving?'saving'
    :conversation.state.status==='planning'?'checking':'ready';

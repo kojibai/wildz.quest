@@ -730,13 +730,13 @@ export function PlayCampaign({
   const [creationOpen,setCreationOpen]=useState(false);
   const [creationPlacing,setCreationPlacing]=useState(false);
   const [creationPreview,setCreationPreview]=useState<CreationPreview|null>(null);
-  const hasCreationPreview=Boolean(creationPreview);
+  const [atlasBuildOpen, setAtlasBuildOpen] = useState(false);
+  const preparingCreation=creationOpen || atlasBuildOpen || Boolean(creationPreview);
   useEffect(()=>{
-    if(hasCreationPreview && !suppliedCreationController)localCreation.worker.warm();
-  },[hasCreationPreview,localCreation,suppliedCreationController]);
+    if(preparingCreation && !suppliedCreationController)localCreation.worker.warm();
+  },[preparingCreation,localCreation,suppliedCreationController]);
   const creationPoint=useRef<((position:CreationCompileContext["pose"]["position"])=>void)|null>(null);
   const [creationContext,setCreationContext]=useState<CreationContextSeed|null>(null);
-  const [atlasBuildOpen, setAtlasBuildOpen] = useState(false);
   const [atlasBuildMoving, setAtlasBuildMoving] = useState(false);
   const [atlasBuildPlacement, setAtlasBuildPlacement] = useState<{ ownerId: string; site: WildsAtlasBuildSite; past: readonly WildsAtlasBuildSite[] } | null>(null);
   const [atlasBuildPreview, setAtlasBuildPreview] = useState<WildsAtlasBuildPreview | null>(null);
@@ -5737,6 +5737,7 @@ export function PlayCampaign({
               nourishment={{plants:nourishmentPlants, animals:wildAnimals, livestock:ownedLivestock, hunt:huntPresentation, selectedAnimalId:nourishmentActionId, reducedMotion:qualityProfile.reducedMotion, onInspect:inspectNourishment, onGather:gatherFood, onHunt:huntAnimal, onCapture:captureLivestock, onProduce:collectLivestockFood}}
               stewardPlacementPreview={stewardPlacementPreview}
               burrowPreview={burrowBuilder.preview ? {...burrowBuilder.preview,blocker:burrowBuilder.blocker} : null}
+              creationEditing={creationOpen && !!liveCreationContext}
               creationPreview={creationPreview}
               creationNavigation={creationNavigation||undefined}
               creationSource={creationPhysical}

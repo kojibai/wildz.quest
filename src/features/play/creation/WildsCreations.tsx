@@ -86,7 +86,9 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
         // Selection is batched by source/space/quality and a small spatial cell, outside the render callback.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [source, worldId, spaceId, profile, gl, runtime, materials, tileX, tileZ, height, reserveNearbyCreations]);
-    useEffect(() => { onNavigation?.(snapshot.navigation); }, [snapshot.navigation, onNavigation]);
+    // Publish the admitted collision snapshot in the same commit as its
+    // visible pages, before the next input can observe the previous layout.
+    useLayoutEffect(() => { onNavigation?.(snapshot.navigation); }, [snapshot.navigation, onNavigation]);
     useEffect(() => { const epoch = ++lifecycle.epoch; return () => { queueMicrotask(() => { if (lifecycle.epoch === epoch) {
         runtime.close();
         onNavigation?.(null);

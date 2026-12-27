@@ -41,9 +41,10 @@ export function selectCreationProposalEvidence(request:CreationPlannerRequest,in
 
 /** Runs only in the proposal worker. JSON encoding, byte counting, optional
  * HTTP and deterministic fallback never perform construction or spend lots. */
-export async function runCreationProposal(raw:CreationPlannerRequest,evidence:CreationProposalEvidence,signal:AbortSignal,fetcher:typeof fetch=fetch):Promise<CreationPlannerResult> {
+export async function runCreationProposal(raw:CreationPlannerRequest,evidence:CreationProposalEvidence,signal:AbortSignal,fetcher:typeof fetch=fetch,onDraft?:(result:Extract<CreationPlannerResult,{status:'proposed'}>)=>void):Promise<CreationPlannerResult> {
  const request=compactCreationPlannerRequest(raw);
- const local=()=>planCreation(request,{async propose(input,abort){
+ let prepared:Promise<CreationPlannerResult>|undefined;
+ const local=()=>prepared??=planCreation(request,{async propose(input,abort){
   try{return proposeLocalCreation(input,abort);}catch(error){if(error instanceof LocalCreationPlannerError)throw new CreationPlannerBlockedError(error.message);throw error;}
  }},signal);
  if(signal.aborted)return {status:'unavailable',reason:'Request cancelled. Your draft is saved.'};
@@ -52,6 +53,17 @@ export async function runCreationProposal(raw:CreationPlannerRequest,evidence:Cr
  if(evidence.localOnly)return local();
  const body=JSON.stringify({...request,cards:evidence.cards,cardAdmissions:evidence.cardAdmissions,lots:evidence.lots});
  if(new TextEncoder().encode(body).byteLength>CREATION_PROPOSAL_BODY_LIMIT||evidence.lots.length>4096)return local();
+ // If the endpoint is still busy, offer one local, nonphysical draft. Fast
+ // responses, edits and floor plans need no speculative work. The actual
+ // response (including authenticated refusal) still decides the result.
+ let pending=true;
+ const timer=onDraft && evidence.allowLocalOnUnavailable && !request.selected
+  ? setTimeout(()=>{
+     if(!pending||signal.aborted)return;
+     void local().then(result=>{
+       if(pending&&!signal.aborted&&result.status==='proposed')onDraft(result);
+     }).catch(()=>{ /* The final proposal is independent of this visual hint. */ });
+    },32) : undefined;
  try {
   const response=await fetcher('/api/wilds/creation/propose',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body,signal});
   if(signal.aborted)return {status:'unavailable',reason:'Request cancelled. Your draft is saved.'};
@@ -62,4 +74,5 @@ export async function runCreationProposal(raw:CreationPlannerRequest,evidence:Cr
   if(!response.ok||result.status!=='proposed')return evidence.allowLocalOnUnavailable?local():{status:'unavailable',reason:'The creation planner is unavailable. Your draft is saved.'};
   return planCreation(request,{async propose(){return result.proposal;}},signal);
  }catch{if(!signal.aborted&&evidence.allowLocalOnUnavailable)return local();return {status:'unavailable',reason:signal.aborted?'Request cancelled. Your draft is saved.':'The creation planner is unavailable. Your draft is saved.'};}
+ finally{pending=false;clearTimeout(timer);}
 }

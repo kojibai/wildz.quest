@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { initialCreationConversation, reduceCreationConversation } from '../src/features/play/creation/conversation';
 import { compileCreation } from '../src/features/play/creation/compiler';
-import {createCreationDefinition} from '../src/features/play/creation/definition';
+import {createCreationDefinition,parseCreationDefinition} from '../src/features/play/creation/definition';
+import { createCreationPreview } from '../src/features/play/creation/preview';
 import * as previewBudget from '../src/features/play/creation/preview-budget';
 import * as savedGoal from '../src/features/play/creation/saved-goal';
 import {prepareAffordableCreation} from '../src/features/play/creation/affordable-phase';
@@ -74,6 +75,8 @@ async function mountConversation(saved?: string, overrides: Partial<Parameters<t
       if (name === 'react') return react;
       if (name === './conversation') return { initialCreationConversation, reduceCreationConversation };
       if (name === './planner') return { planCreation };
+      if (name === './preview') return { createCreationPreview };
+      if (name === './definition') return { parseCreationDefinition };
       if (name === './patch') return { applyCreationPatch };
       if (name === './preview-budget') return previewBudget;
       if (name === './saved-goal') return savedGoal;
@@ -104,6 +107,46 @@ async function mountConversation(saved?: string, overrides: Partial<Parameters<t
   return { input, definition, settle, change, current: () => hook!, plannerCalls: () => plannerCalls, commits: () => commits, saved: () => storage.get(key)!, storage,
     unmount() { for (const slot of slots) slot?.cleanup?.(); } };
 }
+
+test('slow proposals show only a temporary mesh and defer placement to the final validated design', async () => {
+  for (const outcome of ['same','changed','refused','cancelled']) {
+    let release!:()=>void;
+    const reply=new Promise<void>(resolve=>{release=resolve;});
+    const draft=creationDefinitionFixture(),final=outcome==='changed'?creationDefinitionFixture({seed:'enhanced'}):draft;
+    const session=await mountConversation(undefined,{planner:{async propose(request,_signal,onDraft){
+      onDraft?.(draft);
+      await reply;
+      if(outcome==='refused')throw Error('No proposal');
+      return {requestId:request.requestId,definition:final,reply:'Ready.'};
+    }}});
+    try {
+      await session.change({type:'workers',ids:['worker']});
+      await session.change({type:'draft',text:'Build a timber room'});
+      const task=session.current().ask();
+      const waiting=await session.settle();
+      assert.equal(waiting.pendingPreview?.physical,false);
+      assert.equal(waiting.pendingPreview?.writes,0);
+      assert.equal(waiting.state.plan,null);
+      assert.equal(waiting.canBuild,false);
+      assert.equal(JSON.parse(session.saved()).definition,null);
+      await waiting.build();
+      assert.equal(session.commits(),0);
+      if(outcome==='cancelled')await session.change({type:'close'});
+      release();
+      await task;
+      const done=await session.settle();
+      assert.equal(done.pendingPreview,null);
+      if(outcome==='cancelled'||outcome==='refused'){
+        assert.equal(done.canBuild,false);
+        assert.equal(done.state.plan,null);
+      }else{
+        assert.equal(done.canBuild,true);
+        assert.equal(done.state.plan?.definitionDigest,final.digest);
+        assert.equal(done.state.plan===waiting.pendingPreview?.plan,outcome==='same');
+      }
+    }finally{release();session.unmount();}
+  }
+});
 
 test('selecting a saved creation draft compiles a placeable plan without another AI request', async () => {
   const session = await mountConversation();

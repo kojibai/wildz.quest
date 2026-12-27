@@ -35,7 +35,7 @@ import {
   wildsAtlasProjectedSpan,
 } from "./wilds-atlas-render-tiles";
 import { atlasScaleBar, atlasCameraFrame, atlasCameraOpeningFrame, atlasCameraOpeningLimits, preserveWildsAtlasCameraLimits, rebaseWildsAtlasCameraPose, resolveWildsAtlasCameraPose, translateWildsAtlasCamera, wildsAtlasCameraFar, wildsAtlasRotateSpeed, wildsAtlasTwistDelta } from "./wilds-atlas-camera";
-import { useCreationRenderMaterials, WildsCreationDraftMesh, WildsCreationRenderPages } from "./creation/WildsCreationPreview";
+import { CreationSurfacePreparation, useCreationRenderMaterials, WildsCreationDraftMesh, WildsCreationRenderPages } from "./creation/WildsCreationPreview";
 import type { CreationPoint } from "./creation/types";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import type { WildsAtlasBuildPreview } from "./WildsAtlasBuilder";
@@ -247,6 +247,7 @@ export function WildsAtlasCanvas({
         >
           {!currentPosition.origin && <RegionNames projection={projection} />}
           {!detailRecenter ? <LandmarkBeacons projection={projection} selectedId={selectedId} onSelect={(id, keyboard) => { if (keyboard || acceptTap()) onSelectLandmark(id); }} /> : null}
+          {onDropBuild && !buildingPreview && <CreationSurfacePreparation />}
           {buildingPreview ? <AtlasBuildingPreview preview={buildingPreview} projection={projection} onDropBuild={onDropBuild} />
             : <DropPin surface={surface} position={selectedDrop} projection={projection} compact={detailRecenter} onDropBuild={onDropBuild} />}
           <CrewLights projection={projection} markers={crewMarkers} reducedMotion={reducedMotion} />

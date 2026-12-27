@@ -1575,7 +1575,9 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(!Number.isSafeInteger(inputKai)||inputKai<0)return state;
   if(state.playerBreaths?.clockRooted&&inputKai<state.playerBreaths.lastKaiUPulse){if(input.type==='energy-tick')return state;throw Error('creature_history_kai_regression');}
   const breathState=isPlayerBreaths(state.playerBreaths)?state.playerBreaths:createPlayerBreaths(inputKai,state.energy,input.kaiUPulse!==undefined);
-  const actor=state.playerNourishment?.ownerReceizId??selectedAsset(state)?.manifest.ownerReceizId??state.inventory[0]?.manifest.ownerReceizId;
+  const actor=input.type==='rest' && input.creationBed
+    ? state.playerNourishment?.ownerReceizId??selectedAsset(state)?.manifest.ownerReceizId??state.inventory[0]?.manifest.ownerReceizId
+    : undefined;
   const inCreationBed=input.type==='rest'&&Boolean(input.creationBed&&actor&&!inCombat&&canSleepInCreationBed(input.creationBed,state.player,state.siteSpace,actor,inputKai));
   const inBed=inCreationBed||input.type==='rest'&&Boolean(input.bed&&!inCombat&&canSleepInWildsBed(input.bed,state.player,state.siteSpace));
   if(input.type==='rest'&&(input.bed||input.creationBed)&&!inBed)return state;
@@ -1704,6 +1706,13 @@ function settlePlayerRestFromBreaths(before:PlayState,next:PlayState,kaiUPulse:n
 
 function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.kaiUPulse !== undefined) input = rootWildsInputInKai(input, input.kaiUPulse);
+  // First movement after a pointer gesture is synchronous. Keep the large
+  // non-travel reducer off that path, including its first-use compilation.
+  if (input.type === "move" || input.type === "move-vector") return reduceWildsMovement(state, input);
+  return reduceWildsAction(state, input);
+}
+
+function reduceWildsAction(state: PlayState, input: Exclude<WildsInput, { type: "move" | "move-vector" }>): PlayState {
   if (input.type === "dream-trial") {
     const asset = state.inventory.find(candidate => candidate.id === input.trial.assetId && isPlayableAsset(state, candidate.id));
     const pulse = input.kaiUPulse;
@@ -2662,183 +2671,6 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       lastEvent: landing.vault ? 'Vaulted the obstacle.' : input.ledgeId.startsWith('construction-lip:') ? 'Pulled up onto the deck.' : 'Pulled up onto solid rock.' };
   }
 
-  if (input.type === "move" || input.type === "move-vector") {
-    const leader = selectedAsset(state);
-    const traversalCapabilities = leader
-      ? projectWildsTraversalCapabilities(
-        leader,
-        state.adventureConditions[leader.id] ?? emptyAdventureCondition(leader.id)
-      ).capabilities
-      : [];
-    const admittedAirborne = input.aerialMode === "flight"
-      ? traversalCapabilities.includes("flight")
-      : input.aerialMode === "glide"
-        ? traversalCapabilities.includes("glide")
-        : false;
-    const movementCapabilities = traversalCapabilities;
-    const bodyHeight = !admittedAirborne && input.crouched ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT;
-    const siteBodyHeight = input.crouched === undefined ? undefined : bodyHeight;
-    const currentSpace = state.siteSpace ?? normalizeWildsSiteSpaceState(undefined, {
-      x: state.player.x,
-      y: frameHeight(state.player.x, state.player.z,state.player.origin),
-      z: state.player.z
-    });
-    const additionalSupportAt: WildsAdditionalGroundSupport | undefined = input.creationNavigation && !admittedAirborne
-      ? (point, inset, footY) => creationFloorSupportAt(input.creationNavigation!, currentSpace.spaceId, { x: point.x, y: footY, z: point.z }, inset) : undefined;
-    const groundElevationAt: WildsGroundElevationAt | undefined = input.siteRuntime && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
-      ? point => wildsSiteRuntimeGroundY(input.siteRuntime!, currentSpace.spaceId, point.x, point.z, Number.NaN) : undefined;
-    const sceneryClearance = input.siteRuntime?.physical.sceneryClearance;
-    const movement = currentSpace.spaceId === "wildz.space.outer.v1"
-      ? input.type === "move"
-        ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
-        : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
-      : movePlayerInsideSite(state.player, input);
-    const siteMovement = input.siteRuntime ? writeWildsSiteRuntimeMovement(
-      input.siteMovementOutput ?? { x: movement.position.x, z: movement.position.z, floorY: movement.elevation, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false },
-      input.siteRuntime,
-      currentSpace.spaceId,
-      state.player.x,
-      currentSpace.position.y,
-      state.player.z,
-      movement.position.x,
-      movement.position.z,
-      WILDS_PLAYER_BODY_RADIUS,
-      movement.elevation,
-      movementCapabilities.includes("climb"),
-      admittedAirborne ? input.verticalWorldY : undefined,
-      admittedAirborne ? undefined : siteBodyHeight
-    ) : null;
-    if (siteMovement?.flooded && input.siteRuntime && currentSpace.spaceId === 'wildz.space.outer.v1' && !admittedAirborne && !movementCapabilities.includes('swim')
-      && wildsSiteRuntimeRequiresSwimming(input.siteRuntime, currentSpace.spaceId, siteMovement.x, siteMovement.z, siteMovement.floorY)) {
-      const lastEvent = 'Deep water ahead. Lead with an aquatic creature to swim.';
-      if (!leader || input.kaiUPulse === undefined) return state.lastEvent === lastEvent ? state : { ...state, lastEvent };
-      const player = {...state.player};
-      noteTrailContact(player, leader.id, "swim", input);
-      return {...state, player, lastEvent};
-    }
-    if (siteMovement && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1") {
-      const manualFloor = wildsStructureSupportAt({ x: siteMovement.x, z: siteMovement.z }, input.structureSupports, 0, currentSpace.position.y),createdFloor=additionalSupportAt?.({x:siteMovement.x,z:siteMovement.z},0,currentSpace.position.y);
-      const builtFloor=createdFloor&&(!manualFloor||createdFloor.deckY>manualFloor.deckY)?createdFloor:manualFloor;
-      if (builtFloor && builtFloor.deckY >= siteMovement.floorY && builtFloor.deckY + bodyHeight <= siteMovement.ceilingY) siteMovement.floorY = builtFloor.deckY;
-    }
-    const proposedPlayer=siteMovement?{x:siteMovement.x,z:siteMovement.z}:movement.position;
-    const proposedY=siteMovement?.floorY??(currentSpace.spaceId==='wildz.space.outer.v1'?movement.elevation:currentSpace.position.y);
-    const from = { x: state.player.x, y: currentSpace.position.y, z: state.player.z };
-    const to = { x: proposedPlayer.x, y: proposedY, z: proposedPlayer.z };
-    let creationMovement = input.creationNavigation
-      ? admittedAirborne
-        ? resolveCreationFlight(input.creationNavigation, currentSpace.spaceId, { ...from, y: input.verticalWorldY ?? from.y }, { ...to, y: input.verticalWorldY ?? to.y })
-        : resolveCreationMovement(input.creationNavigation, currentSpace.spaceId, from, to, WILDS_PLAYER_BODY_RADIUS, bodyHeight)
-      : null;
-    if(creationMovement&&!admittedAirborne&&Math.hypot(creationMovement.position.x-proposedPlayer.x,creationMovement.position.z-proposedPlayer.z)>.00001){
-      // Creation contact may slide sideways after terrain/site collision. The
-      // adjusted endpoint must still satisfy both earlier collision domains.
-      const point=creationMovement.position;
-      let ground=currentSpace.spaceId==='wildz.space.outer.v1'?resolveWildsGroundMovement(point,point,{
-        capabilities:movementCapabilities,verticalWorldY:point.y,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
-      }):null;
-      let site=input.siteRuntime?writeWildsSiteRuntimeMovement(
-        {x:point.x,z:point.z,floorY:point.y,ceilingY:Infinity,surfaceId:null,flooded:false,blocked:false,blockedByClimb:false},
-        input.siteRuntime,currentSpace.spaceId,point.x,point.y,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,ground?.elevation??point.y,movementCapabilities.includes('climb'),undefined,siteBodyHeight
-      ):null;
-      const floorY=ground||site?Math.max(ground?.elevation??-Infinity,site?.floorY??-Infinity):point.y;
-      const settled={...point,y:floorY};
-      if(ground&&Math.abs(floorY-point.y)>.00001)ground=resolveWildsGroundMovement(settled,settled,{
-        capabilities:movementCapabilities,verticalWorldY:floorY,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
-      });
-      if(site&&Math.abs(floorY-point.y)>.00001)site=writeWildsSiteRuntimeMovement(site,input.siteRuntime!,currentSpace.spaceId,point.x,floorY,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,floorY,movementCapabilities.includes('climb'),undefined,siteBodyHeight);
-      const groundClear=!ground||(!ground.traversalBlockedBy&&Math.hypot(ground.position.x-point.x,ground.position.z-point.z)<=.00001);
-      const siteClear=!site||(!site.blocked&&Math.hypot(site.x-point.x,site.z-point.z)<=.00001&&floorY+bodyHeight<=site.ceilingY+.00001);
-      if(!groundClear||!siteClear||!creationPositionIsClear(input.creationNavigation!,currentSpace.spaceId,settled,WILDS_PLAYER_BODY_RADIUS,bodyHeight))creationMovement={position:{x:state.player.x,y:currentSpace.position.y,z:state.player.z},blocked:true};
-      else creationMovement={...creationMovement,position:settled};
-    }
-    const resolved = creationMovement ? {x:creationMovement.position.x,z:creationMovement.position.z} : proposedPlayer;
-    const nextPlayer = currentSpace.spaceId === "wildz.space.outer.v1"
-      ? carryWorldPoint(state.player,resolved) : {...state.player,...resolved};
-    const movementFloorY=creationMovement?.position.y??proposedY;
-    if (leader && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
-      && Math.abs(resolved.x-state.player.x)+Math.abs(resolved.z-state.player.z)<.001) {
-      const missing = movement.traversalBlockedBy;
-      if (missing === "swim") noteTrailContact(nextPlayer,leader.id,"swim",input);
-      else if (missing === "climb" || siteMovement?.blockedByClimb) noteTrailContact(nextPlayer,leader.id,"climb",input);
-      else if (movement.traversalMode === "swim" && (siteMovement?.blocked || movement.blockedBy.length))
-        noteTrailContact(nextPlayer,leader.id,"wall",input);
-    }
-    const previousRegion = regionForPosition(state.player);
-    const nextRegion = regionForPosition(nextPlayer);
-    let explorationAtlas = currentSpace.spaceId !== "wildz.space.outer.v1" ? chartWildsCave(state.explorationAtlas,currentSpace.siteKey,nextPlayer) : previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
-      ? state.explorationAtlas
-      : revealWildsExplorationAt(state.explorationAtlas, nextPlayer);
-    if (input.siteRuntime) {
-      const discovery = writeWildsSiteRuntimeDiscovery(input.siteDiscoveryOutput ?? { siteKey: null }, input.siteRuntime, currentSpace.spaceId, resolved.x, movementFloorY, resolved.z);
-      if (discovery.siteKey) explorationAtlas = discoverWildsExplorationSite(explorationAtlas, discovery.siteKey);
-    }
-    const nearest = nearestCreature({ player: nextPlayer });
-    const nearbyText = movement.traversalBlockedBy === "swim"
-      ? "Deep water ahead. Lead with an aquatic creature to swim."
-      : movement.traversalBlockedBy === "climb" || siteMovement?.blockedByClimb
-        ? "Mountain slope too steep. Lead with a creature built to climb higher."
-        : (movement.traversalMode === "flight" || movement.traversalMode === "glide") && leader
-          ? `${movement.traversalMode === "flight" ? "Flying" : "Gliding"} with ${leader.manifest.name}.`
-          : movement.traversalMode === "swim" && leader
-          ? `Swimming with ${leader.manifest.name}.`
-          : movement.traversalMode === "climb" && leader
-            ? `Climbing with ${leader.manifest.name}.`
-            : nearest && nearest.distance <= 1.25
-        ? discoveryRangeMessage(nearest.card)
-        : "Explore the wilds and look for companion signals.";
-
-    const moved: PlayState = {
-      ...state,
-      activeAction: "explore",
-      energy: state.energy,
-      explorationAtlas,
-      siteSpace: currentSpace.spaceId === "wildz.space.outer.v1" ? {
-        version: "wildz.site-space-state.v1",
-        spaceId: "wildz.space.outer.v1",
-        siteKey: null,
-        surfaceId: siteMovement?.surfaceId ?? null,
-        position: { x: nextPlayer.x, y: movementFloorY, z: nextPlayer.z },
-        flooded: siteMovement?.flooded ?? false
-      } : {
-        ...currentSpace,
-        surfaceId: siteMovement?.surfaceId ?? currentSpace.surfaceId,
-        position: { x: nextPlayer.x, y: movementFloorY, z: nextPlayer.z },
-        flooded: siteMovement?.flooded ?? currentSpace.flooded
-      },
-      lastEvent: nearbyText,
-      player: nextPlayer
-    };
-    const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(resolved.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(resolved.z / 8);
-    if (!crossedMilestone || !leader) return moved;
-    const milestoneId = nextPlayer.origin
-      ? (BigInt(nextPlayer.origin.regionX)*3n+BigInt(Math.floor(nextPlayer.x/8))) + ":" +
-        (BigInt(nextPlayer.origin.regionZ)*3n+BigInt(Math.floor(nextPlayer.z/8)))
-      : `${Math.floor(nextPlayer.x / 8)}:${Math.floor(nextPlayer.z / 8)}`;
-    const event: GrowthEvent = {
-      eventId: `active_travel:${leader.id}:${milestoneId}`,
-      kind: "active_travel",
-      path: "bond",
-      amount: 1,
-      occurredAt: input.kaiUPulse === undefined
-        ? new Date(Date.UTC(2026, 6, 13, 12, Math.abs(Math.floor(nextPlayer.x / 8)) % 60, Math.abs(Math.floor(nextPlayer.z / 8)) % 60)).toISOString()
-        : kaiUPulseToISOString(input.kaiUPulse),
-      kaiUPulse: input.kaiUPulse
-    };
-    const alreadyRecorded = (isLivingCardAsset(leader) ? hasEarnedGrowthId(leader,event.eventId) : growthForAsset(state, leader).eventIds.includes(event.eventId))
-      || state.pendingTravelGrowthEvents.some((pending) => pending.assetId === leader.id && pending.event.eventId === event.eventId);
-    const queued = alreadyRecorded ? moved : {
-      ...moved,
-      // These are unsettled observations. Only the normal checkpoint may
-      // consume them, even after a long flight without opening a panel.
-      pendingTravelGrowthEvents: [...state.pendingTravelGrowthEvents, { assetId: leader.id, event }]
-    };
-    return queued;
-  }
-
-
   if (input.type === "discover" || input.type === "capture") {
     const nearest = nearestCreature(state);
     if (!nearest || nearest.distance > 1.25) {
@@ -2999,6 +2831,182 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     ...state,
     lastEvent: "Earn expedition progress: seal a capture (+5%), win a battle (+3%), or raise a companion level (+2%)."
   });
+}
+
+function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type: "move" | "move-vector" }>): PlayState {
+  const leader = selectedAsset(state);
+  const traversalCapabilities = leader
+    ? projectWildsTraversalCapabilities(
+      leader,
+      state.adventureConditions[leader.id] ?? emptyAdventureCondition(leader.id)
+    ).capabilities
+    : [];
+  const admittedAirborne = input.aerialMode === "flight"
+    ? traversalCapabilities.includes("flight")
+    : input.aerialMode === "glide"
+      ? traversalCapabilities.includes("glide")
+      : false;
+  const movementCapabilities = traversalCapabilities;
+  const bodyHeight = !admittedAirborne && input.crouched ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT;
+  const siteBodyHeight = input.crouched === undefined ? undefined : bodyHeight;
+  const currentSpace = state.siteSpace ?? normalizeWildsSiteSpaceState(undefined, {
+    x: state.player.x,
+    y: frameHeight(state.player.x, state.player.z,state.player.origin),
+    z: state.player.z
+  });
+  const additionalSupportAt: WildsAdditionalGroundSupport | undefined = input.creationNavigation && !admittedAirborne
+    ? (point, inset, footY) => creationFloorSupportAt(input.creationNavigation!, currentSpace.spaceId, { x: point.x, y: footY, z: point.z }, inset) : undefined;
+  const groundElevationAt: WildsGroundElevationAt | undefined = input.siteRuntime && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
+    ? point => wildsSiteRuntimeGroundY(input.siteRuntime!, currentSpace.spaceId, point.x, point.z, Number.NaN) : undefined;
+  const sceneryClearance = input.siteRuntime?.physical.sceneryClearance;
+  const movement = currentSpace.spaceId === "wildz.space.outer.v1"
+    ? input.type === "move"
+      ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
+      : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
+    : movePlayerInsideSite(state.player, input);
+  const siteMovement = input.siteRuntime ? writeWildsSiteRuntimeMovement(
+    input.siteMovementOutput ?? { x: movement.position.x, z: movement.position.z, floorY: movement.elevation, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false },
+    input.siteRuntime,
+    currentSpace.spaceId,
+    state.player.x,
+    currentSpace.position.y,
+    state.player.z,
+    movement.position.x,
+    movement.position.z,
+    WILDS_PLAYER_BODY_RADIUS,
+    movement.elevation,
+    movementCapabilities.includes("climb"),
+    admittedAirborne ? input.verticalWorldY : undefined,
+    admittedAirborne ? undefined : siteBodyHeight
+  ) : null;
+  if (siteMovement?.flooded && input.siteRuntime && currentSpace.spaceId === 'wildz.space.outer.v1' && !admittedAirborne && !movementCapabilities.includes('swim')
+    && wildsSiteRuntimeRequiresSwimming(input.siteRuntime, currentSpace.spaceId, siteMovement.x, siteMovement.z, siteMovement.floorY)) {
+    const lastEvent = 'Deep water ahead. Lead with an aquatic creature to swim.';
+    if (!leader || input.kaiUPulse === undefined) return state.lastEvent === lastEvent ? state : { ...state, lastEvent };
+    const player = {...state.player};
+    noteTrailContact(player, leader.id, "swim", input);
+    return {...state, player, lastEvent};
+  }
+  if (siteMovement && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1") {
+    const manualFloor = wildsStructureSupportAt({ x: siteMovement.x, z: siteMovement.z }, input.structureSupports, 0, currentSpace.position.y),createdFloor=additionalSupportAt?.({x:siteMovement.x,z:siteMovement.z},0,currentSpace.position.y);
+    const builtFloor=createdFloor&&(!manualFloor||createdFloor.deckY>manualFloor.deckY)?createdFloor:manualFloor;
+    if (builtFloor && builtFloor.deckY >= siteMovement.floorY && builtFloor.deckY + bodyHeight <= siteMovement.ceilingY) siteMovement.floorY = builtFloor.deckY;
+  }
+  const proposedPlayer=siteMovement?{x:siteMovement.x,z:siteMovement.z}:movement.position;
+  const proposedY=siteMovement?.floorY??(currentSpace.spaceId==='wildz.space.outer.v1'?movement.elevation:currentSpace.position.y);
+  const from = { x: state.player.x, y: currentSpace.position.y, z: state.player.z };
+  const to = { x: proposedPlayer.x, y: proposedY, z: proposedPlayer.z };
+  let creationMovement = input.creationNavigation
+    ? admittedAirborne
+      ? resolveCreationFlight(input.creationNavigation, currentSpace.spaceId, { ...from, y: input.verticalWorldY ?? from.y }, { ...to, y: input.verticalWorldY ?? to.y })
+      : resolveCreationMovement(input.creationNavigation, currentSpace.spaceId, from, to, WILDS_PLAYER_BODY_RADIUS, bodyHeight)
+    : null;
+  if(creationMovement&&!admittedAirborne&&Math.hypot(creationMovement.position.x-proposedPlayer.x,creationMovement.position.z-proposedPlayer.z)>.00001){
+    // Creation contact may slide sideways after terrain/site collision. The
+    // adjusted endpoint must still satisfy both earlier collision domains.
+    const point=creationMovement.position;
+    let ground=currentSpace.spaceId==='wildz.space.outer.v1'?resolveWildsGroundMovement(point,point,{
+      capabilities:movementCapabilities,verticalWorldY:point.y,structureSupports:input.structureSupports,
+      additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
+    }):null;
+    let site=input.siteRuntime?writeWildsSiteRuntimeMovement(
+      {x:point.x,z:point.z,floorY:point.y,ceilingY:Infinity,surfaceId:null,flooded:false,blocked:false,blockedByClimb:false},
+      input.siteRuntime,currentSpace.spaceId,point.x,point.y,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,ground?.elevation??point.y,movementCapabilities.includes('climb'),undefined,siteBodyHeight
+    ):null;
+    const floorY=ground||site?Math.max(ground?.elevation??-Infinity,site?.floorY??-Infinity):point.y;
+    const settled={...point,y:floorY};
+    if(ground&&Math.abs(floorY-point.y)>.00001)ground=resolveWildsGroundMovement(settled,settled,{
+      capabilities:movementCapabilities,verticalWorldY:floorY,structureSupports:input.structureSupports,
+      additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
+    });
+    if(site&&Math.abs(floorY-point.y)>.00001)site=writeWildsSiteRuntimeMovement(site,input.siteRuntime!,currentSpace.spaceId,point.x,floorY,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,floorY,movementCapabilities.includes('climb'),undefined,siteBodyHeight);
+    const groundClear=!ground||(!ground.traversalBlockedBy&&Math.hypot(ground.position.x-point.x,ground.position.z-point.z)<=.00001);
+    const siteClear=!site||(!site.blocked&&Math.hypot(site.x-point.x,site.z-point.z)<=.00001&&floorY+bodyHeight<=site.ceilingY+.00001);
+    if(!groundClear||!siteClear||!creationPositionIsClear(input.creationNavigation!,currentSpace.spaceId,settled,WILDS_PLAYER_BODY_RADIUS,bodyHeight))creationMovement={position:{x:state.player.x,y:currentSpace.position.y,z:state.player.z},blocked:true};
+    else creationMovement={...creationMovement,position:settled};
+  }
+  const resolved = creationMovement ? {x:creationMovement.position.x,z:creationMovement.position.z} : proposedPlayer;
+  const nextPlayer = currentSpace.spaceId === "wildz.space.outer.v1"
+    ? carryWorldPoint(state.player,resolved) : {...state.player,...resolved};
+  const movementFloorY=creationMovement?.position.y??proposedY;
+  if (leader && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
+    && Math.abs(resolved.x-state.player.x)+Math.abs(resolved.z-state.player.z)<.001) {
+    const missing = movement.traversalBlockedBy;
+    if (missing === "swim") noteTrailContact(nextPlayer,leader.id,"swim",input);
+    else if (missing === "climb" || siteMovement?.blockedByClimb) noteTrailContact(nextPlayer,leader.id,"climb",input);
+    else if (movement.traversalMode === "swim" && (siteMovement?.blocked || movement.blockedBy.length))
+      noteTrailContact(nextPlayer,leader.id,"wall",input);
+  }
+  const previousRegion = regionForPosition(state.player);
+  const nextRegion = regionForPosition(nextPlayer);
+  let explorationAtlas = currentSpace.spaceId !== "wildz.space.outer.v1" ? chartWildsCave(state.explorationAtlas,currentSpace.siteKey,nextPlayer) : previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
+    ? state.explorationAtlas
+    : revealWildsExplorationAt(state.explorationAtlas, nextPlayer);
+  if (input.siteRuntime) {
+    const discovery = writeWildsSiteRuntimeDiscovery(input.siteDiscoveryOutput ?? { siteKey: null }, input.siteRuntime, currentSpace.spaceId, resolved.x, movementFloorY, resolved.z);
+    if (discovery.siteKey) explorationAtlas = discoverWildsExplorationSite(explorationAtlas, discovery.siteKey);
+  }
+  const nearest = nearestCreature({ player: nextPlayer });
+  const nearbyText = movement.traversalBlockedBy === "swim"
+    ? "Deep water ahead. Lead with an aquatic creature to swim."
+    : movement.traversalBlockedBy === "climb" || siteMovement?.blockedByClimb
+      ? "Mountain slope too steep. Lead with a creature built to climb higher."
+      : (movement.traversalMode === "flight" || movement.traversalMode === "glide") && leader
+        ? `${movement.traversalMode === "flight" ? "Flying" : "Gliding"} with ${leader.manifest.name}.`
+        : movement.traversalMode === "swim" && leader
+        ? `Swimming with ${leader.manifest.name}.`
+        : movement.traversalMode === "climb" && leader
+          ? `Climbing with ${leader.manifest.name}.`
+          : nearest && nearest.distance <= 1.25
+      ? discoveryRangeMessage(nearest.card)
+      : "Explore the wilds and look for companion signals.";
+
+  const moved: PlayState = {
+    ...state,
+    activeAction: "explore",
+    energy: state.energy,
+    explorationAtlas,
+    siteSpace: currentSpace.spaceId === "wildz.space.outer.v1" ? {
+      version: "wildz.site-space-state.v1",
+      spaceId: "wildz.space.outer.v1",
+      siteKey: null,
+      surfaceId: siteMovement?.surfaceId ?? null,
+      position: { x: nextPlayer.x, y: movementFloorY, z: nextPlayer.z },
+      flooded: siteMovement?.flooded ?? false
+    } : {
+      ...currentSpace,
+      surfaceId: siteMovement?.surfaceId ?? currentSpace.surfaceId,
+      position: { x: nextPlayer.x, y: movementFloorY, z: nextPlayer.z },
+      flooded: siteMovement?.flooded ?? currentSpace.flooded
+    },
+    lastEvent: nearbyText,
+    player: nextPlayer
+  };
+  const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(resolved.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(resolved.z / 8);
+  if (!crossedMilestone || !leader) return moved;
+  const milestoneId = nextPlayer.origin
+    ? (BigInt(nextPlayer.origin.regionX)*3n+BigInt(Math.floor(nextPlayer.x/8))) + ":" +
+      (BigInt(nextPlayer.origin.regionZ)*3n+BigInt(Math.floor(nextPlayer.z/8)))
+    : `${Math.floor(nextPlayer.x / 8)}:${Math.floor(nextPlayer.z / 8)}`;
+  const event: GrowthEvent = {
+    eventId: `active_travel:${leader.id}:${milestoneId}`,
+    kind: "active_travel",
+    path: "bond",
+    amount: 1,
+    occurredAt: input.kaiUPulse === undefined
+      ? new Date(Date.UTC(2026, 6, 13, 12, Math.abs(Math.floor(nextPlayer.x / 8)) % 60, Math.abs(Math.floor(nextPlayer.z / 8)) % 60)).toISOString()
+      : kaiUPulseToISOString(input.kaiUPulse),
+    kaiUPulse: input.kaiUPulse
+  };
+  const alreadyRecorded = (isLivingCardAsset(leader) ? hasEarnedGrowthId(leader,event.eventId) : growthForAsset(state, leader).eventIds.includes(event.eventId))
+    || state.pendingTravelGrowthEvents.some((pending) => pending.assetId === leader.id && pending.event.eventId === event.eventId);
+  const queued = alreadyRecorded ? moved : {
+    ...moved,
+    // These are unsettled observations. Only the normal checkpoint may
+    // consume them, even after a long flight without opening a panel.
+    pendingTravelGrowthEvents: [...state.pendingTravelGrowthEvents, { assetId: leader.id, event }]
+  };
+  return queued;
 }
 
 function withWorldProgress(state: PlayState): PlayState {

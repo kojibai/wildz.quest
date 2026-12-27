@@ -1,6 +1,6 @@
 import { compactCreationPlannerRequest, CreationPlannerBlockedError, type CreationPlannerRequest, type CreationPlannerResult } from './planner';
 import { selectCreationProposalEvidence, type CreationProposalSource } from './proposal-work';
-export type CreationProposalWorkerPort={onmessage:((event:{data:{requestId:string;result:CreationPlannerResult}})=>void)|null;onerror:((event:{preventDefault?():void})=>void)|null;postMessage(message:unknown):void;terminate():void};
+export type CreationProposalWorkerPort={onmessage:((event:{data:{requestId:string;interim?:boolean;result:CreationPlannerResult}})=>void)|null;onerror:((event:{preventDefault?():void})=>void)|null;postMessage(message:unknown):void;terminate():void};
 const cancelled=()=>Object.assign(Error('Creation proposal cancelled. Your draft is saved.'),{name:'AbortError'});
 
 /** One idle worker per open editor. Typing warms the module without sending a
@@ -20,7 +20,7 @@ export function createCreationProposalClient(factory?:()=>CreationProposalWorker
     if(idle===warming){idle=null;warming.terminate();}
    };
   },
-  propose(request:CreationPlannerRequest,evidence:CreationProposalSource,signal:AbortSignal):Promise<unknown>{
+  propose(request:CreationPlannerRequest,evidence:CreationProposalSource,signal:AbortSignal,onDraft?:(draft:import('./types').CreationDefinition)=>void):Promise<unknown>{
    if(closed||signal.aborted)return Promise.reject(cancelled());
    if(pending.has(request.requestId))return Promise.reject(Error('Duplicate creation proposal request.'));
    const compact=compactCreationPlannerRequest(request),selected=selectCreationProposalEvidence(compact,evidence);
@@ -42,13 +42,19 @@ export function createCreationProposalClient(factory?:()=>CreationProposalWorker
      if(!data||data.requestId!==request.requestId)return;
      if(signal.aborted){finish(cancelled());return;}
      const result=data.result;
+     if(data.interim){
+       if(pending.get(request.requestId)?.worker===worker && !compact.selected && result?.status==='proposed'
+         && result.proposal.requestId===compact.requestId && 'definition' in result.proposal
+         && result.proposal.definition.creatorId===compact.actorId)onDraft?.(result.proposal.definition);
+       return;
+     }
      if(result?.status==='proposed')finish(undefined,result.proposal);
      else finish(result?.status==='blocked'?new CreationPlannerBlockedError(result.reason):Error(result?.reason||'Creation proposal unavailable.'));
     };
     worker.onerror=event=>{event.preventDefault?.();finish(Error('Creation worker failed. Your draft is saved.'));};
     signal.addEventListener('abort',abort,{once:true});
     if(signal.aborted){abort();return;}
-    try{worker.postMessage({requestId:compact.requestId,request:compact,evidence:selected});}catch{finish(Error('Creation worker could not accept this draft.'));}
+    try{worker.postMessage({requestId:compact.requestId,request:compact,evidence:selected,...(onDraft?{previewWhilePending:true}:{})});}catch{finish(Error('Creation worker could not accept this draft.'));}
    });
   },
   close(){closed=true;idle?.terminate();idle=null;for(const task of [...pending.values()]){task.cleanup();task.reject(cancelled());}}

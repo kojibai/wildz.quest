@@ -14,6 +14,22 @@ const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const card = (id: string) => sealCollectedCard({ formId: "mintcub-1", ownerReceizId: "keeper", encounterId: id, capturedAt: "2026-09-15T00:00:00.000Z" });
 const inputFor = (inventory: ReturnType<typeof card>[]) => ({ playerId: "keeper", exportedAt: "2026-09-15T00:00:00.000Z", playState: { ...initialPlayState, inventory }, settings: { avatarStyle: null, movementMode: "walk" as const, audio: {} }, personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3" as const, revision: 0, eventId: null }, receipts: [] });
 
+test("construction mesh and evidence canonical bytes stay identical after scalar and pair allocation changes", () => {
+  const compare = new Intl.Collator("en-US").compare;
+  const original = (value: unknown): unknown => Array.isArray(value) ? value.map(original)
+    : value && typeof value === "object" ? Object.fromEntries(Object.entries(value)
+      .sort(([a], [b]) => compare(a,b)).map(([k,v]) => [k,original(v)])) : value;
+  const mesh = Array.from(new Float32Array(Array.from({length:8190},(_,i)=>Math.sin(i)*10000)));
+  const basis = { positions:mesh, keys:JSON.parse('{"é":1,"é":2,"2":3,"10":4,"__proto__":5}'),
+    values:[false,null,undefined,,-0,NaN,Infinity,{},[{y:2,x:1}]], asset:card("geometry") };
+  for (const value of [1,2]) {
+    mesh[31]=value;
+    const bytes = JSON.stringify(original(basis));
+    assert.equal(canonicalPortableCardJson(basis),bytes);
+    assert.equal(canonicalPortableCardJson(JSON.parse(bytes)),bytes);
+  }
+});
+
 test("portable field order survives a POSIX reopen and preserves historical player bytes", () => {
   const input = inputFor([card("locale")]);
   const player = createWildsPlayerVault(input);

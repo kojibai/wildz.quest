@@ -7,7 +7,7 @@ import type { CreationDefinition, CreationPatch } from './types';
 import type { CreationWorker } from './capabilities';
 export type CreationPlannerRequest=Readonly<{requestId:string;actorId:string;message:string;selected:CreationDefinition|null;workers:readonly CreationWorker[];context:CreationCompileContext}>;
 export type CreationPlannerProposal={requestId:string;reply:string;definition:CreationDefinition}|{requestId:string;reply:string;patch:CreationPatch};
-export type CreationPlannerPort={propose(request:CreationPlannerRequest,signal:AbortSignal):Promise<unknown>};
+export type CreationPlannerPort={propose(request:CreationPlannerRequest,signal:AbortSignal,onDraft?:(draft:CreationDefinition)=>void):Promise<unknown>};
 export type CreationPlannerResult={status:'proposed';proposal:CreationPlannerProposal}|{status:'unavailable'|'blocked';reason:string};
 /** A useful proposal refusal, distinct from an unavailable service or arbitrary provider error. */
 export class CreationPlannerBlockedError extends Error {
@@ -21,7 +21,7 @@ export function compactCreationPlannerRequest(request:CreationPlannerRequest):Cr
   context:{worldId:context.worldId,spaceId:context.spaceId,sourceHead:context.sourceHead,pose:context.pose,
    budget:context.budget,techniques:context.techniques,quality:context.quality,physical:[]}};
 }
-export async function planCreation(request:CreationPlannerRequest,port:CreationPlannerPort,signal:AbortSignal):Promise<CreationPlannerResult>{
+export async function planCreation(request:CreationPlannerRequest,port:CreationPlannerPort,signal:AbortSignal,onDraft?:(draft:CreationDefinition)=>void):Promise<CreationPlannerResult>{
  try {request=compactCreationPlannerRequest(request);assertCreationData(request);validateCreationBudget(request.context.budget);if(!request.requestId||request.requestId.length>160||!request.actorId||!request.message.trim()||request.message.length>4000||!request.workers.length||request.workers.some(w=>!w.ready))throw Error('Select ready creatures and enter a creation prompt.');if(request.selected)parseCreationDefinition(request.selected);}
  catch(error){return {status:'blocked',reason:error instanceof Error?error.message:'Invalid creation request'};}
  if(signal.aborted)return {status:'unavailable',reason:'Request cancelled. Your draft is saved.'};
@@ -30,7 +30,7 @@ export async function planCreation(request:CreationPlannerRequest,port:CreationP
  const cancel=()=>{abort.abort();rejectAbort?.(Error('Request cancelled. Your draft is saved.'));};signal.addEventListener('abort',cancel,{once:true});
  timer=setTimeout(()=>{abort.abort();rejectAbort?.(Error('The planner took too long. Your draft is saved.'));},20000);
  let raw:unknown;
- try {raw=await Promise.race([port.propose(request,abort.signal),cancelled]);}
+ try {raw=await Promise.race([port.propose(request,abort.signal,onDraft),cancelled]);}
  catch(error) {return signal.aborted?{status:'unavailable',reason:'Request cancelled. Your draft is saved.'}:error instanceof CreationPlannerBlockedError?{status:'blocked',reason:error.message}:{status:'unavailable',reason:'The creation planner is unavailable. Your draft is saved.'};}
  finally {clearTimeout(timer);signal.removeEventListener('abort',cancel);}
  try {

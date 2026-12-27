@@ -1,8 +1,53 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Texture, SRGBColorSpace, NoColorSpace, RepeatWrapping } from 'three';
+import { Texture, SRGBColorSpace, NoColorSpace, RepeatWrapping, PerspectiveCamera, Scene, type Mesh, type WebGLRenderer } from 'three';
 import { creationMetricUVs, creationRenderUploadBytes } from '../src/features/play/creation/render-geometry';
-import { createCreationMaterialLibrary, creationSceneMaterials } from '../src/features/play/creation/material-library';
+import { createCreationMaterialLibrary, creationSceneMaterials, prepareCreationSurface } from '../src/features/play/creation/material-library';
+
+test('editor preparation reuses the actual preview maps and shader without drawing or linking in another pass',async()=>{
+  const scene=new Scene(),camera=new PerspectiveCamera(),loaded:Texture[]=[];
+  const library=createCreationMaterialLibrary({resolution:512,anisotropy:4,stageUploads:true,load:async()=>{
+    const texture=new Texture();
+    loaded.push(texture);
+    return texture;
+  }});
+  let otherPass=true,parallel=true,compiled=0,disposed=0;
+  const renderer={
+    extensions:{has:(name:string)=>parallel && name==='KHR_parallel_shader_compile'},
+    getRenderTarget:()=>otherPass?{}:null,
+    compile(probe:Mesh,view:PerspectiveCamera,lights:Scene){
+      assert.equal(view,camera);
+      assert.equal(lights,scene);
+      assert.equal(probe.parent,null);
+      assert.equal(probe.material,library.material('timber'));
+      probe.geometry.addEventListener('dispose',()=>disposed++);
+      if(++compiled===2)throw Error('context lost');
+    }
+  } as unknown as Pick<WebGLRenderer,'extensions'|'getRenderTarget'|'compile'>;
+  const prepare=()=>prepareCreationSurface(renderer,scene,camera,library,'timber');
+  assert.equal(prepare(),false);
+  assert.equal(loaded.length,0);
+  otherPass=false;
+  assert.equal(prepare(),true);
+  assert.equal(disposed,1);
+  await library.load('timber');
+  const uploads:Texture[]=[];
+  for(let i=1;i<=3;i++){
+    library.uploadNext({initTexture:t=>uploads.push(t)});
+    assert.equal(uploads.length,i);
+  }
+  const wood=library.material('timber');
+  assert.deepEqual([wood.map,wood.normalMap,wood.roughnessMap],loaded);
+  parallel=false;
+  assert.equal(prepare(),true);
+  assert.equal(compiled,1);
+  parallel=true;
+  assert.throws(prepare,/context lost/);
+  assert.equal(disposed,2);
+  assert.equal(loaded.length,3);
+  assert.equal(scene.children.length,0);
+  library.dispose();
+});
 test('metric mapping keeps metre-scale detail across wall sizes and rotations', () => {
   const positions = new Float32Array([0,0,0, 4,0,0, 4,3,0]);
   const normals = new Float32Array([0,0,1, 0,0,1, 0,0,1]);

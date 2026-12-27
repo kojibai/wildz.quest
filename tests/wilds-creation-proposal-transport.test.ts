@@ -202,3 +202,25 @@ test('typing warms one empty proposal worker, successful revisions reuse it, can
  client.warm();client.close();client.warm();
  assert.equal(made,2);assert.equal(terminated,2);
 });
+
+test('a slow endpoint can return an authenticated refusal after a local visual draft',async()=>{
+ const input=request(),abort=new AbortController();
+ const evidence={cards:[card],cardAdmissions:{},lots:[],allowLocalOnUnavailable:true};
+ let seen=0;
+ const blocked={status:'blocked',reason:'Current creature ownership could not be verified.'};
+ let respond!:(response:Response)=>void;
+ const response=new Promise<Response>(resolve=>{respond=resolve;});
+ const timeout=setTimeout(()=>respond(Response.json(blocked,{status:403})),1000);
+ try{
+  const pending=runCreationProposal(input,evidence,abort.signal,()=>response,draft=>{
+   if(draft.proposal.requestId===input.requestId)seen++;
+   respond(Response.json(blocked,{status:403}));
+  });
+  assert.deepEqual(await pending,blocked);
+  assert.equal(seen,1);
+ }finally{clearTimeout(timeout);}
+ const fast=await runCreationProposal(input,evidence,abort.signal,async()=>Response.json(blocked,{status:403}),()=>seen++);
+ assert.deepEqual(fast,blocked);
+ await new Promise(resolve=>setTimeout(resolve,48));
+ assert.equal(seen,1);
+});

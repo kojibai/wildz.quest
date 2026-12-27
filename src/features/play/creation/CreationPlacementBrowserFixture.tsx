@@ -22,7 +22,7 @@ import { createCreationPhysicalWorkerClient } from './physical-worker-client';
 import { resolveCreationMovement, type CreationNavigation } from './navigation';
 import WildsCreations from './WildsCreations';
 import CreationSession from './CreationSession';
-import WildsCreationPreview from './WildsCreationPreview';
+import WildsCreationPreview, { CreationSurfacePreparation } from './WildsCreationPreview';
 import type { CreationPreview } from './preview';
 import type { CreationPose } from './types';
 
@@ -87,8 +87,8 @@ function PlacementScene({ fixture }: { fixture: ReturnType<typeof createPlacemen
   const [cameraView, setCameraView] = useState<'doorway' | 'inside' | 'wall' | 'outside'>('doorway');
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [preview, setPreview] = useState<CreationPreview | null>(null);
-  const hasPreview = Boolean(preview);
-  useEffect(() => { if (hasPreview) fixture.worker.warm(); }, [hasPreview,fixture]);
+  const preparingCreation = creatorOpen || Boolean(preview);
+  useEffect(() => { if (preparingCreation) fixture.worker.warm(); }, [preparingCreation,fixture]);
   const placement = useRef<((position: CreationPose['position']) => void) | null>(null);
   const world = fixture.queue.current();
   const lots = useMemo(() => Object.values(world.materialLots).filter(lot => !world.consumedMaterialLots[lot.lotId]), [world]);
@@ -112,6 +112,7 @@ function PlacementScene({ fixture }: { fixture: ReturnType<typeof createPlacemen
       {creatorOpen && <mesh name="creation-fixture-ground" rotation={[-Math.PI / 2, 0, 0]} onClick={event => {
         placement.current?.({ x: event.point.x + viewer.x, y: viewer.y, z: event.point.z + viewer.z });
       }}><planeGeometry args={[40, 40]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} /></mesh>}
+      {creatorOpen && !preview && <CreationSurfacePreparation />}
       {preview && <WildsCreationPreview preview={preview} viewer={viewer} />}
       <WildsCreations source={source} worldId={fixture.context.worldId} spaceId={fixture.context.spaceId} position={viewer} profile={profile} onNavigation={setNavigation} />
       <mesh position={[0, .8, 0]}><capsuleGeometry args={[.25, .8, 4, 8]} /><meshStandardMaterial color="#83ddb0" /></mesh>
