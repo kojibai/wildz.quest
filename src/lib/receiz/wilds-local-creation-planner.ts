@@ -1,3 +1,4 @@
+import { canonicalPortableCardJson } from '../../features/play/portable-card';
 import { createCreationDefinition, parseCreationDefinition } from '../../features/play/creation/definition';
 import { initializeCreationComponents } from '../../features/play/creation/components';
 import { applyCreationPatch } from '../../features/play/creation/patch';
@@ -5,13 +6,10 @@ import type { CreationPlannerProposal, CreationPlannerRequest } from '../../feat
 import type { CreationDefinition, CreationNode, CreationPatch, CreationShape } from '../../features/play/creation/types';
 import { CREATION_MATERIALS } from '../../features/play/creation/registry';
 
-/** A bounded intent grammar, not a language model or construction authority. */
-export class LocalCreationPlannerError extends Error {
-  constructor(message: string, readonly allowGeneratedProposal = false) { super(message); }
-}
-function unsupported(reason: string, allowGeneratedProposal = false): never {
-  throw new LocalCreationPlannerError(`${reason} Your draft is saved.`, allowGeneratedProposal);
-}
+import { homeClauses, honorsExclusions, readDesignLanguage, unsupported, LocalCreationPlannerError, type DesignLanguage } from './creation-language';
+export { LocalCreationPlannerError };
+
+type DesignRequest = CreationPlannerRequest & { design: DesignLanguage };
 type Intent = 'home' | 'bed' | 'storage' | 'table' | 'bench' | 'garden' | 'tool' | 'weapon' | 'box' | 'cylinder' | 'ellipsoid' | 'arch' | 'shell' | 'extrusion' | 'stone-wall' | 'timber-deck';
 const nouns: Readonly<Record<Intent, RegExp>> = {
   home: /\b(homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?)\b/,
@@ -35,6 +33,7 @@ const number = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
 const unit = '(?:\\s*(?:m|meters?|metres?))?';
 type Dimensions = { width?: number; height?: number; depth?: number; thickness?: number };
 function dimensions(text: string): Dimensions {
+  if(!/\d/.test(text)) return {};
   const result: Dimensions = {};
   for (const [axis, aliases] of [['width', 'wide|width'], ['height', 'tall|high|height'], ['depth', 'deep|long|depth|length'], ['thickness', 'thick|thickness']] as const) {
     const after = text.match(new RegExp(`(?<![\\w.\\-])${number}${unit}\\s*(?:${aliases})\\b`));
@@ -50,17 +49,16 @@ function dimensions(text: string): Dimensions {
   if (/\b(?:width|height|depth|length|thickness)\s*(?:of|=|:|to)?\s*-\d|(?:^|\s)-\d+(?:\.\d+)?\s*m?\s*(?:wide|tall|deep|thick)\b/.test(text)) unsupported('Dimensions must be positive.');
   return result;
 }
-const materialNames = '(hay|timber|wood|wooden|stone|straw)';
-const normalizeMaterial = (value: string) => value === 'wood' || value === 'wooden' ? 'timber' : value === 'straw' ? 'hay' : value;
-function materialFor(text: string, intent: Intent, request: CreationPlannerRequest, fallback?: string): string {
-  const intentWords: Record<Intent, string> = { home: 'homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?', bed: 'bed|mattress', storage: 'storage|chest|crate', table: 'table', bench: 'bench', garden: 'garden|planter', tool: 'tool|hammer|axe|pickaxe|shovel', weapon: 'weapon|sword|spear', box: 'box|block|cube', cylinder: 'cylinder', ellipsoid: 'ellipsoid|sphere|ball', arch: 'arch', shell: 'shell', extrusion: 'extrusion', 'stone-wall': 'wall|rampart', 'timber-deck': 'deck|platform|boardwalk' };
-  const targeted = text.match(new RegExp(`\\b${materialNames}\\s+(?:(?:usable|small|large|raised)\\s+)*(?:${intentWords[intent]})\\b`)) || text.match(new RegExp(`\\b(?:${intentWords[intent]})\\s+(?:made of|in|of|from|using)\\s+${materialNames}\\b`));
-  if (targeted) return normalizeMaterial(targeted[1]);
-  const general = text.match(new RegExp(`\\b(?:use|using|with|from|made of|into|make it|make this)\\s+${materialNames}\\b`));
-  if (general && intent !== 'bed') return normalizeMaterial(general[1]);
-  if (fallback) return fallback;
+// Aliases and object boundaries have already been resolved. Material
+// selection still leaves actual inventory and techniques to the compiler.
+function materialFor(text:string, request:DesignRequest, fallback?:string):string {
+  const direct=text.match(/\b(timber|stone|hay)\b/);
+  if(direct) return direct[1];
+  if (fallback && !request.design.excluded.has(fallback)) return fallback;
   const techniques = new Set(request.context.techniques);
-  return Object.keys(CREATION_MATERIALS).filter(kind => (request.context.budget[kind] || 0) > 0 && techniques.has(CREATION_MATERIALS[kind].technique)).sort((a, b) => Number(b === 'timber') - Number(a === 'timber') || Number(b === 'stone') - Number(a === 'stone'))[0] || 'timber';
+  const choices = ['timber','stone','hay'].filter(kind => !request.design.excluded.has(kind));
+  return choices.find(kind => (request.context.budget[kind] || 0) > 0 && techniques.has(CREATION_MATERIALS[kind].technique))
+    || choices[0] || unsupported('The prompt excludes every registered creation material.');
 }
 function node(id: string, shape: CreationShape, material: string, position = { x: 0, y: 0, z: 0 }, parentId: string | null = null, supports: readonly string[] = [], behavior?: string): CreationNode {
   return { id, parentId, pose: { position, yaw: 0 }, shape, material, attachments: [], supports, behaviors: behavior ? [{ id: behavior, version: 1, parameters: {} }] : [] };
@@ -76,51 +74,147 @@ function withDimensions(shape: CreationShape, dim: Dimensions): CreationShape {
   }
   return next;
 }
-function bedNodes(request: CreationPlannerRequest, text: string, room?: CreationNode): CreationNode[] {
+function bedNodes(request: DesignRequest, text: string, room?: CreationNode): CreationNode[] {
   const base = room?.shape.thickness || 0;
-  const x = room ? -room.shape.width / 2 + (room.shape.thickness || .1) + .55 : 0;
-  const z = room ? room.shape.depth / 2 - (room.shape.thickness || .1) - 1.15 : 0;
-  const frameMaterial = room?.material || materialFor(text, 'bed', request);
-  const beddingMaterial = materialFor(text, 'bed', request, (request.context.budget.hay || 0) > 0 ? 'hay' : frameMaterial);
-  const parent = room?.id || null, foundation = room ? [room.id] : [];
-  return [
-    node('bed-frame', box(1, .15, 2.1), frameMaterial, { x, y: base, z }, parent, foundation),
-    node('bed', box(.9, .2, 2), beddingMaterial, { x, y: base + .15, z }, parent, ['bed-frame', ...foundation], 'bed'),
-    node('pillow', { kind: 'ellipsoid', width: .65, height: .09, depth: .35 }, beddingMaterial, { x, y: base + .35, z: z + .75 }, parent, ['bed']),
+  const double = /\b(double|queen)\b/.test(text);
+  const { width = double ? 1.6 : 1, depth = 2.1, height = 0.35 } = dimensions(text);
+  if (width < 0.8 || depth < 2 || height < 0.25 || height > 1.15)
+    unsupported(
+      'A usable bed needs a frame at least 0.8 m wide and 2 m long, with the sleeping surface between 0.25 and 1.15 m high.'
+    );
+  if (room && (width > room.shape.width - base * 2 - 0.2 || depth > room.shape.depth - base * 2 - 0.8))
+    unsupported('The bed must fit in the room and leave the entrance clear.');
+  const x = room ? -room.shape.width / 2 + (room.shape.thickness || 0.1) + width / 2 + 0.05 : 0;
+  const z = room ? room.shape.depth / 2 - (room.shape.thickness || 0.1) - (depth / 2 + 0.1) : 0;
+  const frameMaterial = room?.material || materialFor(text, request);
+  const beddingMaterial = materialFor(
+    text,
+    request,
+    (request.context.budget.hay || 0) > 0 && !request.design.excluded.has('hay') ? 'hay' : frameMaterial
+  );
+  const parent = room?.id || null,
+    foundation = room ? [room.id] : [];
+  const parts = [
+    node('bed-frame', box(width, 0.15, depth), frameMaterial, { x, y: base, z }, parent, foundation),
+    node(
+      'bed',
+      box(width - 0.1, Math.max(0.1, height - 0.15), Math.max(1.9, depth - 0.1)),
+      beddingMaterial,
+      { x, y: base + 0.15, z },
+      parent,
+      ['bed-frame', ...foundation],
+      'bed'
+    ),
+    node(
+      'pillow',
+      { kind: 'ellipsoid', width: 0.65, height: 0.09, depth: 0.35 },
+      beddingMaterial,
+      { x, y: base + height, z: z + depth / 2 - 0.3 },
+      parent,
+      ['bed']
+    ),
   ];
+  if (request.design.detailed)
+    parts.push(
+      node('headboard', box(width, height + 0.23, 0.05), frameMaterial, { x, y: base + 0.15, z: z + depth / 2 - 0.025 }, parent, [
+        'bed-frame',
+      ])
+    );
+  return parts;
 }
-function gardenNodes(request: CreationPlannerRequest, text: string, x = 0): CreationNode[] {
-  const material = materialFor(text, 'garden', request), dim = dimensions(text), width = dim.width || 2, depth = dim.depth || 2;
-  if (width < .5 || depth < .5) unsupported('A local garden bed needs at least 0.5m width and depth.');
-  return [node('garden', box(width, .05, depth), material, { x, y: 0, z: 0 }, null, [], 'garden'),
-    node('garden-left', box(.08, .2, depth), material, { x: -width / 2 + .04, y: .05, z: 0 }, 'garden', ['garden']),
-    node('garden-right', box(.08, .2, depth), material, { x: width / 2 - .04, y: .05, z: 0 }, 'garden', ['garden']),
-    node('garden-front', box(width - .16, .2, .08), material, { x: 0, y: .05, z: -depth / 2 + .04 }, 'garden', ['garden']),
-    node('garden-back', box(width - .16, .2, .08), material, { x: 0, y: .05, z: depth / 2 - .04 }, 'garden', ['garden'])];
+function gardenNodes(request: DesignRequest, text: string, wallEdge?: number): CreationNode[] {
+  const material = materialFor(text, request),
+    dim = dimensions(text),
+    width = dim.width || 2,
+    depth = dim.depth || 2;
+  if (width < 0.5 || depth < 0.5) unsupported('A local garden bed needs at least 0.5m width and depth.');
+  const x = wallEdge === undefined ? 0 : wallEdge + 0.8 + width / 2;
+  const parts = [
+    node('garden', box(width, 0.05, depth), material, { x, y: 0, z: 0 }, null, [], 'garden'),
+    node('garden-left', box(0.08, 0.2, depth), material, { x: -width / 2 + 0.04, y: 0.05, z: 0 }, 'garden', ['garden']),
+    node('garden-right', box(0.08, 0.2, depth), material, { x: width / 2 - 0.04, y: 0.05, z: 0 }, 'garden', ['garden']),
+    node('garden-front', box(width - 0.16, 0.2, 0.08), material, { x: 0, y: 0.05, z: -depth / 2 + 0.04 }, 'garden', ['garden']),
+    node('garden-back', box(width - 0.16, 0.2, 0.08), material, { x: 0, y: 0.05, z: depth / 2 - 0.04 }, 'garden', ['garden']),
+  ];
+  if (request.design.detailed) {
+    for (const side of [-1, 1])
+      parts.push(
+        node(
+          side < 0 ? 'rim-left' : 'rim-right',
+          box(0.12, 0.045, depth),
+          material,
+          { x: side * (width / 2 - 0.04), y: 0.25, z: 0 },
+          'garden',
+          [side < 0 ? 'garden-left' : 'garden-right']
+        )
+      );
+  }
+  return parts;
 }
-function furnitureNodes(intent: 'storage' | 'table' | 'bench', request: CreationPlannerRequest, text: string): CreationNode[] {
-  const material = materialFor(text, intent, request), dim = dimensions(text);
+function furnitureNodes(intent: 'storage' | 'table' | 'bench', request: DesignRequest, text: string): CreationNode[] {
+  const material = materialFor(text, request),
+    dim = dimensions(text);
   if (intent === 'storage') {
-    const shape = withDimensions(box(1.2, .6, .7), dim);
-    return [node('storage', shape, material, undefined, null, [], 'storage'), node('storage-lid', box(shape.width, .05, shape.depth), material, { x: 0, y: shape.height, z: 0 }, 'storage', ['storage'])];
+    const shape = withDimensions(box(1.2, 0.6, 0.7), dim);
+    const parts = [
+      node('storage', shape, material, undefined, null, [], 'storage'),
+      node('storage-lid', box(shape.width, 0.05, shape.depth), material, { x: 0, y: shape.height, z: 0 }, 'storage', ['storage']),
+    ];
+    if (request.design.detailed)
+      parts.push(
+        node(
+          'pull',
+          box(Math.min(0.24, shape.width * 0.4), Math.min(0.05, shape.height * 0.2), 0.05),
+          material,
+          { x: 0, y: shape.height * 0.7, z: -shape.depth / 2 - 0.025 },
+          'storage',
+          ['storage']
+        )
+      );
+    return parts;
   }
   const bench = intent === 'bench';
-  const width = dim.width ?? (bench ? 1.4 : 1.2), depth = dim.depth ?? (bench ? .45 : .8);
-  const thickness = dim.thickness ?? .08, height = dim.height ?? (bench ? .53 : .83);
-  const supportHeight = height - thickness, supportWidth = Math.min(.1, width / 4);
-  if (supportHeight <= .01) unsupported(`The ${intent} height needs room for its top and supports. Increase the height or use a thinner top.`);
-  const support = box(supportWidth, supportHeight, depth), offset = (width - supportWidth) / 2;
-  return [node(`${intent}-left`, support, material, { x: -offset, y: 0, z: 0 }),
+  const width = dim.width ?? (bench ? 1.4 : 1.2),
+    depth = dim.depth ?? (bench ? 0.45 : 0.8);
+  const thickness = dim.thickness ?? 0.08,
+    height = dim.height ?? (bench ? 0.53 : 0.83);
+  const supportHeight = height - thickness,
+    supportWidth = Math.min(0.1, width / 4);
+  if (supportHeight <= 0.01)
+    unsupported(`The ${intent} height needs room for its top and supports. Increase the height or use a thinner top.`);
+  const support = box(supportWidth, supportHeight, depth),
+    offset = (width - supportWidth) / 2;
+  const parts = [
+    node(`${intent}-left`, support, material, { x: -offset, y: 0, z: 0 }),
     node(`${intent}-right`, support, material, { x: offset, y: 0, z: 0 }),
-    node(intent, box(width, thickness, depth), material, { x: 0, y: supportHeight, z: 0 }, null, [`${intent}-left`, `${intent}-right`])];
+    node(intent, box(width, thickness, depth), material, { x: 0, y: supportHeight, z: 0 }, null, [
+      `${intent}-left`,
+      `${intent}-right`,
+    ]),
+  ];
+  if (request.design.detailed)
+    parts.push(
+      node(
+        intent + '-stretcher',
+        box(width - 2 * supportWidth, Math.min(0.085, supportHeight * 0.25), Math.min(depth * 0.35, 0.08)),
+        material,
+        { x: 0, y: supportHeight * 0.25, z: 0 },
+        null,
+        [intent + '-left', intent + '-right']
+      )
+    );
+  return parts;
 }
-function equipmentNodes(intent: 'tool' | 'weapon', request: CreationPlannerRequest, text: string): CreationNode[] {
-  const material = materialFor(text, intent, request), gripMaterial = (request.context.budget.timber || 0) > 0 ? 'timber' : material;
+
+function equipmentNodes(intent: 'tool' | 'weapon', request: DesignRequest, text: string): CreationNode[] {
+  const material = materialFor(text, request), gripMaterial = (request.context.budget.timber || 0) > 0 && !request.design.excluded.has('timber') ? 'timber' : material;
   const spear = /\bspear\b/.test(text), sword = /\bsword\b/.test(text), shovel = /\bshovel\b/.test(text), axe = /\baxe\b/.test(text), pickaxe = /\bpickaxe\b/.test(text);
   const gripHeight = spear ? 1.5 : sword ? .22 : .7;
   const nodes = [node('grip', { kind: 'cylinder', width: .06, height: gripHeight, depth: .06 }, gripMaterial)];
   const shape: CreationShape = spear ? { kind: 'ellipsoid', width: .1, height: .25, depth: .1 } : sword ? box(.1, .85, .05) : shovel ? { kind: 'ellipsoid', width: .25, height: .35, depth: .06 } : pickaxe ? { kind: 'arch', width: .5, height: .15, depth: .08, thickness: .04 } : axe ? box(.32, .35, .07) : box(.35, .2, .18);
   nodes.push(node('working-part', withDimensions(shape, dimensions(text)), material, { x: 0, y: gripHeight, z: 0 }, 'grip', ['grip'], intent));
+  if (request.design.detailed) nodes.push(node('pommel', {kind:'cylinder',width:.08,depth:.08,height:.035},gripMaterial,
+    {x:0,y:-.035,z:0},'grip',['grip']));
   if (sword) nodes.push(node('guard', box(.25, .04, .05), material, { x: 0, y: gripHeight, z: 0 }, 'grip', ['grip']));
   return nodes;
 }
@@ -149,14 +243,126 @@ function buildingCounts(text: string) {
   return { rooms, floors };
 }
 
-// Explicit room dimensions must not also resize the chest or garden.
-const furnishingText = (text: string) => text.replace(/each room is [\d.]+ m wide, [\d.]+ m deep and [\d.]+ m tall\./, '');
+// Raised casing faces outwards, clear of both the doorway and the gallery floor.
+// Use the same registered surface so the page can batch the wood/stone together.
+function frameEntrance(room: CreationNode, material: string, gallery: boolean): CreationNode[] {
+  const { doorway, width, depth, height, thickness } = room.shape;
+  if (!doorway || width - doorway.width < 0.8 || height - doorway.height < 0.14)
+    unsupported('Framing needs at least 0.4 m of wall beside each jamb and 0.14 m above the opening.');
+  const y = gallery ? thickness || 0.1 : 0,
+    post = 0.12,
+    offset = (doorway.width + post) / 2;
+  const posts = [-1, 1].map((side) =>
+    node(
+      side < 0 ? 'jamb-left' : 'jamb-right',
+      box(post, doorway.height - y, 0.09),
+      material,
+      { x: side * offset, y, z: -depth / 2 - 0.045 },
+      room.id,
+      [room.id]
+    )
+  );
+  const fascia = Math.min(0.16, (height - doorway.height) / 2);
+  const cap = node(
+    'lintel',
+    box(doorway.width + post * 3, fascia, 0.26),
+    material,
+    { x: 0, y: doorway.height, z: -depth / 2 - 0.13 },
+    room.id,
+    posts.map((p) => p.id)
+  );
+  const corners = [-1, 1].map((side) =>
+    node(
+      side < 0 ? 'corner-left' : 'corner-right',
+      box(0.18, height - y - fascia, 0.16),
+      material,
+      { x: side * (width / 2 - 0.09), y, z: -depth / 2 - 0.08 },
+      room.id,
+      [room.id]
+    )
+  );
+  const eave = node(
+    'eave',
+    box(width, fascia, 0.46),
+    material,
+    { x: 0, y: height - fascia, z: -depth / 2 - 0.23 },
+    room.id,
+    corners.map((p) => p.id)
+  );
+  return [...posts, cap, ...corners, eave];
+}
+
+type Furnishings = ReturnType<typeof homeClauses>;
+function openingSize(text: string, current: { width: number; height: number }) {
+  const opening = dimensions(text);
+  const wide = /\b(wide|broad|double)\b/.test(text);
+  // A planar opening “1.4 x 2.2” uses width x height.
+  return {
+    width: opening.width ?? (/\bwider\b/.test(text) ? current.width * 1.25 : wide ? 1.6 : current.width),
+    height: opening.height ?? opening.depth ?? (/\b(taller|higher)\b/.test(text) ? current.height * 1.25 : current.height),
+  };
+}
+function checkDoorway(shell: CreationShape) {
+  const { doorway } = shell;
+  if (!doorway) return;
+  if (
+    doorway.width < 0.8 ||
+    doorway.height - (shell.thickness || 0.1) < 1.8 ||
+    doorway.width > shell.width - 2 * (shell.thickness || 0.1) ||
+    doorway.height > shell.height - (shell.thickness || 0.1)
+  )
+    unsupported('The entrance needs 0.8 m of clear width and 1.8 m of headroom between the floor and roof.');
+}
+function roomShape(clauses: Furnishings, multiple: boolean) {
+  const spacious = /\b(spacious|roomy|large|expansive)\b/.test(clauses.home);
+  const doorway = openingSize(clauses.doorway, multiple ? { width: 1.4, height: 2.4 } : { width: 1.1, height: 2.05 });
+  const shell = withDimensions(
+    {
+      kind: 'shell',
+      width: spacious ? 5.4 : multiple ? 4.2 : 3.4,
+      depth: spacious ? 6 : multiple ? 5 : 4.2,
+      height: multiple || spacious ? 3.2 : 2.6,
+      thickness: 0.1,
+      doorway,
+    },
+    dimensions(clauses.home)
+  );
+  checkDoorway(shell);
+  return shell;
+}
+
+function fittedStorage(request: DesignRequest, text: string, room: CreationNode, existing: readonly CreationNode[]) {
+  const storage = furnitureNodes('storage', request, text);
+  const { shape } = room;
+  const { width: w, depth: d, height: h } = storage[0].shape,
+    t = shape.thickness || 0.1;
+  const bedWidth = existing.find((n) => n.id === 'bed-frame' && n.parentId === room.id)?.shape.width || 0;
+  if (w > shape.width - 2 * t - bedWidth - 0.2 || d > shape.depth - 2 * t - 1 || h + 0.05 > shape.height - 2 * t)
+    unsupported('The chest needs to fit inside the room with space for the entrance and other furnishings.');
+  if (existing.some((n) => n.parentId === room.id && n.behaviors.some((b) => b.id === 'storage')))
+    unsupported('The fitted storage corner is occupied. Specify another position in a graph patch.');
+  const position = { x: shape.width / 2 - w / 2 - t - 0.1, y: t, z: shape.depth / 2 - d / 2 - t - 0.2 };
+  storage[0] = { ...storage[0], parentId: room.id, supports: [room.id], pose: { position, yaw: 0 } };
+  return storage;
+}
+
+function furnishHome(request: DesignRequest, clauses: Furnishings, room: CreationNode, width: number, gallery = false) {
+  const { design } = request,
+    { shape } = room;
+  const parts: CreationNode[] = [];
+  if (!design.excluded.has('bed')) parts.push(...bedNodes(request, clauses.bed, room));
+  if (clauses.garden) parts.push(...gardenNodes(request, clauses.garden, width / 2));
+  if (clauses.storage) parts.push(...fittedStorage(request, clauses.storage, room, parts));
+  if (design.detailed) parts.push(...frameEntrance(room, clauses.trim || room.material, gallery));
+  return parts;
+}
 
 /** Open galleries and external switchback stairs leave each shell's single
  * doorway accessible without inventing an unregistered multi-door shape. */
-function buildingNodes(request: CreationPlannerRequest, text: string, counts: { rooms: number; floors: number }): CreationNode[] {
-  const material = materialFor(text, 'home', request);
-  const shape = withDimensions({ kind: 'shell', width: 4.2, height: 3.2, depth: 5, thickness: .1, doorway: { width: 1.4, height: 2.4 } }, dimensions(text));
+function buildingNodes(request: DesignRequest, clauses: Furnishings, counts: { rooms: number; floors: number }): CreationNode[] {
+  const text = clauses.home;
+  const material = materialFor(text, request);
+  const shape = roomShape(clauses,true);
   const columns = Math.ceil(counts.rooms / counts.floors), width = columns * shape.width;
   if (width > 128 || shape.depth + 6 > 128 || shape.height * counts.floors > 32 || (shape.thickness || .1) > .2) unsupported('Keep a composed building within 128m width and depth, 32m total height, and 0.2m floor thickness so its rooms and stairs stay usable.');
   const thickness = shape.thickness || .1, galleryDepth = 2.4, galleryZ = -shape.depth / 2 - galleryDepth / 2;
@@ -188,12 +394,7 @@ function buildingNodes(request: CreationPlannerRequest, text: string, counts: { 
         [step ? `stair-${floor + 1}-step-${step}` : landingId]));
     }
   }
-  nodes.push(...bedNodes(request, text, floorRooms[0][0]));
-  if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, furnishingText(text), width / 2 + 1.8));
-  if (nouns.storage.test(text)) {
-    const room = floorRooms[0][0], storage = furnitureNodes('storage', request, furnishingText(text));
-    nodes.push(...storage.map(n => n.id === 'storage' ? { ...n, parentId: room.id, supports: [room.id], pose: { ...n.pose, position: { x: shape.width / 2 - .8, y: thickness, z: shape.depth / 2 - .65 } } } : n));
-  }
+  nodes.push(...furnishHome(request,clauses,floorRooms[0][0],width,true));
   if (nodes.length > 128) unsupported('This room and floor layout exceeds 128 connected parts. Reduce the counts or floor height, or provide a smaller explicit graph.');
   // Generated shells, boxes and bedding have zero local yaw; include parent
   // offsets so optional attachments cannot escape the composed size ceiling.
@@ -210,7 +411,7 @@ function buildingNodes(request: CreationPlannerRequest, text: string, counts: { 
   if (max.x - min.x > 128 || max.z - min.z > 128 || max.y - min.y > 32) unsupported('Keep the complete building and its attachments within 128m width and depth and 32m height.');
   return nodes;
 }
-function composition(intent: Intent, request: CreationPlannerRequest, text: string): CreationNode[] {
+function composition(intent: Intent, request: DesignRequest, text: string): CreationNode[] {
   if (intent === 'stone-wall' || intent === 'timber-deck') {
     const wall = intent === 'stone-wall', { width, height, depth, thickness } = dimensions(text);
     const shape: CreationShape = wall
@@ -219,22 +420,19 @@ function composition(intent: Intent, request: CreationPlannerRequest, text: stri
     return [node(intent, shape, wall ? 'stone' : 'timber')];
   }
   if (intent === 'home') {
+    const clauses=homeClauses(text);
+    text=clauses.home;
     const counts = buildingCounts(text);
-    if (counts.rooms > 1 || counts.floors > 1) return buildingNodes(request, text, counts);
-    const material = materialFor(text, 'home', request), shape = withDimensions({ kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } }, dimensions(text));
-    const room = node('room', shape, material, undefined, null, [], 'habitat'), nodes = [room, ...bedNodes(request, text, room)];
-    if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, furnishingText(text), shape.width / 2 + 1.8));
-    if (nouns.storage.test(text)) {
-      const storage = furnitureNodes('storage', request, furnishingText(text));
-      nodes.push(...storage.map(n => n.id === 'storage' ? { ...n, parentId: room.id, supports: [room.id], pose: { ...n.pose, position: { x: shape.width / 2 - .8, y: shape.thickness || .1, z: shape.depth / 2 - .65 } } } : n));
-    }
-    return nodes;
+    if (counts.rooms > 1 || counts.floors > 1) return buildingNodes(request, clauses, counts);
+    const material = materialFor(text, request), shape = roomShape(clauses,false);
+    const room = node('room', shape, material, undefined, null, [], 'habitat');
+    return [room,...furnishHome(request,clauses,room,shape.width)];
   }
   if (intent === 'bed') return bedNodes(request, text);
   if (intent === 'garden') return gardenNodes(request, text);
   if (intent === 'tool' || intent === 'weapon') return equipmentNodes(intent, request, text);
   if (intent === 'storage' || intent === 'table' || intent === 'bench') return furnitureNodes(intent, request, text);
-  const material = materialFor(text, intent, request), shape: CreationShape = intent === 'shell' ? { kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } } : intent === 'arch' ? { kind: 'arch', width: 2, height: 2.6, depth: .4, thickness: .15 } : { kind: intent, width: 1, height: 1, depth: 1 };
+  const material = materialFor(text, request), shape: CreationShape = intent === 'shell' ? { kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } } : intent === 'arch' ? { kind: 'arch', width: 2, height: 2.6, depth: .4, thickness: .15 } : { kind: intent, width: 1, height: 1, depth: 1 };
   return [node(intent, withDimensions(shape, dimensions(text)), material)];
 }
 function uniqueAddition(nodes: readonly CreationNode[], existing: readonly CreationNode[]): CreationNode[] {
@@ -243,30 +441,87 @@ function uniqueAddition(nodes: readonly CreationNode[], existing: readonly Creat
   const ref = (id: string) => names.get(id) || id;
   return nodes.map(n => ({ ...n, id: ref(n.id), parentId: n.parentId ? ref(n.parentId) : null, supports: n.supports.map(ref), attachments: n.attachments.map(ref) }));
 }
-function patchFor(request: CreationPlannerRequest, text: string): CreationPatch {
-  const selected = request.selected!, dim = dimensions(text), intent = intentFor(text);
-  if (/\b(remove|delete|demolish|replace)\b/.test(text)) unsupported('Local evolution preserves existing nodes. Removal and demolition require their separate admitted operations.');
+function patchFor(request: DesignRequest, text: string): CreationPatch {
+  const selected = request.selected!,
+    intent = intentFor(text);
+  if (/\b(remove|delete|demolish|replace)\b/.test(text))
+    unsupported('Local evolution preserves existing nodes. Removal and demolition require their separate admitted operations.');
   if (/\b(add|attach|include)\b/.test(text) && intent) {
     if (intent === 'home') unsupported('Add a bed, storage, table, bench or garden to this object, or begin a separate home.');
-    const room = selected.nodes.find(n => n.shape.kind === 'shell');
-    const additions = uniqueAddition(intent === 'bed' ? bedNodes(request, text, room) : intent === 'garden' ? gardenNodes(request, text, room ? room.shape.width / 2 + 1.8 : 2.5) : composition(intent, request, text), selected.nodes);
-    return { baseDigest: selected.digest, operations: additions.map(n => ({ op: 'add' as const, node: n })) };
+    const room = selected.nodes.find((n) => n.shape.kind === 'shell');
+    const additions = uniqueAddition(
+      intent === 'storage' && room
+        ? fittedStorage(request, text, room, selected.nodes)
+        : intent === 'bed'
+          ? bedNodes(request, text, room)
+          : intent === 'garden'
+            ? gardenNodes(request, text, room ? room.shape.width / 2 : 1.5)
+            : composition(intent, request, text),
+      selected.nodes
+    );
+    return { baseDigest: selected.digest, operations: additions.map((n) => ({ op: 'add' as const, node: n })) };
   }
-  const explicit = selected.nodes.filter(n => new RegExp(`(?:^|\\W)${ident(n.id)}(?:$|\\W)`).test(text));
-  const candidates = explicit.length ? explicit : intent ? selected.nodes.filter(n => n.behaviors.some(b => b.id === (intent === 'home' ? 'habitat' : intent)) || n.shape.kind === intent) : [];
-  const target = candidates[0] || selected.nodes.find(n => n.parentId === null) || selected.nodes[0];
+  const explicit = selected.nodes.filter((n) => new RegExp(`(?:^|\\W)${ident(n.id)}(?:$|\\W)`).test(text));
+  const candidates = explicit.length
+    ? explicit
+    : intent
+      ? selected.nodes.filter(
+          (n) => n.behaviors.some((b) => b.id === (intent === 'home' ? 'habitat' : intent)) || n.shape.kind === intent
+        )
+      : [];
+  const target = candidates[0] || selected.nodes.find((n) => n.parentId === null) || selected.nodes[0];
+  const scoped = target.shape.kind === 'shell' ? homeClauses(text) : undefined;
+  const dimensionsText = scoped?.home ?? text;
+  const dim = dimensions(dimensionsText);
   let shape = { ...target.shape, ...dim };
+  if (scoped?.doorway && shape.doorway) shape.doorway = openingSize(scoped.doorway, shape.doorway);
   if (!Object.keys(dim).length) {
-    if (/\bwider\b/.test(text)) shape.width *= 1.25;
-    if (/\b(?:taller|higher)\b/.test(text)) shape.height *= 1.25;
-    if (/\b(?:deeper|longer)\b/.test(text)) shape.depth *= 1.25;
-    if (/\b(?:bigger|larger)\b/.test(text)) shape = { ...shape, width: shape.width * 1.25, depth: shape.depth * 1.25, height: shape.height * 1.25 };
+    if (/\bwider\b/.test(dimensionsText)) shape.width *= 1.25;
+    if (/\b(?:taller|higher)\b/.test(dimensionsText)) shape.height *= 1.25;
+    if (/\b(?:deeper|longer)\b/.test(dimensionsText)) shape.depth *= 1.25;
+    if (/\b(?:bigger|larger)\b/.test(dimensionsText))
+      shape = { ...shape, width: shape.width * 1.25, depth: shape.depth * 1.25, height: shape.height * 1.25 };
   }
   shape = withDimensions(shape, {});
-  const material = materialFor(text, intent || 'box', request, target.material);
-  if (JSON.stringify(shape) === JSON.stringify(target.shape) && material === target.material) unsupported('For this selected object, ask to add a supported component, name dimensions in meters, use hay, timber or stone, or provide an explicit graph patch.', true);
+  if (shape.kind === 'shell') checkDoorway(shape);
+  const material = materialFor(dimensionsText, request, target.material);
+  if (shape.kind === 'shell' && target.shape.kind === 'shell') {
+    const existing = selected.nodes.find((n) => n.parentId === target.id && n.id === 'lintel');
+    if (existing || request.design.detailed) {
+      const trim = scoped?.trim || existing?.material || material;
+      const gallery = selected.nodes.some((n) => n.id === 'gallery-1' && n.supports.includes(target.id));
+      const frame = frameEntrance({ ...target, shape }, trim, gallery);
+      const operations: CreationPatch['operations'][number][] = [];
+      if (JSON.stringify(shape) !== JSON.stringify(target.shape) || material !== target.material)
+        operations.push({ op: 'update', id: target.id, changes: { shape, material } });
+      for (const part of frame) {
+        const prior = selected.nodes.find((n) => n.id === part.id);
+        if (!prior) operations.push({ op: 'add', node: part });
+        else if (!existing || prior.parentId !== target.id)
+          unsupported('This entrance already has custom parts. Keep them or use an explicit graph patch.');
+        else if (
+          canonicalPortableCardJson(prior.shape) !== canonicalPortableCardJson(part.shape) ||
+          canonicalPortableCardJson(prior.pose) !== canonicalPortableCardJson(part.pose) ||
+          prior.material !== part.material
+        )
+          operations.push({
+            op: 'update',
+            id: part.id,
+            changes: { shape: part.shape, pose: part.pose, material: part.material },
+          });
+      }
+      if (!operations.length) unsupported('This entrance already has detailed framing.');
+      return { baseDigest: selected.digest, operations };
+    }
+  }
+  if (JSON.stringify(shape) === JSON.stringify(target.shape) && material === target.material)
+    unsupported(
+      'For this selected object, ask to add a supported component, name dimensions in meters, use hay, timber or stone, or provide an explicit graph patch.',
+      true
+    );
   return { baseDigest: selected.digest, operations: [{ op: 'update', id: target.id, changes: { shape, material } }] };
 }
+
 function checkComponents(definition: CreationDefinition): void {
   try { initializeCreationComponents(definition, 0); }
   catch { unsupported('These dimensions or mechanics do not have a usable registered component law. Beds and habitats need human clearances; tools need a light timber or stone assembly. Sensor, logic and joint graphs need their exact registered parameters.'); }
@@ -308,26 +563,37 @@ function explicitGraph(request: CreationPlannerRequest, message: string): Creati
     unsupported('The explicit graph is invalid. Use the creation definition schema or a patch bound to the selected digest, with registered shapes, materials and component parameters.');
   }
 }
-export function proposeLocalCreation(request: CreationPlannerRequest, signal: AbortSignal): CreationPlannerProposal {
+export function proposeLocalCreation(input: CreationPlannerRequest, signal: AbortSignal): CreationPlannerProposal {
   if (signal.aborted) throw Error('creation_generation_cancelled');
-  const explicit = explicitGraph(request, request.message.trim());
+  const explicit = explicitGraph(input, input.message.trim());
   if (explicit) return explicit;
-  const text = request.message.toLowerCase();
+  const design = readDesignLanguage(input.message);
+  const request = { ...input, design }, { text, excluded } = design;
   if (/\b(firearms?|guns?|pistols?|rifles?|shotguns?|revolvers?|ammunition|bullets?)\b/.test(text)) unsupported('Firearms need ranged attacks, projectiles and ammunition, which are not available in creation yet. Current functional weapons support close-range strikes.');
   if (/\b(teleport\w*|portal\w*|fly\w*|flying|infinite|unlimited|electric\w*|motor\w*|engine\w*|robot\w*|computer\w*|laser\w*|magic\w*|fire|heat|water|sensor|logic|joint)\b/.test(text)) unsupported('That mechanic is outside the local intent grammar. Local proposals support homes with beds, storage, tables, benches, garden beds, timber or stone tools and weapons, and basic shapes. Exact supported sensor, logic or joint mechanics require an explicit graph; portals, water and heat are not currently usable component laws.');
   if (/\b(metal|steel|iron|gold|glass|plastic|concrete|brick|clay|marble|silver|copper)\b/.test(text)) unsupported('Only hay, timber and stone are registered creation materials. Choose one of those materials or keep this draft for a future material law.');
   if (/\bsweep\b/.test(text)) unsupported('A sweep needs an explicit graph with a finite horizontal points path.');
   const intent = intentFor(text);
+  if (excluded.size && !intent && !request.selected) unsupported('Specify a supported object to build as well as what to exclude.');
   if (!intent && !request.selected) unsupported('I could not map that prompt to a supported local intent. Ask for a home, bed, storage chest, table, bench, garden bed, hammer, axe, shovel, sword, spear, box, cylinder, ellipsoid or arch, with dimensions in meters and hay, timber or stone. An explicit graph can compose supported parts more precisely.', true);
   if (request.selected) {
     const patch = patchFor(request, text);
-    checkComponents(applyCreationPatch(request.selected, patch));
+    const next = applyCreationPatch(request.selected, patch);
+    if (excluded.size) {
+      const changed = new Set(patch.operations.map(op => op.op === 'add' ? op.node.id : op.id));
+      if (!honorsExclusions(next.nodes.filter(n => changed.has(n.id)), excluded))
+        unsupported('The requested edit conflicts with an exclusion.');
+    }
+    checkComponents(next);
     return { requestId: request.requestId, reply: 'Deterministic local evolution proposal. Existing node identities, seed and creator are preserved. The compiler checks actual costs, techniques and overlap before any construction.', patch };
   }
   const nodes = composition(intent!, request, text);
+  if (excluded.size && !honorsExclusions(nodes, excluded)) unsupported('This design conflicts with an exclusion. Specify another part or material.');
   const definition = createCreationDefinition({ schema: 'wildz.creation-definition.v1', grammarVersion: 1, seed: `local:${request.requestId}`, creatorId: request.actorId, nodes, assets: [] });
   checkComponents(definition);
   const rooms = nodes.filter(n => n.behaviors.some(b => b.id === 'habitat'));
-  const homeDescription = rooms.length > 1 ? `${rooms.length} rooms across ${new Set(rooms.map(room => room.pose.position.y)).size} floors, with wide open doorways, front galleries${nodes.some(n => n.id.startsWith('stair-')) ? ' and connecting stairs' : ''}. The first room has a separate bed. ` : 'The roof and open doorway belong to the room shell; its separate bed frame, mattress and pillow leave the central entrance clear. ';
+  let homeDescription = rooms.length > 1 ? `${rooms.length} rooms across ${new Set(rooms.map(room => room.pose.position.y)).size} floors, with wide open doorways, front galleries${nodes.some(n => n.id.startsWith('stair-')) ? ' and connecting stairs' : ''}. ` : 'The roof and open doorway belong to the room shell. ';
+  if(nodes.some(n=>n.id==='bed'))homeDescription+='The first room has a separate bed. ';
+  if(nodes.some(n=>n.id==='lintel'))homeDescription+='Raised jambs and a supported lintel frame the entrance. ';
   return { requestId: request.requestId, reply: `Deterministic local ${intent} proposal using registered parts. ${intent === 'home' ? homeDescription : intent === 'garden' ? 'The garden starts empty; growth still requires actual seeds, water and elapsed Kai time. ' : intent === 'tool' || intent === 'weapon' ? 'The grip supports a working part with the registered equipment behavior. ' : ''}The compiler determines costs and required creature techniques and checks physical overlap. Nothing has been built or spent.`, definition };
 }

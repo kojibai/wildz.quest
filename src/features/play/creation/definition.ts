@@ -38,12 +38,21 @@ export function validateCreationBasis(value: Omit<CreationDefinition,'digest'>):
   const assetIds=new Set<string>();
   for (const a of value.assets) { if (!/^sha256:[a-f0-9]{64}$/.test(a.digest)||assetIds.has(a.digest)||!['mesh','texture'].includes(a.kind)||![a.bytes,a.vertices,a.triangles].every(n=>Number.isSafeInteger(n)&&n>=0)||a.bytes>16777216||a.vertices>65536||a.triangles>65536||!/^https:\/\//.test(a.uri)) fail(); assetIds.add(a.digest); }
 }
+// Only this module's detached, recursively frozen outputs can be reused.
+// A worker clone, persisted record, proxy or new object with the same digest
+// still goes through the full parser and comparison.
+const frozenDefinitions = new WeakSet<CreationDefinition>();
 export function createCreationDefinition(value: Omit<CreationDefinition,'digest'>): CreationDefinition {
   validateCreationBasis(value);
   const copy=JSON.parse(canonicalPortableCardJson(value)) as Omit<CreationDefinition,'digest'>;
-  return freezeConstructionProof({...copy,digest:constructionProofDigest(copy)});
+  // Validate the exact snapshot too, even when a caller supplied getters.
+  validateCreationBasis(copy);
+  const definition = freezeConstructionProof({...copy,digest:constructionProofDigest(copy)});
+  frozenDefinitions.add(definition);
+  return definition;
 }
 export function parseCreationDefinition(value: unknown): CreationDefinition {
+  if (frozenDefinitions.has(value as CreationDefinition)) return value as CreationDefinition;
   assertCreationData(value); const d=value as CreationDefinition;
   if (!d || typeof d.digest!=='string') fail();
   const {digest,...basis}=d; const parsed=createCreationDefinition(basis);

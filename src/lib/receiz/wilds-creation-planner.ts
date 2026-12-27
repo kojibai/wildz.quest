@@ -4,6 +4,7 @@ import { CREATION_BEHAVIORS, CREATION_MATERIALS } from '../../features/play/crea
 import { CreationPlannerBlockedError, planCreation, type CreationPlannerPort, type CreationPlannerProposal, type CreationPlannerRequest, type CreationPlannerResult } from '../../features/play/creation/planner';
 import { applyCreationPatch } from '../../features/play/creation/patch';
 import { initializeCreationComponents } from '../../features/play/creation/components';
+import { honorsExclusions, readDesignLanguage } from './creation-language';
 import { LocalCreationPlannerError, proposeLocalCreation } from './wilds-local-creation-planner';
 import { WILDZ_RECEIZ_APPLICATION_ID } from './wildz-application';
 import { qualifyWildzV124Operations, WILDZ_V124_TWIN_OPERATIONS } from './v124-runtime-policy';
@@ -20,7 +21,8 @@ function createQualifiedReceizCreationPlanner(actor:CreationPlannerActor):Creati
   const message=[
    'Propose an original composed Wildz creation. Return only JSON: {requestId,reply,definition} or {requestId,reply,patch}. Never claim construction, payment, spending, or physical completion. The deterministic compiler sets costs and mechanics.',
    'Definition: {schema:"wildz.creation-definition.v1",grammarVersion:1,seed:string,creatorId:string,nodes:[],assets:[]}. Omit digest. Nodes: {id,parentId:null or prior node id,pose:{position:{x,y,z},yaw},shape:{kind,width,height,depth,thickness?,doorway?:{width,height},piece?,points?},material,attachments:[],supports:[],behaviors:[]}. Use positive finite dimensions. Positions are local base positions in meters. Shapes: box, vertical elliptical cylinder, ellipsoid (rounded volume), shell with real doorway, arch, horizontal sweep, rectangular extrusion, catalog using existing architectural pieces. Put inhabitable space in shells with an open doorway. Curved cylinders and ellipsoids have conservative bounding-box colliders; keep player paths clear of those bounds. Use these for rounded handles, vessels, cushions and natural silhouettes. No arbitrary scripts.',
-   'Model real construction: human-scale clearances, readable doorway, habitable interior, protective roof, and properly supported parts. When a home or shelter is requested, include a physically separate usable bed node (bed behavior v1) and a habitat behavior on its room; keep the doorway and circulation path clear. Beds require at least 0.7m by 1.9m footprint and height 0.1m to 1m. Compose a mattress and pillow only from selected finite resources. Tools and weapons must be composed from a recognizable grip and working part with their real registered behavior, not a decorative box. Use supporting beams, trim and material changes where resources permit; no floating ornaments or fake mechanics. Material textures are provided by the renderer.',
+   'Model real construction: human-scale clearances, readable doorway, habitable interior, protective roof, and properly supported parts. A home needs a habitat behavior and clear circulation through its doorway. Include a separate usable bed (bed behavior v1) unless excluded. Beds require at least 0.7m by 1.9m footprint and height 0.1m to 1m. Compose a mattress and pillow only from selected finite resources. Tools and weapons must be composed from a recognizable grip and working part with their real registered behavior, not a decorative box. Use supporting beams, trim and material changes where resources permit; no floating ornaments or fake mechanics. Material textures are provided by the renderer.',
+   'Respect exclusions including synonyms and lists. Bind each material and measurement to the object it describes. Unlabelled dimensions are width x depth x height in metres. For realism, model visible joinery, human-scale support, roof overhangs and fitted furniture with registered, supported parts. Keep existing parts on edits.',
    'Patches: {baseDigest,operations:[{op:"add",node},{op:"update",id,changes},{op:"remove",id}]}. Resolve "it" only to selected. Keep stable node IDs. At most 128 nodes/operations per response; large projects grow via patches. Unsupported mechanics must be explained, not replaced by decorative lookalikes.',
    'Keep the requested shape, dimensions, materials and function. For a request that cannot be represented by registered parts and behaviors, return {requestId,blockedReason} and explain the limitation without substituting another object.',
    'When they fit the requested design, use catalog piece solid-wall for stone walls and catalog pieces floor, platform or bridge for timber decking. Use actual world-scale dimensions. These parts are already supported by the Wildz construction system.',
@@ -60,6 +62,12 @@ export function createReceizCreationPlanner(actor:CreationPlannerActor):Creation
     const definition='definition'in remote.proposal?remote.proposal.definition:request.selected?applyCreationPatch(request.selected,remote.proposal.patch):null;
     if(definition){
      if(request.selected&&(definition.seed!==request.selected.seed||request.selected.nodes.some(n=>!definition.nodes.some(next=>next.id===n.id))))return fallback();
+     const {excluded}=readDesignLanguage(request.message);
+     if(excluded.size) {
+      const original=new Map(request.selected?.nodes.map(n=>[n.id,n]));
+      const changed=definition.nodes.filter(n=>!original.has(n.id)||JSON.stringify(original.get(n.id))!==JSON.stringify(n));
+      if(!honorsExclusions(changed,excluded))return fallback();
+     }
      initializeCreationComponents(definition,0);
      return remote.proposal;
     }

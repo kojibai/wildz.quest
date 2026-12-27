@@ -21,6 +21,13 @@ export type CreationCompileResult = {status:'ready';plan:CreationPlan}|{status:'
 // geometry. Compare every canonical byte, including mutable mesh buffers.
 // Keep one bounded input per browser realm. A claimed digest is never a key.
 let lastMesh: { canonical: string; digest: string } | undefined;
+// Copy the actual Float32 values in order. Array.from on a typed array
+// otherwise creates an iterator for each buffer in every proposal page.
+function meshNumbers(source: Float32Array) {
+ const values = new Array<number>(source.length);
+ for(let i=0;i<source.length;i++) values[i]=source[i];
+ return values;
+}
 function creationPlanDigest(basis: unknown) {
  const canonical = canonicalPortableCardJson(basis);
  if (lastMesh?.canonical === canonical) return lastMesh.digest;
@@ -93,9 +100,9 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
   // Only the budget in the final context changes. Bind it before hashing once.
   const exactContext=options?.bindAutomaticBudget?{...context,budget:costs}:context;
   const basis={...(context.evolution?{evolution:{instanceId:context.evolution.instanceId,head:context.evolution.head,definitionDigest:previous!.digest}}:{}),schema:'wildz.creation-plan.v1'  as const,definitionDigest:definition.digest,contextDigest:constructionProofDigest(exactContext),sourceHead:context.sourceHead,worldId:context.worldId,spaceId:context.spaceId,pose:context.pose,requiredResources:costs,requiredWork,nodeWork:workByNode,requiredTechniques:[...techniques].sort(),stages};
-  return {status:'ready',plan:{...basis,chunks,digest:creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))})}};
+  return {status:'ready',plan:{...basis,chunks,digest:creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:meshNumbers(c.positions),normals:meshNumbers(c.normals),materials:c.materials,region:c.region}))})}};
  }catch(error){return {status:'blocked',blockers:[{code:'invalid',nodeId:null,message:error instanceof Error?error.message:'Invalid creation'}]};}
 }
 
 /** Worker/server check of exact serialized plan bytes; never call during input/render. */
-export function verifyCreationPlan(plan:CreationPlan):boolean{try{const {digest,chunks,...basis}=plan;if(!Array.isArray(chunks)||chunks.length>16384)return false;for(const c of chunks){if(!(c.positions instanceof Float32Array)||!(c.normals instanceof Float32Array)||c.positions.length!==c.normals.length||c.positions.length%9!==0||c.positions.length>3_000_000||!c.positions.every(Number.isFinite)||!c.normals.every(Number.isFinite))return false;}return digest===creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))});}catch{return false;}}
+export function verifyCreationPlan(plan:CreationPlan):boolean{try{const {digest,chunks,...basis}=plan;if(!Array.isArray(chunks)||chunks.length>16384)return false;for(const c of chunks){if(!(c.positions instanceof Float32Array)||!(c.normals instanceof Float32Array)||c.positions.length!==c.normals.length||c.positions.length%9!==0||c.positions.length>3_000_000||!c.positions.every(Number.isFinite)||!c.normals.every(Number.isFinite))return false;}return digest===creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:meshNumbers(c.positions),normals:meshNumbers(c.normals),materials:c.materials,region:c.region}))});}catch{return false;}}
