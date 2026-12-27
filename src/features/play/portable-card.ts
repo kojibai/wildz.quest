@@ -135,6 +135,29 @@ export const comparePortableFields = new Intl.Collator("en-US").compare;
 // turns. Only reuse the private sorted value, never a digest or admission.
 // The final JSON encoding and every digest comparison still run in full.
 const sortedHistoryValues = new WeakMap<object, unknown>();
+// Placement repeatedly encodes the same coordinate, lot and command layouts.
+// Keep only small field permutations. Never retain a value or trust the first
+// field as a match. Object.entries snapshots getters in the original order.
+type FieldOrder = {keys:string[]; indices:number[]};
+const fieldOrders = new Map<string,FieldOrder>();
+function portableFieldOrder(entries:[string,unknown][]) {
+  if (entries.length < 2 || entries.length > 40) return;
+  const first = entries[0][0];
+  const saved = fieldOrders.get(first);
+  if (saved && saved.keys.length === entries.length) {
+    let i = 0;
+    while (i < entries.length && saved.keys[i] === entries[i][0]) i++;
+    if (i === entries.length) return saved.indices;
+  }
+  // Unusual fields use Object.fromEntries, including the __proto__ data key.
+  if (entries.some(([key]) => key.length > 64 || key in Object.prototype)) return;
+  const keys = entries.map(pair => pair[0]);
+  const indices = keys.map((_, i) => i).sort((a,b) => comparePortableFields(keys[a],keys[b]));
+  if (fieldOrders.size >= 192) fieldOrders.clear();
+  fieldOrders.set(first,{keys,indices});
+  return indices;
+}
+
 function canonicalValue(value: unknown, retain = true, compare = comparePortableFields): unknown {
   // Construction plans carry thousands of mesh coordinates. Copy scalar
   // values directly while preserving sparse array and JSON number semantics.
@@ -146,12 +169,22 @@ function canonicalValue(value: unknown, retain = true, compare = comparePortable
     // Object.entries owns these pairs. Reuse them in canonical order without
     // allocating a second tree of pairs or touching the caller's proof.
     const entries = Object.entries(value as Record<string, unknown>);
-    entries.sort((left, right) => compare(left[0], right[0]));
-    for (let i = 0; i < entries.length; i++) {
-      const child = entries[i][1];
-      if (child !== null && typeof child === "object") entries[i][1] = canonicalValue(child, retain, compare);
+    const order = compare === comparePortableFields ? portableFieldOrder(entries) : undefined;
+    let sorted: Record<string,unknown>;
+    if (order) {
+      sorted = {};
+      for (const index of order) {
+        const [name,child] = entries[index];
+        sorted[name] = child !== null && typeof child === "object" ? canonicalValue(child,retain,compare) : child;
+      }
+    } else {
+      entries.sort((left, right) => compare(left[0], right[0]));
+      for (let i = 0; i < entries.length; i++) {
+        const child = entries[i][1];
+        if (child !== null && typeof child === "object") entries[i][1] = canonicalValue(child, retain, compare);
+      }
+      sorted = Object.fromEntries(entries);
     }
-    const sorted = Object.fromEntries(entries);
     if (retain && compare === comparePortableFields && (sorted.schema === "receiz.wildz.creature_observer_turn.v1"
       || sorted.schema === "receiz.wildz.creature_history_event.v1")
       && isDeeplyFrozenPlainProofData(value)) sortedHistoryValues.set(value,sorted);

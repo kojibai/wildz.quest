@@ -22,7 +22,29 @@ export type WildsConstructionChunkV1 = CausalProof & Readonly<{
   page: number; references: readonly Readonly<{ componentId: string; componentHead: string; priorComponentHeads?: readonly string[] }>[]; nextChunkId: string | null;
 }>;
 
-export const constructionProofDigest = (value: unknown): string => sha256PortableBasis(canonicalPortableCardJson(value));
+// Admission and replay often hash identical clones within one synchronous
+// reduction. Re-encode every input. Only the exact same canonical string can
+// reuse the calculation, never an object identity, claimed head or decision.
+const reductionDigests = new Map<string,string>();
+let retainedChars = 0;
+function releaseReductionDigests() {
+  reductionDigests.clear();
+  retainedChars = 0;
+}
+export function constructionProofDigest(value: unknown): string {
+  const text = canonicalPortableCardJson(value);
+  if (typeof text !== 'string' || text.length < 256 || text.length > 65536 || typeof self === 'undefined')
+    return sha256PortableBasis(text);
+  const found = reductionDigests.get(text);
+  if (found) return found;
+  const digest = sha256PortableBasis(text);
+  if (retainedChars + text.length <= 262144 && reductionDigests.size < 128) {
+    if (reductionDigests.size === 0) queueMicrotask(releaseReductionDigests);
+    reductionDigests.set(text,digest);
+    retainedChars += text.length;
+  }
+  return digest;
+}
 export function freezeConstructionProof<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const child of Object.values(value)) freezeConstructionProof(child);

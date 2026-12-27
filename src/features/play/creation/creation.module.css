@@ -308,10 +308,17 @@
   overflow: hidden;
   font: 14px/1.4 system-ui, sans-serif;
 }
+.designReview[open] { display: flex; flex-direction: column; }
 .designReview::backdrop { background: #031715a8; }
-.designReview header { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 10px 0 18px; }
+.designReview header { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 10px 0 18px; flex-wrap: wrap; }
 .designReview strong { margin-right: auto; }
 .designReview a { color: #c7e9a7; font-weight: 600; padding: 10px 0; }
 .designReview button { width: 44px; height: 44px; border: 0; background: none; color: inherit; cursor: pointer; }
-.designReview iframe { display: block; border: none; width: 100%; height: calc(100% - 54px); background: #fffefa; }
+.designReview iframe { display: block; border: none; width: 100%; flex: 1; min-height: 0; background: #fffefa; }
 .designReview p { padding: 16px; }
+
+@media (max-width: 540px) {
+  .designReview header { gap: 4px 16px; font-size: 13px; padding: 0 8px 0 14px; }
+  .designReview strong { display: none; }
+  .designReview button { margin-left: auto; }
+}

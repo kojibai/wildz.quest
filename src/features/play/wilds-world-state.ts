@@ -1085,13 +1085,29 @@ function projectionDigest(projection: WildsWorldProjection) {
   return sha256PortableBasis(canonicalPortableCardJson(projection));
 }
 
+// Preview, final placement and persistence ask for the same checkpoint.
+// Keep one bounded browser encoding, weakly held by its source. A mutable
+// projection must compare in full even when its revision has not changed.
+let lastCheckpoint = new WeakMap<WildsWorldProjection,{text:string;digest:string}>();
+function checkpointDigest(projection:WildsWorldProjection) {
+  if (typeof self === 'undefined') return projectionDigest(projection);
+  const text = canonicalPortableCardJson(projection);
+  const prior = lastCheckpoint.get(projection);
+  if (prior && prior.text === text) return prior.digest;
+  const digest = sha256PortableBasis(text);
+  if (text.length <= 262144) {
+    lastCheckpoint = new WeakMap([[projection,{text,digest}]]);
+  }
+  return digest;
+}
+
 export function checkpointWildsWorld(projection: WildsWorldProjection): WildsWorldCheckpoint {
   return {
     schema: "receiz.wilds_world_checkpoint.v3",
     worldId: WILDS_WORLD_ID,
     revision: projection.revision,
     lastEventId: projection.cursor?.eventId ?? null,
-    projectionDigest: projectionDigest(projection),
+    projectionDigest: checkpointDigest(projection),
     projection
   };
 }
