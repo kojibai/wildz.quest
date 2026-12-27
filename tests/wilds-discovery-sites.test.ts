@@ -480,3 +480,25 @@ describe("persistent deterministic Wilds discovery sites", () => {
     }
   });
 });
+
+it('preserves frozen original ridge dimensions and field order after obstacle-only placement reads',()=>{
+  const area=admitWildsOriginalDiscoveryPhysicalNeighborhood(54,-361);
+  const envelopes=area.solids.filter(p=>p.kind==='mountain-envelope');
+  assert.ok(envelopes.length>0);
+  // The first reader may be an envelope query, a field query, or a clone.
+  const last=envelopes.at(-1)!;
+  const extent=last.halfExtents,center=last.center;
+  const copy=structuredClone(area);
+  assert.deepEqual(copy,area);
+  assert.ok(Object.isFrozen(area.mountainFields));
+  assert.equal(area.mountainFields,area.mountainFields);
+  assert.equal(area.mountainFields.length,envelopes.length);
+  for(const [i,field] of area.mountainFields.entries()){
+    assert.equal(field.siteKey,envelopes[i].siteKey);
+    assert.equal(field.center,envelopes[i].center);
+    assert.equal(field.halfExtents.y,envelopes[i].halfExtents.y);
+    assert.ok(Object.isFrozen(field.nodes));
+  }
+  assert.equal(last.halfExtents,extent);
+  assert.equal(last.center,center);
+});

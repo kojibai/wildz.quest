@@ -1,9 +1,19 @@
 import type { CreationNode, CreationPoint, CreationPose } from './types';
 import type { CreationSolid, CreationSurface } from './geometry';
+
+const segments=24,rings=12;
+// Preserve both seam endpoints and the compiler's exact evaluation order.
+const longitude=Array.from({length:segments+1},(_,i)=>{
+  const a=i*Math.PI*2/segments;
+  return {x:Math.cos(a),z:Math.sin(a)};
+});
+export function curvedVolume(shape:CreationNode['shape']){
+  const a=shape.width/2,b=shape.height/2,c=shape.depth/2;
+  return shape.kind==='cylinder'?Math.PI*a*c*shape.height:4/3*Math.PI*a*b*c;
+}
 /** Fixed tessellation and conservative collision proxies: visual quality never alters construction costs. */
 export function deriveCreationCurvedGeometry(node:CreationNode,pose:CreationPose){
   const {width:w,height:h,depth:d,kind}=node.shape,a=w/2,b=h/2,c=d/2;
-  const segments=24,rings=12;
   // Two side faces and two caps per cylinder slice, or one triangle at
   // each pole and two per interior band. Fill both buffers in draw order.
   const length=segments*(kind==='cylinder'?4:2*(rings-1))*9;
@@ -21,21 +31,21 @@ export function deriveCreationCurvedGeometry(node:CreationNode,pose:CreationPose
     positions[cursor]=p.z;normals[cursor++]=n.z;
   };
   const triangle=(a:Vertex,b:Vertex,c:Vertex)=>{
-    const u={x:b.p.x-a.p.x,y:b.p.y-a.p.y,z:b.p.z-a.p.z},v={x:c.p.x-a.p.x,y:c.p.y-a.p.y,z:c.p.z-a.p.z};
-    const cross={x:u.y*v.z-u.z*v.y,y:u.z*v.x-u.x*v.z,z:u.x*v.y-u.y*v.x};
+    const ux=b.p.x-a.p.x,uy=b.p.y-a.p.y,uz=b.p.z-a.p.z;
+    const vx=c.p.x-a.p.x,vy=c.p.y-a.p.y,vz=c.p.z-a.p.z;
     emit(a);
-    if(cross.x*a.n.x+cross.y*a.n.y+cross.z*a.n.z>0){emit(b);emit(c);}
+    if((uy*vz-uz*vy)*a.n.x+(uz*vx-ux*vz)*a.n.y+(ux*vy-uy*vx)*a.n.z>0){emit(b);emit(c);}
     else {emit(c);emit(b);}
   };
   if(kind==='cylinder'){
-    const side=(angle:number,y:number)=>vertex({x:a*Math.cos(angle),y,z:c*Math.sin(angle)},{x:Math.cos(angle)/a,y:0,z:Math.sin(angle)/c});
+    const side=({x,z}:typeof longitude[number],y:number)=>vertex({x:a*x,y,z:c*z},{x:x/a,y:0,z:z/c});
     for(let i=0;i<segments;i++){
-      const angle=i*Math.PI*2/segments,next=(i+1)*Math.PI*2/segments;
+      const angle=longitude[i],next=longitude[i+1];
       const low=side(angle,-b),lowNext=side(next,-b),high=side(angle,b),highNext=side(next,b);
       triangle(low,lowNext,high);triangle(lowNext,highNext,high);
       for(const sign of [-1,1]){
         const n={x:0,y:sign,z:0};
-        triangle(vertex({x:0,y:sign*b,z:0},n),vertex({x:a*Math.cos(angle),y:sign*b,z:c*Math.sin(angle)},n),vertex({x:a*Math.cos(next),y:sign*b,z:c*Math.sin(next)},n));
+        triangle(vertex({x:0,y:sign*b,z:0},n),vertex({x:a*angle.x,y:sign*b,z:c*angle.z},n),vertex({x:a*next.x,y:sign*b,z:c*next.z},n));
       }
     }
   }else{
@@ -45,8 +55,7 @@ export function deriveCreationCurvedGeometry(node:CreationNode,pose:CreationPose
     for(let r=0;r<=rings;r++){
       const lat=r*Math.PI/rings, radius=Math.sin(lat), y=b*Math.cos(lat);
       for(let i=0;i<=segments;i++){
-        const angle=i*Math.PI*2/segments;
-        const x=a*radius*Math.cos(angle), z=c*radius*Math.sin(angle);
+        const x=a*radius*longitude[i].x, z=c*radius*longitude[i].z;
         lower[i]=vertex({x,y,z},{x:x/(a*a),y:y/(b*b),z:z/(c*c)});
       }
       if(r>0)for(let i=0;i<segments;i++){
@@ -59,5 +68,5 @@ export function deriveCreationCurvedGeometry(node:CreationNode,pose:CreationPose
   const solid:CreationSolid={id:node.id+':body',center:{x:pose.position.x,y:pose.position.y+b,z:pose.position.z},halfExtents:{x:a,y:b,z:c},yaw:pose.yaw};
   // A rounded top never advertises a floating rectangular floor. Cylinder landings fit inside the ellipse.
   const walkable:CreationSurface[]=kind==='cylinder'?[{...solid,id:node.id+':top',center:{...solid.center,y:pose.position.y+h},halfExtents:{x:a/Math.SQRT2,y:0,z:c/Math.SQRT2}}]:[];
-  return {solids:[solid],walkable,interiors:[],connections:[],positions,normals,volume:kind==='cylinder'?Math.PI*a*c*h:4/3*Math.PI*a*b*c};
+  return {solids:[solid],walkable,interiors:[],connections:[],positions,normals,volume:curvedVolume(node.shape)};
 }

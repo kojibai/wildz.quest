@@ -1,6 +1,26 @@
 import { strToU8, zipSync } from 'fflate';
 import { mm, type Review } from './design-parts';
 
+// Distances from the part's left, front and bottom planes, independent
+// of viewer position, yaw or which component came first in the sweep.
+export function localOffsets(p:Review['components'][number],point:{x:number;y:number;z:number}){
+  const x=point.x-p.x,z=point.z-p.z,c=Math.cos(p.angle),s=Math.sin(p.angle);
+  return [p.w+x*c-z*s,p.d+x*s+z*c,p.h+point.y-p.y].map(mm);
+}
+
+function contactOutlines(review:Review){
+  const parts=new Map(review.components.map(p=>[p.id,p]));
+  const rows=['Part A,Face A,Part B,Face B,Vertex,X mm,Z mm,Y mm,A from left mm,A from front mm,A from base mm,B from left mm,B from front mm,B from base mm'];
+  for(const joint of review.contacts){
+    const a=parts.get(joint.a)!,b=parts.get(joint.b)!;
+    joint.perimeter.forEach((point,i)=>{
+      rows.push([joint.a,joint.faceA,joint.b,joint.faceB,i+1,mm(point.x),mm(point.z),mm(point.y),
+        ...localOffsets(a,point),...localOffsets(b,point)].join(','));
+    });
+  }
+  return strToU8([...rows,''].join('\r\n'));
+}
+
 // One closed full-size outline, on its own layer. The drawing origin is the
 // lower left of the nominal blank. All tokens come from generated IDs and
 // dimensions. User labels stay out of commands, layers and filenames.
@@ -54,6 +74,16 @@ export function workshopArchive(review:Review,files:{html:string;csv:string;mode
   data['Profiles.csv']=strToU8([...blanks,''].join('\r\n'));
   const rows=review.contacts.map(p=>[p.a,p.faceA,p.b,p.faceB,Number((p.area*1e6).toFixed(3)),mm(p.x),mm(p.z),mm(p.y)].join(','));
   data['Interfaces.csv']=strToU8(['Part A,Local face A,Part B,Local face B,Contact mm2,Centre X mm,Centre Z mm,Centre Y mm',...rows,''].join('\r\n'));
+  data['Contact outlines.csv']=contactOutlines(review);
+  const paths=['Part,Base mm,Flat contacts below,Next toward datum,Geometric check'];
+  for(const p of review.components){
+    const next=review.toBase.get(p.id),below=review.flatBelow.get(p.id)??[];
+    const status=p.curved?'Curved envelope excluded':!review.complete?'Partial scan':
+      next==='datum'?'On lowest plane':next?'Continuous flat contact':
+      below.length?'Interrupted below':'No flat base contact';
+    paths.push([p.id,mm(p.y-p.h),below.join(' '),next??'',status].join(','));
+  }
+  data['Vertical contacts.csv']=strToU8([...paths,''].join('\r\n'));
   const instructions=[
     'WILDZ     /     ASSEMBLY REVIEW     /     MILLIMETRES',
     'Draft '+reference,'',
@@ -63,6 +93,11 @@ export function workshopArchive(review:Review,files:{html:string;csv:string;mode
     'Each drawing is one full-size nominal rectangle. Confirm import dimensions. Stock subdivision, grain, joints, clearances, tool offsets and kerf remain unspecified.',
     'No rectangular profile for these parts: '+(profiles.excluded.join(', ')||'none')+'. Check curved and functional parts separately.',
     'Interfaces.csv reports flat box faces in contact, their shared area and the centre of that area. Curves are excluded. Centres are not drilling positions.',
+    'Contact outlines.csv gives each contact perimeter in assembly coordinates and as offsets on both members. Join vertices in order, then close back to 1.',
+    'Each member uses its own left, front and bottom planes as zero. Offsets increase toward the right, back and top. Match width, depth and height to Profiles.csv before rotating stock.',
+    'Coordinates are rounded to 0.001 mm for interchange. This precision does not specify any tolerance.',
+    'Vertical contacts.csv traces one descending chain of flat contacts to the lowest model plane. Follow Next toward datum by part ID. Side fixings and curved envelopes are outside the check.',
+    'The datum is a geometric reference only. Confirm actual bearing, stability and loads separately.',
     review.complete?'Geometric scan completed.':'PARTIAL SCAN. Resolve the remaining interfaces and collisions independently.',
     'Potential envelope overlaps: '+review.count+'. Raised parts without contact underneath: '+(review.complete?(review.unseated.map(p=>p.id).join(', ')||'none'):'unknown')+'.',
     'For review only. Resolve real materials, loads, supports, joints, tolerances, fabrication and approvals before any physical work.'

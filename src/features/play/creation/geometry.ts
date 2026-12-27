@@ -1,4 +1,4 @@
-import { deriveCreationCurvedGeometry } from './curved-geometry';
+import { curvedVolume, deriveCreationCurvedGeometry } from './curved-geometry';
 import { createWildsBlueprintPreview, previewWildsBlueprintPlacement, WILDS_CONSTRUCTION_CATALOG } from '../wilds-world-construction';
 import type { CreationNode, CreationPoint, CreationPose } from './types';
 export type CreationBounds=Readonly<{min:CreationPoint;max:CreationPoint}>;
@@ -24,6 +24,7 @@ export function deriveCreationGeometry(n:CreationNode,pose:CreationPose) {
 // The component check needs the same validated solids and volume as the
 // compiler. Defer emitting the vertex buffers until the real mesh is requested.
 export function creationComponentVolume(n:CreationNode) {
+ if(n.shape.kind==='cylinder'||n.shape.kind==='ellipsoid')return curvedVolume(n.shape);
  return buildGeometry(n,{position:{x:0,y:0,z:0},yaw:0},false).volume;
 }
 

@@ -74,7 +74,28 @@ export function reviewParts(design: Measured) {
     }
   }
   const unseated=complete ? components.filter(p=>!p.below.size && p.y-p.h>design.bounds.base+1e-7) : [];
-  return {components,errors,clashes,count,complete,unseated,contacts};
+  // Only a flat, positive-area contact can connect two levels. Curved
+  // envelopes and lateral contacts are deliberately outside this graph.
+  const flatBelow=new Map<string,string[]>();
+  for(const patch of contacts){
+    if(patch.faceA!=='base'&&patch.faceB!=='base')continue;
+    const [high,low]=patch.faceA==='base'?[patch.a,patch.b]:[patch.b,patch.a];
+    const below=flatBelow.get(high)??[];
+    below.push(low);
+    flatBelow.set(high,below);
+  }
+  // One predecessor per component keeps the export linear for tall stacks.
+  const toBase=new Map<string,string>();
+  for(const p of components.slice().sort((a,b)=>a.y-b.y)){
+    if(p.curved)continue;
+    if(Math.abs(p.y-p.h-design.bounds.base)<=coincident)toBase.set(p.id,'datum');
+    else {
+      const next=flatBelow.get(p.id)?.find(id=>toBase.has(id));
+      if(next)toBase.set(p.id,next);
+    }
+  }
+  const interrupted=complete?components.filter(p=>flatBelow.has(p.id)&&!toBase.has(p.id)):[];
+  return {components,errors,clashes,count,complete,unseated,contacts,flatBelow,toBase,interrupted};
 }
 export type Review = ReturnType<typeof reviewParts>;
 

@@ -43,6 +43,18 @@ export function prepareCreationCameraCutaway(chunk:CreationChunk,geometry:Buffer
   }
   function boxAt(start:number,end:number):Box|null{
     if(start+36>end)return null;
+    // The exact matcher needs two top and two bottom triangles. A yaw
+    // cannot change Y or increase the length of the horizontal normal.
+    // Reject impossible windows on curved surfaces before scanning 36
+    // vertices and looking up 27 centre buckets for each triangle.
+    let up=0,down=0;
+    for(let i=start*3;i<start*3+108;i+=9){
+      const y=chunk.normals[i+1];
+      if(y>.99999)up++;
+      else if(y<-.99999)down++;
+      else if(chunk.normals[i]**2+chunk.normals[i+2]**2<.99997)return null;
+    }
+    if(up<2||down<2)return null;
     let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
     for(let v=start;v<start+36;v++){const i=v*3,x=chunk.positions[i],y=chunk.positions[i+1],z=chunk.positions[i+2];minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);}
     const x=(minX+maxX)/2,y=(minY+maxY)/2,z=(minZ+maxZ)/2,ix=cellX(x),iy=cellY(y),iz=cellZ(z);

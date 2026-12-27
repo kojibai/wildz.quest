@@ -114,7 +114,8 @@ function notes(review:Review) {
     ' Curves use enclosing boxes. Contact alone does not establish structural support.</p>'+
     (net.length?'<p>Net panel layout for '+net.map(p=>p.id).join(', ')+'. Side walls run to the front. Front panels fit between them and the lintel stops under the roof. No manufacturing clearance, stock allowance or joint has been added.</p>':'')+
     (review.unseated.length?'<p>Raised parts without a surface directly beneath them include '+review.unseated.map(p=>p.id).join(', ')+'. Check side fixings or add supports.</p>':'')+
-    '<p>The workshop ZIP lists '+review.contacts.length+' measured flat face contacts. Check the area and centre of each contact against your connection design. Curved surfaces are excluded. The DXF drawings show full-size rectangular outlines with no cutting allowances.</p>'+
+    (review.interrupted.length?'<p>Parts '+review.interrupted.map(p=>p.id).join(', ')+' touch another part underneath, but the flat contacts stop before the lowest plane. Inspect the chain in Vertical contacts.csv.</p>':'')+
+    '<p>The workshop ZIP lists '+review.contacts.length+' measured flat face contacts. Check each area, centre and perimeter on both mating parts. Vertical contacts.csv traces flat contacts to the lowest model plane. Curved surfaces are excluded. The DXF drawings show full-size rectangular outlines with no cutting allowances.</p>'+
     '<p>Materials are game resources. Real stock and grades are unspecified.</p>'+
     Array.from(warnings,([message,ids])=>'<p>'+ids.join(', ')+' · '+message+'</p>').join('')+
     '<p>Before release, resolve stock sizes and grades, connections, support and loads, tolerances, tool clearances and installation sequence. Confirm foundations and local requirements for buildings.</p></section>';

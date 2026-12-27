@@ -127,3 +127,38 @@ test('two pages of curved geometry fit the bounded placement path without reduci
   assert.equal(smallPlacement({...plan,chunks:[page,page,page]}),false);
   assert.equal(smallPlacement({...plan,chunks:[{...page,positions:new Float32Array(32769)}]}),false);
 });
+
+test('contact perimeter vertices reconstruct the same joint from both rotated members',()=>{
+  const {review,input}=fixture([{...base,pose:{position:{x:2,y:1,z:-3},yaw:1.3}}]);
+  const archive=unzipSync(workshopArchive(review,{html:'',csv:''},input.plan.digest));
+  const rows=strFromU8(archive['Contact outlines.csv']).trim().split('\r\n').slice(1);
+  assert.ok(rows.length>=4*review.contacts.length);
+  for(const row of rows){
+    const values=row.split(',');
+    for(const i of [0,1]){
+      const p=review.components.find(p=>p.id===values[2*i])!;
+      const [x,z,y]=values.slice(8+i*3,11+i*3).map(v=>Number(v)/1000);
+      const c=Math.cos(p.angle),s=Math.sin(p.angle);
+      assert.ok(Math.abs(p.x+(x-p.w)*c+(z-p.d)*s-Number(values[5])/1000)<.000002);
+      assert.ok(Math.abs(p.z-(x-p.w)*s+(z-p.d)*c-Number(values[6])/1000)<.000002);
+      assert.ok(Math.abs(p.y+y-p.h-Number(values[7])/1000)<.000002);
+    }
+  }
+  const a={id:'a',x:2,y:1,z:3,w:1,h:1,d:1,angle:0,curved:false};
+  const joint=faceContact(a,{...a,id:'b',y:3,angle:Math.PI/4})!;
+  assert.equal(joint.perimeter.length,8);
+  assert.ok(joint.perimeter.every(p=>p.y===2));
+});
+
+test('flat contact chain stops at a suspended block even if the upper member touches it',()=>{
+  const block=(id:string,y:number):CreationNode=>({...base,id,shape:{kind:'box',width:.5,height:.2,depth:.5},pose:{position:{x:0,y,z:0},yaw:.3}});
+  const {review,input}=fixture([base,block('resting',.15),block('onResting',.35),block('floating',1),block('onFloating',1.2)]);
+  const id=(name:string)=>review.components.find(p=>p.node.id===name)!.id;
+  assert.equal(review.toBase.get(id('onResting')),id('resting'));
+  assert.equal(review.toBase.get(review.toBase.get(id('resting'))!),'datum');
+  assert.equal(review.toBase.has(id('onFloating')),false);
+  assert.deepEqual(review.interrupted.map(p=>p.id),[id('onFloating')]);
+  const files=unzipSync(workshopArchive(review,{html:'',csv:''},input.plan.digest));
+  assert.match(strFromU8(files['Vertical contacts.csv']),/Interrupted below/);
+  assert.match(designSheet(input),/flat contacts stop/);
+});

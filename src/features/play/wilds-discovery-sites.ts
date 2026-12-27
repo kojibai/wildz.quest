@@ -764,7 +764,17 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     site.crossing ? originalFernveilSite ??= buildSite(site.regionX, site.regionZ, site.slot, false) : site));
   const surfaces: WildsSiteSurface[] = [];
   const solids: Array<WildsDiscoveryPhysicalNeighborhood["solids"][number]> = [];
-  const mountainFields: WildsMountainField[] = [];
+  // Original-landscape placement walks every obstacle but explicitly
+  // excludes mountain envelopes. Keep the exact frozen fields available
+  // for terrain, serialization and ray tests without sampling every ridge
+  // for an obstacle-only read. Live traversal stays eagerly prepared.
+  const fields = () => {
+    const result:WildsMountainField[]=[];
+    for (const site of sites) for (const ridge of mountainRidgesForSite(site))
+      result.push(readMountainField(site,ridge,relief));
+    return Object.freeze(result);
+  };
+  let originalFields:readonly WildsMountainField[]|undefined;
   const ceilings: Array<WildsDiscoveryPhysicalNeighborhood["ceilings"][number]> = [];
   const portals: Array<WildsDiscoveryPhysicalNeighborhood["portals"][number]> = [];
   const climbLedges: WildsClimbLedge[] = [];
@@ -775,8 +785,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
 
   // A later site can bury an earlier doorway. Resolve the complete field
   // list first, in the same order used for the collision envelopes below.
-  for (const site of sites) for (const ridge of mountainRidgesForSite(site))
-    mountainFields.push(readMountainField(site,ridge,relief));
+  const mountainFields = includeTraversal ? fields() : [];
   let fieldIndex=0;
   for (const site of sites) {
     const outerId = outerSpaceId();
@@ -815,6 +824,19 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     }));
 
     for (const ridge of mountainRidgesForSite(site)) {
+      if(!includeTraversal){
+        let extent:ReturnType<typeof freezePoint>|undefined;
+        solids.push(Object.freeze({
+          id: `solid:${site.key}:ridge-${ridge.side < 0 ? "west" : "east"}`,
+          siteKey:site.key,spaceId:outerId,
+          get center(){return readMountainField(site,ridge,relief).center;},
+          get halfExtents(){
+            return extent??=freezePoint(ridge.radius*.28,readMountainField(site,ridge,relief).halfExtents.y,ridge.radius*.58);
+          },
+          kind:"mountain-envelope" as const
+        }));
+        continue;
+      }
       const field = mountainFields[fieldIndex++]!;
       solids.push(Object.freeze({
         id: `solid:${site.key}:ridge-${ridge.side < 0 ? "west" : "east"}`,
@@ -1029,7 +1051,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     sites,
     surfaces: Object.freeze(surfaces),
     solids: Object.freeze(solids),
-    mountainFields: Object.freeze(mountainFields),
+    get mountainFields(){return includeTraversal ? mountainFields : (originalFields??=fields());},
     ceilings: Object.freeze(ceilings),
     portals: Object.freeze(portals),
     waterVolumes: Object.freeze(waterVolumes),
