@@ -1,4 +1,5 @@
 import { overlapsCreationSolids, type CreationSolid } from './geometry';
+import { coincident, faceContact, type Interface } from './design-interfaces';
 import type { measureDesign } from './measured-design';
 
 type Measured = ReturnType<typeof measureDesign>;
@@ -48,12 +49,18 @@ export function reviewParts(design: Measured) {
   // Bounding boxes for curved components are conservative. Limit the sweep
   // even for pathological overlapping graphs and report incomplete checks.
   const sorted=components.slice().sort((a,b)=>a.left-b.left);
+  const contacts:Interface[]=[];
   let examined=0, complete=true, count=0;
   sweep: for(let i=0;i<sorted.length;i++){
     const a=sorted[i];
-    for(let j=i+1;j<sorted.length && sorted[j].left<a.right;j++){
+    for(let j=i+1;j<sorted.length && sorted[j].left<=a.right+coincident;j++){
       if(++examined>200000){complete=false;break sweep;}
       const b=sorted[j];
+      const patch=faceContact(a,b);
+      if(patch){
+        if(contacts.length>=8192){complete=false;break sweep;}
+        contacts.push(patch);
+      }
       // For coincident base and top planes, use the existing oriented-box
       // footprint test with the heights aligned. No structural capacity implied.
       const [low,high]=a.y<=b.y?[a,b]:[b,a];
@@ -67,7 +74,7 @@ export function reviewParts(design: Measured) {
     }
   }
   const unseated=complete ? components.filter(p=>!p.below.size && p.y-p.h>design.bounds.base+1e-7) : [];
-  return {components,errors,clashes,count,complete,unseated};
+  return {components,errors,clashes,count,complete,unseated,contacts};
 }
 export type Review = ReturnType<typeof reviewParts>;
 

@@ -1,3 +1,6 @@
+import {smallPlacement} from '../src/features/play/creation/preview-budget';
+import {workshopArchive,nominalProfiles} from '../src/features/play/creation/design-workshop';
+import {faceContact} from '../src/features/play/creation/design-interfaces';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {strFromU8,unzipSync} from 'fflate';
@@ -67,4 +70,60 @@ test('parts report real base contacts and flag raised envelopes with no supporti
   assert.deepEqual(review.unseated.map(p=>p.label),['room:lintel','suspended:body']);
   assert.equal(review.components.find(p=>p.node.id==='resting')!.below.size,1);
   assert.match(designSheet(input),/Storage envelope only/);
+});
+
+test('the measured lintel contacts the roof and two jamb faces, with no invented bearing',()=>{
+  const {review}=fixture([{...base,pose:{position:{x:5,y:3,z:-4},yaw:1.2}}]);
+  const lintel=review.components.find(p=>p.label==='room:lintel')!;
+  const connections=review.contacts.filter(j=>j.a===lintel.id||j.b===lintel.id);
+  assert.deepEqual(connections.map(j=>j.a===lintel.id?j.faceA:j.faceB).sort(),['left','right','top']);
+  for(const j of connections){
+    const face=j.a===lintel.id?j.faceA:j.faceB;
+    assert.ok(Math.abs(j.area-(face==='top'?1.2*.15:.65*.15))<1e-8);
+  }
+});
+
+test('face clipping measures skewed footprints and rejects edge, gap and curved proxy contacts',()=>{
+  const a={id:'a',x:2,y:1,z:3,w:1,h:1,d:1,angle:0,curved:false};
+  const b={...a,id:'b',y:3,angle:Math.PI/4};
+  const overlap=faceContact(a,b)!;
+  assert.ok(Math.abs(overlap.area-8*(Math.SQRT2-1))<1e-8);
+  assert.deepEqual([overlap.x,overlap.y,overlap.z],[2,2,3]);
+  assert.equal(faceContact(a,{...b,y:3.00001}),null);
+  assert.equal(faceContact(a,{...b,curved:true}),null);
+  assert.equal(faceContact(a,{...b,angle:0,x:4}),null);
+  const side=faceContact(a,{...b,y:1,x:4,angle:Math.PI/2})!;
+  assert.deepEqual([side.faceA,side.faceB,side.area],['right','front',4]);
+});
+
+test('workshop profiles keep axes, member counts and nominal sizes and exclude curved meshes',()=>{
+  const {review,input}=fixture([base,{...base,id:'ball',shape:{kind:'ellipsoid',width:.4,height:.4,depth:.4}}]);
+  const {groups,excluded}=nominalProfiles(review);
+  assert.equal(groups.length,5);
+  assert.deepEqual(excluded,['P0009']);
+  assert.deepEqual(groups.flatMap(g=>g.members).sort(),review.components.slice(0,8).map(p=>p.id));
+  assert.deepEqual(groups[0].fields.slice(0,6),['5000','4000','150','depth','width','height']);
+  assert.deepEqual(groups[0].members,['P0001','P0002']);
+  const files={html:designSheet(input),csv:partsCsv(review,input.plan.digest),model:assembly3mf(review,input.plan.digest)};
+  const bundle=unzipSync(workshopArchive(review,files,input.plan.digest));
+  assert.deepEqual(bundle['Assembly.3mf'],files.model);
+  assert.equal(strFromU8(bundle['Parts.csv']),files.csv);
+  assert.equal(strFromU8(bundle['Plan.html']),files.html);
+  assert.equal(strFromU8(bundle['Interfaces.csv']).trim().split('\r\n').length,review.contacts.length+1);
+  for(const g of groups){
+    const drawing=strFromU8(bundle['Profiles/'+g.name+'.dxf']);
+    assert.ok(drawing.includes('$INSUNITS\r\n70\r\n4\r\n'));
+    assert.ok(drawing.includes('90\r\n4\r\n70\r\n1\r\n'));
+    assert.ok(drawing.includes('10\r\n'+g.fields[0]+'\r\n20\r\n'+g.fields[1]+'\r\n'));
+  }
+});
+
+test('two pages of curved geometry fit the bounded placement path without reducing detail',()=>{
+  const {input}=fixture([base,{...base,id:'ball',shape:{kind:'ellipsoid',width:.4,height:.4,depth:.4}}]);
+  const plan=input.plan;
+  assert.ok(plan.chunks.some(c=>c.positions.length>4096));
+  assert.ok(smallPlacement(plan));
+  const page=plan.chunks[0];
+  assert.equal(smallPlacement({...plan,chunks:[page,page,page]}),false);
+  assert.equal(smallPlacement({...plan,chunks:[{...page,positions:new Float32Array(32769)}]}),false);
 });

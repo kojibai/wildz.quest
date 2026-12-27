@@ -17,7 +17,7 @@ export function MeasuredDesignButton({request,classes}:{request:DesignRequest;cl
 
 function DesignReview({request,classes,close}:{request:DesignRequest;classes:Record<string,string>;close:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
-  const [sheet,setSheet]=useState<{url:string;html:string;csv?:string;model?:string;warning?:string}|null>(null);
+  const [sheet,setSheet]=useState<{url:string;html:string;csv?:string;model?:string;workshop?:string;warning?:string}|null>(null);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     dialog.current?.showModal();
@@ -39,6 +39,7 @@ function DesignReview({request,classes,close}:{request:DesignRequest;classes:Rec
         if(!data?.html)return fail();
         try {
           setSheet({html:data.html,url:url(data.html,'text/html;charset=utf-8'),warning:data.warning,
+            workshop:data.workshop && url(new Uint8Array(data.workshop),'application/zip'),
             csv:data.csv && url(data.csv,'text/csv;charset=utf-8'),
             model:data.model && url(new Uint8Array(data.model),'model/3mf')});
           worker?.terminate();
@@ -53,6 +54,7 @@ function DesignReview({request,classes,close}:{request:DesignRequest;classes:Rec
       {sheet && <a href={sheet.url} download="Wildz-measured-design.html">Save plan</a>}
       {sheet?.csv && <a href={sheet.csv} download="Wildz-review-parts.csv">Parts CSV</a>}
       {sheet?.model && <a href={sheet.model} download="Wildz-review-assembly.3mf">3MF</a>}
+      {sheet?.workshop && <a href={sheet.workshop} download="Wildz-workshop-review.zip" aria-label="Workshop ZIP" title="Download the plan, assembly, profiles and face contacts">Workshop ZIP</a>}
       <button type="button" onClick={close} aria-label="Close measurements"><X size={20}/></button>
     </header>
     {sheet?.warning && <p role="status">{sheet.warning}</p>}

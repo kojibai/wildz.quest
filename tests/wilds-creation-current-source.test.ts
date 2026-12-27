@@ -117,3 +117,25 @@ test('source query and definition-plan binding reject counterfeit current rows',
     const other = createCreationCurrentSourcePort({ read: async () => f.row(), authenticateCurrent: async () => true });
     assert.equal((await other.read({ ...f.query, spaceId: 'elsewhere' })).status, 'unavailable');
 });
+
+test('draft verification sends no state, and the real worker still rejects a modified mesh',async t=>{
+    const f=fixture();
+    const prior=Object.getOwnPropertyDescriptor(globalThis,'self');
+    const replies:{error?:string;projection?:ReturnType<typeof projectCreationPhysical>}[]=[];
+    const scope={onmessage:undefined as unknown as (event:{data:unknown})=>void,postMessage:(value:typeof replies[number])=>replies.push(value)};
+    Object.defineProperty(globalThis,'self',{value:scope,configurable:true});
+    t.after(()=>{if(prior)Object.defineProperty(globalThis,'self',prior);else Reflect.deleteProperty(globalThis,'self');});
+    await import('../src/features/play/creation/physical-worker.js');
+    scope.onmessage({data:{kind:'preview-bytes',plan:structuredClone(f.plan)}});
+    assert.equal(replies.length,0);
+    assert.equal(f.store.snapshot().projections.length,0);
+    const request={requestId:'one',instance:f.instance,definition:f.context.definition,plan:f.plan};
+    const altered=structuredClone(request);
+    altered.plan.chunks[0].positions[0]+=1;
+    scope.onmessage({data:altered});
+    assert.equal(replies[0].error,'creation_plan_seal_invalid');
+    assert.equal(replies[0].projection,undefined);
+    scope.onmessage({data:structuredClone(request)});
+    assert.deepEqual(replies[1].projection,projectCreationPhysical(f.instance,f.context.definition,f.plan));
+    assert.equal(f.store.snapshot().projections.length,0);
+});

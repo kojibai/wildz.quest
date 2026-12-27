@@ -317,8 +317,9 @@
 .designReview iframe { display: block; border: none; width: 100%; flex: 1; min-height: 0; background: #fffefa; }
 .designReview p { padding: 16px; }
 
-@media (max-width: 540px) {
-  .designReview header { gap: 4px 16px; font-size: 13px; padding: 0 8px 0 14px; }
+@media (max-width: 640px) {
+  .designReview header { gap: 0 10px; font-size: 13px; padding: 0 8px 0 14px; }
   .designReview strong { display: none; }
   .designReview button { margin-left: auto; }
+  .designReview a { font-size: clamp(11px, 3.1vw, 13px); }
 }

@@ -7,6 +7,11 @@ export type CreationSurface=Readonly<{id:string;center:CreationPoint;halfExtents
 export type CreationConnection=Readonly<{id:string;position:CreationPoint;destination:string|null;width:number;height:number;yaw:number}>;
 export function overlapsCreationSolids(a:CreationSolid,b:CreationSolid):boolean {
  if(Math.abs(a.center.y-b.center.y)>=a.halfExtents.y+b.halfExtents.y-.00001)return false;
+ // An oriented box cannot extend farther along either horizontal axis
+ // than the sum of its half-width and half-depth. Most tile obstacles
+ // are disjoint. Retain the full separating-axis test for all candidates.
+ const reach=a.halfExtents.x+a.halfExtents.z+b.halfExtents.x+b.halfExtents.z;
+ if(Math.abs(a.center.x-b.center.x)>reach||Math.abs(a.center.z-b.center.z)>reach)return false;
  // Local geometry uses x'=x*cos+z*sin, z'=-x*sin+z*cos, so its world axes rotate by -yaw.
  for(const angle of [-a.yaw,-a.yaw+Math.PI/2,-b.yaw,-b.yaw+Math.PI/2]) {const dx=Math.cos(angle),dz=Math.sin(angle),radius=(s:CreationSolid)=>Math.abs(Math.cos(s.yaw)*dx-Math.sin(s.yaw)*dz)*s.halfExtents.x+Math.abs(Math.sin(s.yaw)*dx+Math.cos(s.yaw)*dz)*s.halfExtents.z;if(Math.abs((a.center.x-b.center.x)*dx+(a.center.z-b.center.z)*dz)>=radius(a)+radius(b)-.00001)return false;}return true;
 }

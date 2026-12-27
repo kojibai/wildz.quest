@@ -26,7 +26,7 @@ export type WorldCreationControllerInput = Readonly<{
   position: () => Readonly<{ x: number; y: number; z: number }>;
   compileContext: (plan: CreationPlan) => CreationCompileContext | null;
   admit: (command: WildsCreationBuildCommand, beforeAdmit: CreationAdmissionFence) => Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>;
-  warmProjection?: () => void;
+  warmProjection?: (draft: CreationPlan) => void;
   project: Parameters<typeof createCreationPhysicalStore>[0]['project'];
 }>;
 type CreationAdmissionFence = ((entry?:WildsWorldOutboxEntry)=>Promise<void>) & {
@@ -134,9 +134,9 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
       });
       const scope = input.environment(), world = input.world();
       if (closed || !world || scope.ownerId !== definition.creatorId || scope.worldId !== plan.worldId || scope.spaceId !== plan.spaceId || !!plan.evolution !== !!selected || selected && (!same(plan.evolution, selected) || world.creations?.[selected.instanceId]?.instance.ownerId !== scope.ownerId || world.creations[selected.instanceId].instance.head !== selected.head) || !verifyCreationPlan(plan) || !workerIds.length || workerIds.length > 32 || new Set(workerIds).size !== workerIds.length) return reject('Creation ownership, location or selected crew changed.');
-      // Start the same projector while local admission runs. It receives
-      // no geometry or custody until the exact source has been admitted.
-      input.warmProjection?.();
+      // The worker can hash a bounded preview while admission runs. No
+      // instance, collision, or publication until the source port approves.
+      input.warmProjection?.(plan);
       let command: WildsCreationBuildCommand;
       try {
         const crew = input.crew(), candidates = projectSelectedCreationWorkers(crew.cards, crew.conditions, workerIds);

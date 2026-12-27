@@ -1,6 +1,13 @@
-import type {CreationCompileContext,CreationCompileResult,CreationResourceQuote} from './compiler';
+import type {CreationCompileContext,CreationCompileResult,CreationPlan,CreationResourceQuote} from './compiler';
 import type {CreationDefinition,CreationResourceBudget} from './types';
 import {groundCreationCompileContext} from './ground-placement';
+
+// A full compiler page has 2,730 vertices, each with XYZ positions and
+// normals. Bound the actual clone size instead of counting scalar entries.
+export function smallPlacement(plan:CreationPlan) {
+  return plan.chunks.length<=2 && plan.nodeWork.length<=24 &&
+    plan.chunks.reduce((n,c)=>n+c.positions.byteLength+c.normals.byteLength,0)<=128*1024;
+}
 
 /** Empty text remains editable; only finite, nonnegative integer allocations commit. */
 export function editCreationBudget(text:string,owned:number):{text:string;amount:number}|null {
