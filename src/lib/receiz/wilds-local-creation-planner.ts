@@ -1,3 +1,4 @@
+import { dimensions, type Dimensions } from './creation-measures';
 import { composeLayout, layoutParts, metricPrompt } from './creation-layout';
 import { canonicalPortableCardJson } from '../../features/play/portable-card';
 import { createCreationDefinition, parseCreationDefinition } from '../../features/play/creation/definition';
@@ -32,26 +33,6 @@ const nouns: Readonly<Record<Intent, RegExp>> = {
   'stone-wall': /\b(?:stone|masonry)\s+(?:wall|rampart)\b/,
   'timber-deck': /\b(?:timber|wooden|wood)\s+(?:deck|platform|boardwalk)\b/,
 };
-const number = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
-const unit = '(?:\\s*(?:m|meters?|metres?))?';
-type Dimensions = { width?: number; height?: number; depth?: number; thickness?: number };
-function dimensions(text: string): Dimensions {
-  if(!/\d/.test(text)) return {};
-  const result: Dimensions = {};
-  for (const [axis, aliases] of [['width', 'wide|width'], ['height', 'tall|high|height'], ['depth', 'deep|long|depth|length'], ['thickness', 'thick|thickness']] as const) {
-    const after = text.match(new RegExp(`(?<![\\w.\\-])${number}${unit}\\s*(?:${aliases})\\b`));
-    const before = text.match(new RegExp(`\\b(?:${aliases})\\s*(?:of|=|:|to)?\\s*${number}${unit}\\b`));
-    const value = after?.[1] || before?.[1];
-    if (value !== undefined) result[axis] = Number(value);
-  }
-  // Unlabelled dimensions use the documented width x depth x height order.
-  const triple = text.match(new RegExp(`(?<![\\w.\\-])${number}${unit}\\s*(?:[x×]|by)\\s*${number}${unit}(?:\\s*(?:[x×]|by)\\s*${number}${unit})?\\b`));
-  if (triple) { result.width ??= Number(triple[1]); result.depth ??= Number(triple[2]); if (triple[3]) result.height ??= Number(triple[3]); }
-  if (Object.values(result).some(n => !Number.isFinite(n) || n! <= 0 || n! > 256)) unsupported('Use positive dimensions up to 256 meters; larger projects need explicit connected graph parts.');
-  if (/\b(?:\d+(?:\.\d+)?)\s*(feet|foot|ft|inches|inch|cm|centimeters?|centimetres?)\b/.test(text)) unsupported('Local dimension requests currently use meters. Convert the dimensions to meters or provide an explicit creation graph.');
-  if (/\b(?:width|height|depth|length|thickness)\s*(?:of|=|:|to)?\s*-\d|(?:^|\s)-\d+(?:\.\d+)?\s*m?\s*(?:wide|tall|deep|thick)\b/.test(text)) unsupported('Dimensions must be positive.');
-  return result;
-}
 // Aliases and object boundaries have already been resolved. Material
 // selection still leaves actual inventory and techniques to the compiler.
 function materialFor(text:string, request:DesignRequest, fallback?:string):string {
@@ -77,7 +58,17 @@ function withDimensions(shape: CreationShape, dim: Dimensions): CreationShape {
   }
   return next;
 }
-function bedNodes(request: DesignRequest, text: string, room?: CreationNode): CreationNode[] {
+// Local x increases to the right when entering through the front door.
+function fittedSide(text: string): -1 | 1 | undefined {
+  const words = text.replace(/\b(left|right)(?:[ -]hand)?\s+of\b/g, '');
+  const left = /\bleft\b/.test(words), right = /\bright\b/.test(words);
+  if (!left && !right) return;
+  if (left && right) unsupported('Choose one side for each fitted furnishing.');
+  if (/\bfront\b/.test(words)) unsupported('Fitted beds and chests use the rear corners to keep the doorway clear.');
+  return left ? -1 : 1;
+}
+
+function bedNodes(request: DesignRequest, text: string, room?: CreationNode, side = -1): CreationNode[] {
   const base = room?.shape.thickness || 0;
   const double = /\b(double|queen)\b/.test(text);
   const { width = double ? 1.6 : 1, depth = 2.1, height = 0.35 } = dimensions(text);
@@ -87,7 +78,7 @@ function bedNodes(request: DesignRequest, text: string, room?: CreationNode): Cr
     );
   if (room && (width > room.shape.width - base * 2 - 0.2 || depth > room.shape.depth - base * 2 - 0.8))
     unsupported('The bed must fit in the room and leave the entrance clear.');
-  const x = room ? -room.shape.width / 2 + (room.shape.thickness || 0.1) + width / 2 + 0.05 : 0;
+  const x = room ? side * (room.shape.width / 2 - (room.shape.thickness || 0.1) - width / 2 - 0.05) : 0;
   const z = room ? room.shape.depth / 2 - (room.shape.thickness || 0.1) - (depth / 2 + 0.1) : 0;
   const frameMaterial = room?.material || materialFor(text, request);
   const beddingMaterial = materialFor(
@@ -297,13 +288,18 @@ function frameEntrance(room: CreationNode, material: string, gallery: boolean): 
 }
 
 type Furnishings = ReturnType<typeof homeClauses>;
-function openingSize(text: string, current: { width: number; height: number }) {
-  const opening = dimensions(text);
+function openingSize(text: string, current: { width: number; height: number }, floor: number) {
+  // The shell stores the lintel relative to its base. An explicit clear
+  // height starts at the walking surface, above the floor thickness.
+  const clear = /\b(?:headroom|clear (?:height|opening)|height above (?:the )?floor)\b/.test(text);
+  const opening = dimensions(text.replace(/\b(?:of )?(?:clear )?headroom\b/g,'height').replace(/\bclear height\b/g,'height'));
+  const requestedHeight = opening.height ?? opening.depth;
+  if(clear && requestedHeight === undefined) unsupported('Give the doorway headroom as a height, for example 2.1 m of clear headroom.');
   const wide = /\b(wide|broad|double)\b/.test(text);
   // A planar opening “1.4 x 2.2” uses width x height.
   return {
     width: opening.width ?? (/\bwider\b/.test(text) ? current.width * 1.25 : wide ? 1.6 : current.width),
-    height: opening.height ?? opening.depth ?? (/\b(taller|higher)\b/.test(text) ? current.height * 1.25 : current.height),
+    height: requestedHeight !== undefined ? (clear ? requestedHeight + floor : requestedHeight) : (/\b(taller|higher)\b/.test(text) ? current.height * 1.25 : current.height),
   };
 }
 function checkDoorway(shell: CreationShape) {
@@ -319,7 +315,8 @@ function checkDoorway(shell: CreationShape) {
 }
 function roomShape(clauses: Furnishings, multiple: boolean) {
   const spacious = /\b(spacious|roomy|large|expansive)\b/.test(clauses.home);
-  const doorway = openingSize(clauses.doorway, multiple ? { width: 1.4, height: 2.4 } : { width: 1.1, height: 2.05 });
+  const shellSize = dimensions(clauses.home);
+  const doorway = openingSize(clauses.doorway, multiple ? { width: 1.4, height: 2.4 } : { width: 1.1, height: 2.05 }, shellSize.thickness ?? .1);
   const shell = withDimensions(
     {
       kind: 'shell',
@@ -329,7 +326,7 @@ function roomShape(clauses: Furnishings, multiple: boolean) {
       thickness: 0.1,
       doorway,
     },
-    dimensions(clauses.home)
+    shellSize
   );
   checkDoorway(shell);
   return shell;
@@ -340,12 +337,15 @@ function fittedStorage(request: DesignRequest, text: string, room: CreationNode,
   const { shape } = room;
   const { width: w, depth: d, height: h } = storage[0].shape,
     t = shape.thickness || 0.1;
-  const bedWidth = existing.find((n) => n.id === 'bed-frame' && n.parentId === room.id)?.shape.width || 0;
+  const bed = existing.find((n) => n.id === 'bed-frame' && n.parentId === room.id);
+  const bedWidth = bed?.shape.width || 0;
+  const side = fittedSide(text) ?? (bed && bed.pose.position.x > 0 ? -1 : 1);
+  if (bed && side * bed.pose.position.x > 0) unsupported('The bed and chest need separate rear corners. Choose opposite sides.');
   if (w > shape.width - 2 * t - bedWidth - 0.2 || d > shape.depth - 2 * t - 1 || h + 0.05 > shape.height - 2 * t)
     unsupported('The chest needs to fit inside the room with space for the entrance and other furnishings.');
   if (existing.some((n) => n.parentId === room.id && n.behaviors.some((b) => b.id === 'storage')))
     unsupported('The fitted storage corner is occupied. Specify another position in a graph patch.');
-  const position = { x: shape.width / 2 - w / 2 - t - 0.1, y: t, z: shape.depth / 2 - d / 2 - t - 0.2 };
+  const position = { x: side * (shape.width / 2 - w / 2 - t - 0.1), y: t, z: shape.depth / 2 - d / 2 - t - 0.2 };
   storage[0] = { ...storage[0], parentId: room.id, supports: [room.id], pose: { position, yaw: 0 } };
   return storage;
 }
@@ -459,7 +459,10 @@ function furnishHome(request: DesignRequest, clauses: Furnishings, room: Creatio
   const { design } = request,
     { shape } = room;
   const parts: CreationNode[] = [];
-  if (!design.excluded.has('bed')) parts.push(...bedNodes(request, clauses.bed, room));
+  if (!design.excluded.has('bed')) {
+    const side = fittedSide(clauses.bed) ?? (fittedSide(clauses.storage) === -1 ? 1 : -1);
+    parts.push(...bedNodes(request, clauses.bed, room, side));
+  }
   if (clauses.garden) parts.push(...gardenNodes(request, clauses.garden, width / 2));
   if (clauses.storage) parts.push(...fittedStorage(request, clauses.storage, room, parts));
   if (clauses.porch) {
@@ -676,11 +679,13 @@ function patchFor(request: DesignRequest, text: string): CreationPatch {
       return {baseDigest:selected.digest,operations:additions.map(node=>({op:'add' as const,node}))};
     }
     const room = selected.nodes.find((n) => n.shape.kind === 'shell');
+    const leftOccupied = intent === 'bed' && room && selected.nodes.some(n =>
+      n.parentId===room.id && n.pose.position.x<0 && n.behaviors.some(b=>b.id==='storage'));
     const additions = uniqueAddition(
       intent === 'storage' && room
         ? fittedStorage(request, text, room, selected.nodes)
         : intent === 'bed'
-          ? bedNodes(request, text, room)
+          ? bedNodes(request, text, room, fittedSide(text) ?? (leftOccupied ? 1 : -1))
           : intent === 'garden'
             ? gardenNodes(request, text, room ? room.shape.width / 2 : 1.5)
             : composition(intent, request, text),
@@ -701,7 +706,7 @@ function patchFor(request: DesignRequest, text: string): CreationPatch {
   const dimensionsText = scoped?.home ?? text;
   const dim = dimensions(dimensionsText);
   let shape = { ...target.shape, ...dim };
-  if (scoped?.doorway && shape.doorway) shape.doorway = openingSize(scoped.doorway, shape.doorway);
+  if (scoped?.doorway && shape.doorway) shape.doorway = openingSize(scoped.doorway, shape.doorway, shape.thickness ?? .15);
   if (!Object.keys(dim).length) {
     if (/\bwider\b/.test(dimensionsText)) shape.width *= 1.25;
     if (/\b(?:taller|higher)\b/.test(dimensionsText)) shape.height *= 1.25;
@@ -815,7 +820,7 @@ export function proposeLocalCreation(input: CreationPlannerRequest, signal: Abor
         unsupported('The requested edit conflicts with an exclusion.');
     }
     checkComponents(next);
-    return { requestId: request.requestId, reply: 'Deterministic local evolution proposal. Existing node identities, seed and creator are preserved. The compiler checks actual costs, techniques and overlap before any construction.', patch };
+    return { requestId: request.requestId, reply: 'Here’s a local preview of your changes. Your original stays in place until you confirm.', patch };
   }
   const groups=layoutParts(text);
   const nodes = groups ? arrange(request,groups) : composition(intent!, request, text);
@@ -823,10 +828,28 @@ export function proposeLocalCreation(input: CreationPlannerRequest, signal: Abor
   const definition = createCreationDefinition({ schema: 'wildz.creation-definition.v1', grammarVersion: 1, seed: `local:${request.requestId}`, creatorId: request.actorId, nodes, assets: [] });
   checkComponents(definition);
   const rooms = nodes.filter(n => n.behaviors.some(b => b.id === 'habitat'));
-  let homeDescription = rooms.length > 1 ? `${rooms.length} rooms across ${new Set(rooms.map(room => room.pose.position.y)).size} floors, with wide open doorways, front galleries${nodes.some(n => n.id.startsWith('stair-')) ? ' and connecting stairs' : ''}. ` : 'The roof and open doorway belong to the room shell. ';
-  const bedCount=nodes.filter(n=>n.behaviors.some(b=>b.id==='bed')).length;
-  if(bedCount)homeDescription+=bedCount===1?'The first room has a separate bed. ':'The design includes '+bedCount+' beds. ';
-  if(nodes.some(n=>n.id==='porch'))homeDescription+='A covered porch has a clear front walk and side rails. ';
-  if(nodes.some(n=>n.id==='lintel'))homeDescription+='Raised jambs and a supported lintel frame the entrance. ';
-  return { requestId: request.requestId, reply: `Deterministic local ${groups ? groups.map(g=>g.count+' '+g.kind).join(', ') : intent} proposal using registered parts. ${intent === 'home' ? homeDescription : intent === 'garden' ? 'The garden starts empty; growth still requires actual seeds, water and elapsed Kai time. ' : intent === 'tool' || intent === 'weapon' ? 'The grip supports a working part with the registered equipment behavior. ' : ''}The compiler determines costs and required creature techniques and checks physical overlap. Nothing has been built or spent.`, definition };
+  const summary:string[]=[];
+  if(rooms.length===1){
+    const {shape,material}=rooms[0];
+    summary.push('Your '+material+' room is '+shape.width+' m wide, '+shape.depth+' m deep and '+shape.height+' m tall.');
+    if(shape.doorway){
+      const clear=Number((shape.doorway.height-(shape.thickness??.15)).toFixed(6));
+      summary.push('The doorway is '+shape.doorway.width+' m wide with '+clear+' m of headroom above the floor.');
+    }
+    for(const part of nodes){
+      if(part.parentId!==rooms[0].id || (part.id!=='bed'&&part.id!=='storage'))continue;
+      summary.push('The '+(part.id==='bed'?'bed':'chest')+' is on the '+(part.pose.position.x<0?'left':'right')+' as you enter.');
+    }
+  }else if(rooms.length>1){
+    const floors=new Set(rooms.map(room=>room.pose.position.y)).size;
+    summary.push(rooms.length+' rooms across '+floors+(floors===1?' floor':' floors')+' with front galleries'+(nodes.some(n=>n.id.startsWith('stair-'))?' and connecting stairs.':'.'));
+  }else if(groups){
+    summary.push('Your layout includes '+groups.map(g=>g.count+' × '+g.kind).join(', ')+'.');
+  }else{
+    summary.push('Your '+intent+' uses '+[...new Set(nodes.map(n=>n.material))].join(' and ')+'.');
+  }
+  if(nodes.some(n=>n.id==='porch'))summary.push('A covered porch frames the entrance.');
+  if(intent==='garden')summary.push('Plant seeds and add water to start growing.');
+  summary.push('This is a local preview. No materials have been spent.');
+  return {requestId:request.requestId,reply:summary.join(' '),definition};
 }

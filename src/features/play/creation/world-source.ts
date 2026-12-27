@@ -314,7 +314,7 @@ export function resolveWorldCreationBuild(world: WildsWorldProjection, command: 
     || command.reachRule === undefined && !creationBuildInReach({ pose: context.pose, chunks: [] }, command.actorPosition)) throw Error('creation_world_build_out_of_reach');
   const workers = creationWorldWorkers(command.workerSources, actorId, constructionProofDigest(command));
   if (constructionProofDigest([...context.techniques].sort()) !== constructionProofDigest(combineCreationTechniques(workers))) throw Error('creation_world_technique_source_mismatch');
-  const fresh = compileCreation(definition, context);
+  const fresh = compileWorldGeometry(definition, context);
   if (fresh.status !== 'ready' || fresh.plan.digest !== command.planDigest || fresh.plan.requiredWork < 1) throw Error('creation_world_plan_stale');
   if (command.reachRule && !creationBuildInReach(fresh.plan, command.actorPosition, command.reachRule)) throw Error('creation_world_build_out_of_reach');
   assertCanonicalWorldCreationPlacement(world, fresh.plan, context);
@@ -341,6 +341,23 @@ function constructInstance(command: WildsCreationConstructCommand, kaiUPulse: nu
   const planned = createCreationInstance({ instanceId: command.instanceId, definition: command.definition, ownerId: command.definition.creatorId, worldId: command.context.worldId, spaceId: command.context.spaceId, pose: command.context.pose, kaiUPulse });
   const { head: _head, ...basis } = planned;
   return sealCreationInstance({ ...basis, stage: 'functional', nodeStates: initializeCreationComponents(command.definition, kaiUPulse), embeddedResources: command.resources });
+}
+
+// A single admission runs the service, event reducer and carried-record
+// reconstruction with the same compiler inputs. Keep one private result in
+// the browser/worker. Never accept a supplied plan, or cache a world decision.
+const geometryInputs = createWildsExactProofCache({ maxEntries: 0, maxBytes: 128 * 1024 });
+let recentGeometry: { key: string; plan: CreationPlan } | undefined;
+function compileWorldGeometry(definition: Parameters<typeof compileCreation>[0], context: CreationCompileContext) {
+  const key = typeof self === 'undefined' ? null : geometryInputs.exactKey([definition, context]);
+  if (key !== null && recentGeometry?.key === key) {
+    return { status: 'ready' as const, plan: structuredClone(recentGeometry.plan) };
+  }
+  const result = compileCreation(definition, context);
+  if (key !== null && result.status === 'ready' && result.plan.chunks.length <= 4) {
+    recentGeometry = { key, plan: structuredClone(result.plan) };
+  }
+  return result;
 }
 
 /** Reuse only complete unchanged plain-data sources. Cached geometry is private
@@ -424,7 +441,7 @@ function compileWorldCreationSourceUncached(source: WildsCreationSourceRecord): 
 }
 function compileWorldCreationCore(source: WildsCreationSourceRecord, prior: WildsCreationSourceRecord | null): CreationPlan {
   if (source.command.type === 'creation.construct' ? !!prior || !!source.command.context.evolution || !!source.history?.length : !prior || !source.command.context.evolution || source.command.expectedHead !== prior.instance.head || source.command.context.evolution.head !== prior.instance.head || source.command.context.evolution.instanceId !== prior.instance.instanceId || source.command.context.evolution.definition.digest !== prior.command.definition.digest) throw Error('creation_world_record_ancestry_invalid');
-  const compiled = compileCreation(source.command.definition, source.command.context);
+  const compiled = compileWorldGeometry(source.command.definition, source.command.context);
   if (compiled.status !== 'ready' || compiled.plan.requiredWork < 1 || compiled.plan.digest !== source.command.planDigest || constructionProofDigest(compiled.plan.pose) !== constructionProofDigest(source.instance.pose) || compiled.plan.worldId !== source.instance.worldId || compiled.plan.spaceId !== source.instance.spaceId) throw Error('creation_world_record_plan_invalid');
   if (source.command.reachRule && !creationBuildInReach(compiled.plan, source.command.actorPosition, source.command.reachRule)) throw Error('creation_world_build_out_of_reach');
   const workers = creationWorldWorkers(source.command.workerSources, source.instance.ownerId, source.commandDigest);

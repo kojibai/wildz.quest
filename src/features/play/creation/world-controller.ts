@@ -1,4 +1,5 @@
 import { constructionProofDigest } from '../wilds-construction-project';
+import { isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
 import type { PortableCardAsset } from '../portable-card';
 import type { PlayState } from '../game-state';
 import { hydrateWildsWorldProjection, type WildsWorldProjection } from '../wilds-world-state';
@@ -43,7 +44,18 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
   let closed = false;
   const replayCache = new WeakMap<WildsWorldProjection, WildsWorldProjection>();
   const sourceCache = new WeakMap<WildsWorldProjection, Map<string, WildsCreationSourceRecord | null>>();
-  const same = (a: unknown, b: unknown) => constructionProofDigest(a) === constructionProofDigest(b);
+  // The source port authenticates before and after the worker. Resolve the
+  // live source on both sides, reusing its encoding only while fully frozen.
+  const frozenDigests = new WeakMap<object, string>();
+  function digest(value: unknown) {
+    if (!value || typeof value !== 'object' || !Object.isFrozen(value)) return constructionProofDigest(value);
+    const held = frozenDigests.get(value);
+    if (held) return held;
+    const hash = constructionProofDigest(value);
+    if (isDeeplyFrozenPlainProofData(value)) frozenDigests.set(value, hash);
+    return hash;
+  }
+  const same = (a: unknown, b: unknown) => digest(a) === digest(b);
   const withoutSelectedPhysical = (context: CreationCompileContext): CreationCompileContext => context.evolution ? { ...context, physical: context.physical.filter(chunk => chunk.instanceId !== context.evolution!.instanceId || chunk.head !== context.evolution!.head) } : context;
   const scopeMatches = (scope: ReturnType<WorldCreationControllerInput['environment']>) => !closed && same(scope, input.environment());
   function sourceRecord(instanceId: string): WildsCreationSourceRecord | null {

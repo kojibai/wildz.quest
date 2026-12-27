@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { proposeLocalCreation } from '../src/lib/receiz/wilds-local-creation-planner';
+import { designSheet, measureDesign } from '../src/features/play/creation/measured-design';
 import { compileCreation, verifyCreationPlan } from '../src/features/play/creation/compiler';
 import { overlapsCreationSolids } from '../src/features/play/creation/geometry';
 import { creationContextFixture } from './support/creation-fixtures';
@@ -223,4 +224,54 @@ test('the proposal worker keeps a multiline build usable offline and after a col
   assert.equal(find('chair-8').parentId, 'pavilion');
   assert.equal(d.nodes.filter((n) => n.id.startsWith('pavilion-rafter-')).length, 21);
   assert.throws(() => plan('A timber pergola with twenty-five rafters'), /rafters/);
+});
+
+test('spoken sizes and an unevenly spelled cabin keep furnishings in the requested corners', () => {
+  const {find} = plan('buidl a rustci tmiber cabbin five and a half meters wide and 4½ meters deep with a usable bed in the bakc rigth corner and a chset in the rear lft, no garden');
+  assert.equal(find('room').shape.width, 5.5);
+  assert.equal(find('room').shape.depth, 4.5);
+  const frame=find('bed-frame');
+  assert.ok(frame.pose.position.x>0);
+  for (const key of ['bed','pillow','headboard']) assert.equal(find(key).pose.position.x,frame.pose.position.x);
+  assert.ok(find('storage').pose.position.x<0);
+  const inferred=plan('timber cabin with storage on the left');
+  assert.ok(inferred.find('bed').pose.position.x>0);
+  assert.throws(()=>plan('cabin with bed on the left and storage on the left'),/separate rear corners/);
+});
+
+test('compound lengths do not become separate objects, counts or competing dimensions', () => {
+  const feet=plan("build a table 6' 6\" wide");
+  assert.equal(feet.find('table').shape.width,1.9812);
+  assert.equal(plan('a table six feet and six inches wide').find('table').shape.width,1.9812);
+  assert.equal(plan('a table 2 1/4 metres wide').find('table').shape.width,2.25);
+  assert.equal(plan('a table two and three quarters metres wide').find('table').shape.width,2.75);
+});
+
+
+test('measured sheet reports actual floor, headroom and planner choices independent of site rotation',()=>{
+ const message='build a timber cabin five and a half meters wide with a 1.1m wide doorway and 2.1m of clear headroom and a bed on the right';
+ const {d,find}=plan(message);
+ const compiled=compileCreation(d,context);
+ assert.ok(compiled.status==='ready');
+ const request={definition:d,plan:compiled.plan,message,requestId:'design'};
+ const m=measureDesign(request);
+ const frame=m.parts.find(part=>part.node.id==='bed-frame')!;
+ assert.ok(Math.abs(frame.x-find('bed-frame').pose.position.x)<1e-8);
+ assert.ok(Math.abs(m.bounds.right-m.bounds.left-5.5)<1e-8);
+ assert.equal(m.supplied?.width,5.5);
+ assert.equal(m.supplied?.height,undefined);
+ assert.equal(measureDesign({...request,requestId:'another'}).supplied,undefined);
+ const lintel=m.parts.find(p=>p.label==='room:lintel')!;
+ const floor=m.parts.find(p=>p.label==='room:floor')!;
+ assert.ok(Math.abs(lintel.y-lintel.h-floor.y-floor.h-2.1)<1e-8);
+ const doc=designSheet(request);
+ assert.match(doc,/1100 × 2100 clear above floor/);
+ assert.match(doc,/Matches request/);
+ assert.match(doc,/Planner choice/);
+ assert.match(doc,/Concept for review only/);
+ assert.ok(!doc.includes(message));
+ assert.ok(!doc.includes(d.creatorId+':'));
+ assert.ok(verifyCreationPlan(compiled.plan));
+ compiled.plan.chunks[0].positions[0]+=1;
+ assert.throws(()=>designSheet(request),/plan_changed/);
 });

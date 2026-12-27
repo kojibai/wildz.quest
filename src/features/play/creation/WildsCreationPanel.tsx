@@ -8,6 +8,7 @@ import type {CreationObjectLibraryInput} from './library-session';
 import type {CreationDefinition} from './types';
 import type {CreationInstance} from './instance';
 import { usePanelPosition } from './use-panel-position';
+import { MeasuredDesignButton } from './MeasuredDesignButton';
 import { FloorPlanEditor } from './FloorPlanEditor';
 import { starterPlan, isFloorPlanPrompt } from './floor-plan';
 import { PanelsTopLeft, GripHorizontal } from 'lucide-react';
@@ -80,7 +81,12 @@ export function WildsCreationPanel({gathering,onCreateGear,onGatherHay,onCreateF
     :null}
    </div>:null}
    <div className={c('composerArea')}><form className={c('composer')} onSubmit={event=>{event.preventDefault();onAsk();}}><textarea aria-label="Creation prompt" placeholder={state.definition?'Tell your creatures what to change…':'Tell your creatures what to build…'} maxLength={4000} rows={3} disabled={busy} value={state.draft} onChange={event=>onChange({type:'draft',text:event.target.value})}/><button type="submit" disabled={busy||!state.draft.trim()} aria-label="Send creation prompt"><Send size={17}/></button></form></div>
-   {state.status==='preview'?<div className={c('previewActions')}><div><small>Preview · {Object.entries(state.plan?.requiredResources||{}).map(([kind,n])=>`${n} ${kind}`).join(' · ')}</small><button type="button" aria-label="Position creation in world" title="Position in world" onClick={()=>onChange({type:'minimize'})}><Move size={17} aria-hidden="true"/></button><button type="button" aria-label="Rotate creation" onClick={()=>onChange({type:'placement',pose:{...state.placement,yaw:state.placement.yaw+Math.PI/2}})}><RotateCw size={17}/></button></div><button type="button" disabled={!canBuild} onClick={onBuild}>{state.targetDefinition&&state.definition?.digest!==state.targetDefinition.digest?'Build this section':'Build here'}</button>{!canBuild?<small>Live construction is awaiting authenticated world admission.</small>:null}</div>:null}
+   {state.status==='preview'?<div className={c('previewActions')}><div><small>Preview · {Object.entries(state.plan?.requiredResources||{}).map(([kind,n])=>`${n} ${kind}`).join(' · ')}</small>
+    {state.definition&&state.plan&&<MeasuredDesignButton key={state.plan.digest} classes={classes} request={{
+      definition:state.definition,plan:state.plan,requestId:state.requestId,
+      message:state.history.at(-2)?.role==='user'?state.history.at(-2)?.text:undefined
+    }}/>}
+    <button type="button" aria-label="Position creation in world"  title="Position in world" onClick={()=>onChange({type:'minimize'})}><Move size={17} aria-hidden="true"/></button><button type="button" aria-label="Rotate creation" onClick={()=>onChange({type:'placement',pose:{...state.placement,yaw:state.placement.yaw+Math.PI/2}})}><RotateCw size={17}/></button></div><button type="button" disabled={!canBuild} onClick={onBuild}>{state.targetDefinition&&state.definition?.digest!==state.targetDefinition.digest?'Build this section':'Build here'}</button>{!canBuild?<small>Live construction is awaiting authenticated world admission.</small>:null}</div>:null}
   </div>}
  </section>;
 }

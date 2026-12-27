@@ -74,15 +74,18 @@ export function creationSurfaceAttributes(chunk: Pick<CreationChunk,'positions'|
 // Reuse the standard lighting, shadows, roughness and tangent normal maps.
 // Metric joinery and mortar fade below pixel scale without an overlay mesh.
 export function applyCreationFinish(material:MeshStandardMaterial,surface:'timber'|'stone'|'hay'){
-  material.customProgramCacheKey=()=> 'wildz-finish-v2-'+surface;
+  material.customProgramCacheKey=()=> 'wildz-finish-v3-'+surface;
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute vec4 finish; varying vec4 vFinish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vFinish = vec4(finish.xy, finish.zw * (255.0 / 16.0));
+      // Distinguish decking, lids and horizontal caps from framed walls
+      // without allocating another varying or changing signed mesh data.
+      if (abs(normal.y) > 0.99) vFinish.z = -vFinish.z;
     `);
     shader.fragmentShader='varying vec4 vFinish;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
-      vec2 extent = vFinish.zw;
+      vec2 extent = abs(vFinish.zw);
       vec2 localFace = vFinish.xy * extent;
       vec2 border = min(localFace, extent-localFace);
       float edgeDist = min(border.x,border.y);
@@ -100,7 +103,21 @@ const timber=`
   float luminanceWood = dot(diffuseColor.rgb, vec3(0.30,0.60,0.10));
   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(luminanceWood),0.48)*vec3(1.18,1.14,1.00);
   // Tall panels have a sill, uprights and a shadow just beneath the header.
-  if(extent.y>1.6 && extent.x>0.48){
+  if(vFinish.z < 0.0 && min(extent.x,extent.y)>0.36){
+    // Wide boards on exposed horizontal faces. Stagger the end joints
+    // across adjacent courses and soften small cuts below pixel scale.
+    float row = floor(localFace.y/0.18);
+    float offset = fract(row*0.618034+0.37);
+    vec2 cut = vec2(localFace.x+offset*2.24,localFace.y);
+    vec2 jointDist = (0.5-abs(fract(cut/vec2(2.24,0.18))-0.5))*vec2(2.24,0.18);
+    float edge = min(jointDist.x,jointDist.y);
+    float recess = 1.0-smoothstep(0.001,0.006+pixelSize,edge);
+    float bevel = 1.0-smoothstep(0.0,0.005+pixelSize,abs(edge-0.009));
+    float nail = 1.0-smoothstep(0.003,0.006+pixelSize,length(jointDist-vec2(0.034,0.026)));
+    float boardTone = fract(offset+0.41*floor(cut.x/2.24))-0.5;
+    diffuseColor.rgb *= 1.0+detail*(0.16*boardTone-0.48*recess+0.12*bevel-0.5*nail);
+  } else if(extent.y>1.6 && extent.x>0.48){
+
     float frameDist = min(border.x-0.095,border.y-0.125);
     float frame = 1.0-smoothstep(-pixelSize,pixelSize,frameDist);
     float joint = 1.0-smoothstep(0.0,0.012+pixelSize,abs(frameDist));
@@ -119,6 +136,9 @@ const timber=`
     float tone = fract(floor(board)*0.61803)-0.5;
     diffuseColor.rgb *= 1.0 + (1.0-frame)*detail*(0.12*tone+0.09*lip-0.29*groove);
     float shade = smoothstep(0.0,0.28,border.y);
+    // Contact shadow under the header, a bright rounded return at the sill.
+    float reveal = 1.0-smoothstep(0.0,0.045+pixelSize,abs(frameDist));
+    diffuseColor.rgb *= 1.0 + detail*(1.0-frame)*reveal*mix(0.12,-0.27,vFinish.y);
     diffuseColor.rgb *= mix(vec3(1.35,1.29,1.12),vec3(0.50,0.44,0.38),frame)
       * (0.70+0.30*shade) * (1.0-detail*(0.4*joint+0.67*peg));
   } else if(onPanel>0.0) {
@@ -133,6 +153,10 @@ const stone=`
     float seam = 1.0-smoothstep(0.004,0.013+pixelSize,min(gap.x,gap.y));
     float tint = fract(dot(floor(course),vec2(0.371,0.719)));
     float ridge = 1.0-smoothstep(0.014,0.033+pixelSize,0.29*(1.0-fract(course.y)));
+    // Individual cut blocks pick up a warm mineral tint and a darker
+    // recessed lower edge without another texture lookup.
+    float foot = 1.0-smoothstep(0.012,0.044+pixelSize,0.29*fract(course.y));
+    diffuseColor.rgb *= 1.0+detail*(vec3(0.11,0.025,-0.07)*(tint-0.5)-0.18*foot);
     diffuseColor.rgb *= vec3(0.59,0.63,0.65) * (1.0+detail*(0.26*(tint-0.5)-0.48*seam+0.13*(1.0-seam)*ridge));
   }
 `;

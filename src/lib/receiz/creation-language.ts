@@ -86,6 +86,8 @@ const shorthand = new Map(Object.entries({
   cabn: 'cabin', huse: 'house', hous: 'house', stne: 'stone',
   tmbr: 'timber', furnature: 'furniture', realistik: 'realistic',
   tabl: 'table', bech: 'bench', chr: 'chair',
+  bakc: 'back', rght: 'right', rigth: 'right', lft: 'left', lefthand: 'left', righthand: 'right',
+  stroage: 'storage', storag: 'storage', cabbin: 'cabin', chset: 'chest',
 }));
 function repairProse(text: string) {
   return text.replace(/\bw\/o\b/g, 'without').replace(/\bw\/(?=\s|[a-z])/g, 'with ')
@@ -193,6 +195,7 @@ export function homeClauses(text: string) {
     const item = furnishing.exec(clause);
     if (/\b(?:homes?|houses?|shelters?|huts?|rooms?|cabins?|mansions?|manors?|floors?|storeys?|stories)\b/.test(clause))
       scope = 'home';
+    else if (/\bheadroom\b/.test(clause)) scope = 'doorway';
     else if (item) scope = item[1] as 'storage' | 'garden' | 'bed' | 'doorway' | 'porch';
     parts[scope] += ' ' + clause;
   }

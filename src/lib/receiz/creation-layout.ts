@@ -19,7 +19,22 @@ const measurement =
   /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?=\s+(?:by|x|metres?|meters?|m|feet|foot|inches|wide|deep|long|high|tall|thick)\b)/g;
 const conversion =
   /(\d+(?:\.\d+)?|\.\d+)\s*(centimetres?|centimeters?|cm|millimetres?|millimeters?|mm|feet|foot|ft|inches|inch)\b/g;
+const fraction = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -]+and[ -]+(?:(?:a|one)[ -]+(half|quarter)|three[ -]+(quarters))|(?:\s+(?=[13]\/)|\s*(?=[½¼¾]))(½|¼|¾|1\/2|1\/4|3\/4))(?=[ -]*(?:m|meters?|metres?|feet|foot|ft|inches|inch|wide|tall|deep|long|thick|high|by|x)\b)/g;
+const feetAndInches = /(?<![\w.])(\d+)\s*(?:feet\b|foot\b|ft\b|['′])\s*(?:and\s+)?(\d+(?:\.\d+)?)\s*(?:inches\b|inch\b|in\b|["″])/g;
 export function metricPrompt(text: string) {
+  // Reduce a compound length before splitting clauses on "and". Restrict
+  // shorthand to measurements so counts and relative phrases stay intact.
+  if (/(?:half|quarter|[½¼¾/])/.test(text)) {
+    text = text.replace(fraction, (_, whole:string, part:string, three:string, mark:string) => {
+      const add = three || mark==='¾' || mark==='3/4' ? .75 : part==='quarter' || mark==='¼' || mark==='1/4' ? .25 : .5;
+      return String((counts[whole] ?? Number(whole))+add);
+    });
+  }
+  if (/['′"″]/.test(text)) {
+    text = text.replace(feetAndInches, compoundMetres)
+      .replace(/(\d+(?:\.\d+)?)['′](?=\s|$|[,;])/g, '$1 feet')
+      .replace(/(\d+(?:\.\d+)?)["″](?=\s|$|[,;])/g, '$1 inches');
+  }
   // Only numeric measures change. "Two floors" and "two benches" are counts.
   if (
     !/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|feet|foot|ft|inches|inch)\b|\d\s*(?:cm|mm|centimet|millimet|ft|inch)/.test(
@@ -33,10 +48,15 @@ export function metricPrompt(text: string) {
       /\b(\d+(?:\.\d+)?)\s+(by|x)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g,
       (_, value: string, separator: string, word: string) => value + ' ' + separator + ' ' + counts[word]
     )
+    .replace(feetAndInches, compoundMetres)
     .replace(conversion, (_, amount: string, unit: string) => {
       const multiplier = unit[0] === 'f' ? 0.3048 : unit[0] === 'i' ? 0.0254 : unit[0] === 'c' ? 0.01 : 0.001;
       return Number((Number(amount) * multiplier).toFixed(6)) + 'm';
     });
+}
+
+function compoundMetres(_match:string, feet:string, inches:string) {
+  return Number(((Number(feet)*12+Number(inches))*.0254).toFixed(6))+'m';
 }
 
 const object =

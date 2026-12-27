@@ -14,7 +14,7 @@ import { createWildsWorldEvent } from '../src/features/play/wilds-world-event';
 import { prepareReceivedWildsWorldProofs } from '../src/features/play/wilds-received-proof-immutability';
 import { cloneWildsWorldWorkerInput, decodeWildsWorldWorkerResult, encodeWildsWorldWorkerResult } from '../src/features/play/wilds-world-worker-transfer';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
-import { createWorldCreationSourceCompiler, creationWorldSourceHead, creationWorldAvailability, compileWorldCreationSource, projectWildsCreationPersistence, resolveWorldCreationLivestockShelter, isWorldCreationSuccessor, type WildsCreationConstructCommand, type WildsCreationEvolveCommand, type WildsCreationBuildCommand } from '../src/features/play/creation/world-source';
+import { resolveWorldCreationBuild, createWorldCreationSourceCompiler, creationWorldSourceHead, creationWorldAvailability, compileWorldCreationSource, projectWildsCreationPersistence, resolveWorldCreationLivestockShelter, isWorldCreationSuccessor, type WildsCreationConstructCommand, type WildsCreationEvolveCommand, type WildsCreationBuildCommand } from '../src/features/play/creation/world-source';
 import { createCreationDefinition } from '../src/features/play/creation/definition';
 import { compileCreation, type CreationCompileContext, type CreationPlan } from '../src/features/play/creation/compiler';
 import { selectCreationResources } from '../src/features/play/creation/resources';
@@ -667,4 +667,26 @@ test('worker transfer retains exact unchanged homes and rechecks edits with a co
   assert.notEqual(changed.creations![id],original);
   assert.throws(()=>compiler.validate(changed.creations![id]),/record_invalid/);
   assert.equal(compiler.compile(original).digest,f.plan.digest);
+});
+
+test('browser replay isolates compiled buffers and repeats placement, resource and command checks', () => {
+  const f=fixture(), previous=Object.getOwnPropertyDescriptor(globalThis,'self');
+  try {
+    Object.defineProperty(globalThis,'self',{configurable:true,value:globalThis});
+    const resolve=(command=f.command)=>resolveWorldCreationBuild(f.world,command,actorId,100);
+    const initial=resolve();
+    const value=initial.plan.chunks[0].positions[0];
+    initial.plan.chunks[0].positions[0]=value+3;
+    const replay=resolve(structuredClone(f.command));
+    assert.equal(replay.plan.chunks[0].positions[0],value);
+    assert.equal(replay.record.instance.head,initial.record.instance.head);
+    assert.throws(()=>resolve({...f.command,resources:[]}),/materials_unavailable/);
+    assert.throws(()=>resolve({...f.command,actorPosition:{x:0,y:0,z:0}}),/out_of_reach/);
+    const moved={...f.context,pose:{...f.context.pose,position:{...f.context.pose.position,x:5001}}};
+    assert.throws(()=>resolve({...f.command,context:moved}),/plan_stale/);
+    assert.throws(()=>resolve({...f.command,context:{...f.context,budget:{timber:0}}}),/plan_stale/);
+  }finally{
+    if(previous)Object.defineProperty(globalThis,'self',previous);
+    else Reflect.deleteProperty(globalThis,'self');
+  }
 });
