@@ -127,6 +127,8 @@ import { Button, StatusPill } from "@/components/ui";
 import {
   applyWildsInput,
   applyCommittedArenaSettlement,
+  discoveryRangeMessage,
+  nearbyCreatureCards,
   initialPlayState,
   playableInventory,
   isPlayableAsset,
@@ -567,6 +569,23 @@ function useVaultWriters(source: Omit<VaultInput, "exportedAt">) {
 const campaignHooks = Object.freeze({
   useCreatureSettlement, useStagePermission, useHeadroomQuery, useCreationCardAdmissions,
   useWalkingReaders, useRadioBrain, useVaultWriters
+});
+
+const signalHint = "Move closer as the signal gets warmer.";
+
+// The first text reflow under a stationary pointer can stall Chrome on macOS.
+// Lay out just this encounter cell's cues together, independent of roster size.
+// Only the game state's current message is visible or announced.
+const FieldCue = memo(function FieldCue({ cards, message }: {
+  cards: ReturnType<typeof nearbyCreatureCards>;
+  message: string;
+}) {
+  const cues = useMemo(() => [signalHint, ...new Set(cards.map(discoveryRangeMessage))], [cards]);
+  if (message && !cues.includes(message)) return <span>{message}</span>;
+  return <span style={{ display: "grid", alignItems: "center" }}>
+    {cues.map(cue => <span key={cue} aria-hidden={cue !== message}
+      style={{ gridArea: "1 / 1", visibility: cue === message ? "visible" : "hidden" }}>{cue}</span>)}
+  </span>;
 });
 
 export function PlayCampaign({
@@ -4885,8 +4904,9 @@ export function PlayCampaign({
     : state.encounter.phase!=="idle" ? state.lastEvent
     : state.lastEvent==="Explore the wilds and look for companion signals." ? ""
     : state.lastEvent.endsWith(" joined your deck. Walk near another wild companion.")
-      ? "Move closer as the signal gets warmer."
+      ? signalHint
       : state.lastEvent);
+  const hideFieldEvent = !fieldEvent && !captureToastActive;
   const civicActorId = normalizeWildsCivicActorId(ownerReceizId);
   const settlementWorldMode = livingWorld.mode === "receiz_live" || livingWorld.mode === "kai_live" ? livingWorld.mode : livingWorld.mode === "local_practice" ? "local_practice" : "connecting";
   const discoveredLandmarkIds: WildsLandmarkId[] = civic.completedSourceIds.includes("settlement:wayfinder-hollow")
@@ -6270,9 +6290,11 @@ export function PlayCampaign({
               {trackedDestination.resourceKind === "hay" && Math.hypot(trackedDestination.x - state.player.x, trackedDestination.z - state.player.z) <= 5.5 ? <button className="wilds-resource-gather" disabled={Boolean(livingWorld.pendingCommand) || aerialMode !== "ground"} onClick={() => gatherNearestStewardResource("gather")} type="button">Gather hay</button> : null}
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
-            {!struggle && exclusiveOwner !== "reward" && ((!combatSurface && fieldEvent) || captureToastActive) ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
+            {!struggle && exclusiveOwner !== "reward" && (!combatSurface || captureToastActive) ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite"
+              aria-hidden={hideFieldEvent} style={hideFieldEvent ? { opacity: 0, pointerEvents: "none" } : undefined}>
               {captureToastActive ? <Icons.seal aria-hidden="true" size={19} /> : null}
-              <span key={worldFeedbackRevision}>{fieldEvent}</span>
+              {captureToastActive ? <span key={worldFeedbackRevision}>{fieldEvent}</span>
+                : <FieldCue key={worldFeedbackRevision} cards={nearbyCreatureCards(state.player)} message={fieldEvent} />}
               {captureToastActive ? <small>Portable proof sequence</small> : null}
             </div> : null}
           </div>

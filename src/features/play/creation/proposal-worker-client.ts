@@ -3,28 +3,40 @@ import { selectCreationProposalEvidence, type CreationProposalSource } from './p
 export type CreationProposalWorkerPort={onmessage:((event:{data:{requestId:string;result:CreationPlannerResult}})=>void)|null;onerror:((event:{preventDefault?():void})=>void)|null;postMessage(message:unknown):void;terminate():void};
 const cancelled=()=>Object.assign(Error('Creation proposal cancelled. Your draft is saved.'),{name:'AbortError'});
 
-/** A worker per in-flight proposal lets cancellation terminate synchronous JSON
- * preparation too. Workers are lazy and never start just by opening the panel. */
+/** One idle worker per open editor. Typing warms the module without sending a
+ * draft or evidence. In-flight jobs remain individually cancellable. */
 export function createCreationProposalClient(factory?:()=>CreationProposalWorkerPort){
  let closed=false;
- const pending=new Map<string,{worker:CreationProposalWorkerPort;reject(error:Error):void;cleanup():void}>();
+ let idle:CreationProposalWorkerPort|null=null;
+ const spawn=()=>factory?factory():new Worker(new URL('./proposal-worker.ts',import.meta.url),{type:'module'}) as unknown as CreationProposalWorkerPort;
+ const pending=new Map<string,{worker:CreationProposalWorkerPort;reject(error:Error):void;cleanup(reuse?:boolean):void}>();
  return {
+  warm(){
+   if(closed||idle||pending.size)return;
+   try{idle=spawn();}catch{return;} // Submit retries and reports any failure.
+   const warming=idle;
+   warming.onerror=event=>{
+    event.preventDefault?.();
+    if(idle===warming){idle=null;warming.terminate();}
+   };
+  },
   propose(request:CreationPlannerRequest,evidence:CreationProposalSource,signal:AbortSignal):Promise<unknown>{
    if(closed||signal.aborted)return Promise.reject(cancelled());
    if(pending.has(request.requestId))return Promise.reject(Error('Duplicate creation proposal request.'));
    const compact=compactCreationPlannerRequest(request),selected=selectCreationProposalEvidence(compact,evidence);
    return new Promise((resolve,reject)=>{
     let worker:CreationProposalWorkerPort;
-    try{worker=factory?factory():new Worker(new URL('./proposal-worker.ts',import.meta.url),{type:'module'}) as unknown as CreationProposalWorkerPort;}
+    try{worker=idle??spawn();idle=null;}
     catch{reject(Error('Creation worker unavailable. Your draft is saved.'));return;}
     const finish=(error?:Error,result?:unknown)=>{
      if(pending.get(request.requestId)?.worker!==worker)return;
-     pending.get(request.requestId)!.cleanup();
+     pending.get(request.requestId)!.cleanup(!error);
      if(error)reject(error);else resolve(result);
     };
     const abort=()=>finish(cancelled());
     const timer=setTimeout(()=>finish(Error('Creation proposal took too long. Your draft is saved.')),20000);
-    const cleanup=()=>{pending.delete(request.requestId);clearTimeout(timer);signal.removeEventListener('abort',abort);worker.onmessage=null;worker.onerror=null;worker.terminate();};
+    const cleanup=(reuse=false)=>{pending.delete(request.requestId);clearTimeout(timer);signal.removeEventListener('abort',abort);worker.onmessage=null;worker.onerror=null;
+     if(reuse&&!closed&&!idle)idle=worker;else worker.terminate();};
     pending.set(request.requestId,{worker,reject,cleanup});
     worker.onmessage=({data})=>{
      if(!data||data.requestId!==request.requestId)return;
@@ -39,6 +51,6 @@ export function createCreationProposalClient(factory?:()=>CreationProposalWorker
     try{worker.postMessage({requestId:compact.requestId,request:compact,evidence:selected});}catch{finish(Error('Creation worker could not accept this draft.'));}
    });
   },
-  close(){closed=true;for(const task of [...pending.values()]){task.cleanup();task.reject(cancelled());}}
+  close(){closed=true;idle?.terminate();idle=null;for(const task of [...pending.values()]){task.cleanup();task.reject(cancelled());}}
  };
 }

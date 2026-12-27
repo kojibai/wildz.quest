@@ -84,7 +84,7 @@ async function mountConversation(saved?: string, overrides: Partial<Parameters<t
       if (name === './crew-fit') return crewFit;
       if (name === './capabilities') return capabilities;
       if (name === '../wilds-construction-project') return { constructionProofDigest };
-      if (name === './worker-client') return { createCreationWorkerClient: () => ({ async compile(_id: string, definition: Parameters<typeof compileCreation>[0], context: Parameters<typeof compileCreation>[1]) { return compileCreation(definition, context); }, async phase(_id:string,definition:Parameters<typeof compileCreation>[0],context:Parameters<typeof compileCreation>[1],mode:'automatic'|'manual'){return options.phase?options.phase(definition,context,mode):prepareAffordableCreation(definition,context,mode);}, cancel() {}, close() {} }) };
+      if (name === './worker-client') return { createCreationWorkerClient: () => ({ warm() {}, async compile(_id: string, definition: Parameters<typeof compileCreation>[0], context: Parameters<typeof compileCreation>[1]) { return compileCreation(definition, context); }, async phase(_id:string,definition:Parameters<typeof compileCreation>[0],context:Parameters<typeof compileCreation>[1],mode:'automatic'|'manual'){return options.phase?options.phase(definition,context,mode):prepareAffordableCreation(definition,context,mode);}, cancel() {}, close() {} }) };
       throw Error(`Unexpected hook dependency: ${name}`);
     }
   };

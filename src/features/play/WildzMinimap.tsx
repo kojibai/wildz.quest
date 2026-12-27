@@ -42,6 +42,11 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const terrain = useRef<{canvas:HTMLCanvasElement; grid:ReturnType<typeof createMapGround>} | null>(null);
+  const roundedX = Math.round(x), roundedZ = Math.round(z);
+  const [east,south] = useMemo(() => {
+    const point = {x:roundedX,z:roundedZ,origin};
+    return [worldCoordinate(point,"x"),worldCoordinate(point,"z")];
+  },[roundedX,roundedZ,origin]);
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
@@ -133,15 +138,26 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
       context.fillRect(-8,-8,16,16);context.strokeRect(-8,-8,16,16);
     }
     context.restore();
-  }, [x, z, origin, crewMarkers, destination, plan, lit, chart]);
-  const roundedX = Math.round(x), roundedZ = Math.round(z);
-  const [east,south] = useMemo(() => {
-    const point = {x:roundedX,z:roundedZ,origin};
-    return [worldCoordinate(point,"x"),worldCoordinate(point,"z")];
-  },[roundedX,roundedZ,origin]);
+    // Keep the readout in the existing map paint. Moving by one metre must
+    // not reflow the HUD. The button label still carries both full coordinates.
+    if (!destination) {
+      const rowX = `X ${compactAxis(east)}`, rowZ = `Z ${compactAxis(south)}`;
+      const split = rowX.length + rowZ.length > 9;
+      context.save();
+      context.fillStyle = "rgba(18,31,27,.72)";
+      context.beginPath();
+      context.roundRect(28, split ? 117 : 133, 124, split ? 40 : 24, 12);
+      context.fill();
+      context.fillStyle = "#fff";
+      context.font = "800 16px system-ui,sans-serif";
+      context.textAlign = "center";
+      if (split) context.fillText(rowX, 90, 135, 114);
+      context.fillText(split ? rowZ : `${rowX} · ${rowZ}`, 90, 151, 106);
+      context.restore();
+    }
+  }, [x, z, origin, crewMarkers, destination, plan, lit, chart, east, south]);
   return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
     <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
     <span aria-hidden="true" className="wildz-minimap-heading" style={{ transform: `translate(-50%, -50%) rotate(${heading}rad)` }}>▲</span>
-    {!plan && !destination && <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>}
   </button>;
 }

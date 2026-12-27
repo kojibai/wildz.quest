@@ -40,17 +40,25 @@ function bearingTo(position: { x: number; z: number }, landmark: WorldCompassLan
   return normalizeDegrees(Math.atan2(landmark.position.x - position.x, -(landmark.position.z - position.z)) * 180 / Math.PI);
 }
 
+// Extend the fixed scale past north on both sides so turning never needs
+// new tick labels or different font metrics under a stationary pointer.
+export const compassScale = Array.from({ length: (360 + 2 * VISIBLE_ARC_DEGREES) / TICK_DEGREES + 1 }, (_, i) => {
+  const slot = i * TICK_DEGREES - VISIBLE_ARC_DEGREES;
+  const degrees = normalizeDegrees(slot);
+  return { slot, degrees, label: degrees % 45 === 0 ? cardinalForDegrees(degrees) : `${degrees}°` };
+});
+
 export function projectWorldHeadingCompass({ heading, x, z, landmarks }: {
   heading: number;
   x: number;
   z: number;
   landmarks: readonly WorldCompassLandmark[];
-}) {
+}, includeTicks = true) {
   const degrees = headingRadiansToDegrees(heading);
   const track = compassTrackMotion(degrees);
   const ticks: WorldCompassTick[] = [];
   // Stable left-to-right slots survive a turn through north or a reversal.
-  for (let slot = -VISIBLE_ARC_DEGREES; slot <= VISIBLE_ARC_DEGREES; slot += TICK_DEGREES) {
+  if (includeTicks) for (let slot = -VISIBLE_ARC_DEGREES; slot <= VISIBLE_ARC_DEGREES; slot += TICK_DEGREES) {
     const offsetDegrees = track.anchor + slot - degrees;
     if (Math.abs(offsetDegrees) <= VISIBLE_ARC_DEGREES) {
       const tick = normalizeDegrees(track.anchor + slot);

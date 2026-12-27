@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { createWildsCloudNoise } from "../src/features/play/wilds-cloud-bank";
-import { clearCloudLight, cloudLightFor, cloudLitGround, receiveCloudLight, wildsSkyMist, writeCloudLight } from "../src/features/play/wilds-cloud-light";
+import { clearCloudLight, cloudLightFor, cloudLitGround, receiveCloudLight, writeGroundBounce, wildsSkyMist, writeCloudLight } from "../src/features/play/wilds-cloud-light";
 import { deriveKaiKlokMoment } from "../src/features/play/kai-klok-moment";
 import { projectKaiWorldExpression } from "../src/features/play/kai-moment-expression";
 import { createGroundWeather } from "../src/features/play/wilds-ground-weather";
@@ -180,4 +180,16 @@ test("distant clouds, nearby banks and sun receivers agree through rain, movemen
   } finally { sky.unmount(); }
   assert.equal(disposed, 1);
   assert.equal(light.wildsCloudNoise.value, null);
+});
+
+test("ground return crosses the shore continuously and respects precipitation and night", () => {
+  const sample = (y: number, wet=0, snow=false, night=0) => writeGroundBounce(new THREE.Color(), y, wet, snow, night);
+  assert.ok(sample(-1).b > sample(-1).r);
+  assert.ok(sample(3,1).g < sample(3).g);
+  assert.ok(sample(18,1,true).b > sample(18).b);
+  assert.deepEqual(sample(18,1,true,1).getHex(),sample(-1,0,false,1).getHex());
+  for(let y=-1; y<22; y+=.01) {
+    const delta = sample(y).sub(sample(y-.01)).toArray();
+    assert.ok(delta.every(v=>Math.abs(v)<.005));
+  }
 });

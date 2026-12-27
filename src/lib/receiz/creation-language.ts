@@ -61,6 +61,38 @@ const aliases: Record<string, string> = {
   'storage crate': 'storage',
   'storage crates': 'storage',
 };
+// Only repair design vocabulary in prose. Never rewrite the original draft,
+// explicit graphs, quantities or identifiers. Ambiguous spellings stay literal.
+const designWords = new Set([
+  ...Object.keys(aliases).filter(word => !word.includes(' ')),
+  ...'build make create house cabin shelter mansion garden porch doorway storage chair bench table arch pavilion cylinder sphere ellipsoid timber stone masonry slatted detailed realistic rustic weathered framed framing trim beams joinery stairs floors rooms stories storeys without exclude including behind beside matching raised covered wide deep height width length meters metres glass metal brick steel concrete'.split(' '),
+]);
+const spelling = new Map<string, string>();
+function variant(typo: string, word: string) {
+  if (!designWords.has(typo)) spelling.set(typo, (spelling.get(typo) ?? word) === word ? word : typo);
+}
+for (const word of designWords) {
+  if (word.length < 4) continue;
+  for (let i = 0; i < word.length; i++) {
+    const before = word.slice(0,i), after = word.slice(i+1);
+    if (after) variant(before + after[0] + word[i] + after.slice(1), word);
+    variant(before + word[i] + word[i] + after, word);
+    // Short deletions can turn real nouns like hose, hair and tone into parts.
+    if (word.length >= 6 && i > 0 && after) variant(before + after, word);
+  }
+}
+const shorthand = new Map(Object.entries({
+  dont: "don't", wont: "won't", wiht: 'with', wth: 'with', witout: 'without',
+  cabn: 'cabin', huse: 'house', hous: 'house', stne: 'stone',
+  tmbr: 'timber', furnature: 'furniture', realistik: 'realistic',
+  tabl: 'table', bech: 'bench', chr: 'chair',
+}));
+function repairProse(text: string) {
+  return text.replace(/\bw\/o\b/g, 'without').replace(/\bw\/(?=\s|[a-z])/g, 'with ')
+    .replace(/\b[a-z]{3,16}\b/g, word => shorthand.get(word) ?? spelling.get(word) ?? word)
+    .replace(/\b(?:with out|do not want|don't want|won't need)\b/g, 'without')
+    .replace(/\b(?:and|with)\s+(?:um+|uh+|like)\s+(?=a |an |the |some )/g, 'with ');
+}
 const aliasPattern = new RegExp(
   '\\b(' +
     Object.keys(aliases)
@@ -79,8 +111,7 @@ const join = /^(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor)\s+)/;
 const furnishing = /\b(storage|garden|bed|doorway|porch)\b/;
 export type DesignLanguage = { text: string; excluded: Set<string>; detailed: boolean };
 export function readDesignLanguage(message: string): DesignLanguage {
-  let text = message
-    .toLowerCase()
+  let text = repairProse(message.toLowerCase())
     .replace(/[\u2010-\u2014]/g, '-')
     .replace(/\b(?:zero|no)[ -]+(?:extra )?(storage|beds?|chests?|gardens?)\b/g, 'no $1')
     .replace(/\r?\n[ \t]*(?:[-*][ \t]+)?(?=(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)[ \t]+[^,;\n]*\b(?:chairs?|benches|tables?|pergola|pavilion|planters?|boxes|arches)\b)/g, '; ')

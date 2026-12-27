@@ -1,6 +1,26 @@
 import * as THREE from "three";
 import type { KaiWorldExpression } from "./kai-moment-expression";
 
+// Approximate diffuse ground return in linear light using the existing
+// hemisphere. Elevation is relative to the local waterline, not world zero.
+const shallows = new THREE.Color("#71989a");
+const sand = new THREE.Color("#b19a77");
+const meadow = new THREE.Color("#8d8c67");
+const granite = new THREE.Color("#86878b");
+const snowLight = new THREE.Color("#c1d2db");
+const nightGround = new THREE.Color("#344956");
+
+export function writeGroundBounce(out: THREE.Color, elevation: number, precipitation: number, snow: boolean, night: number) {
+  const wet = THREE.MathUtils.clamp(precipitation, 0, 1);
+  const land = THREE.MathUtils.smoothstep(elevation, -.25, .65);
+  out.copy(shallows).lerp(sand, land)
+    .lerp(meadow, THREE.MathUtils.smoothstep(elevation, .55, 2.15))
+    .lerp(granite, THREE.MathUtils.smoothstep(elevation, 7, 20));
+  if (snow) out.lerp(snowLight, .64 * wet * land);
+  else out.multiplyScalar(1 - .21 * wet * land);
+  return out.lerp(nightGround, night);
+}
+
 // At full extinction the terrain, water and sky should meet in the same
 // air. Scatter more of the daylight horizon into the chapter's local tint.
 export function wildsSkyMist(chapter: string, expression: KaiWorldExpression, darkness: number) {

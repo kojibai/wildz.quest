@@ -35,10 +35,11 @@
   content: "";
   position: absolute;
   bottom: -6px;
-  left: clamp(12px,calc(50% + var(--tail,0px) - 6px),calc(100% - 24px));
-  width: 12px;
+  left: 0;
+  width: 100%;
+  transform: translateX(clamp(calc(18px - 50%), var(--tail,0px), calc(50% - 18px)));
   height: 6px;
-  clip-path: polygon(0 0,100% 0,58% 93%,47% 99%,38% 85%);
+  clip-path: polygon(calc(50% - 6px) 0,calc(50% + 6px) 0,calc(50% + .96px) 93%,calc(50% - .36px) 99%,calc(50% - 1.44px) 85%);
   background: #0b282ace;
 }
 .balloon strong {

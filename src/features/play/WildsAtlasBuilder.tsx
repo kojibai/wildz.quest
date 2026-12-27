@@ -111,7 +111,11 @@ export function WildsAtlasBuilderPanel({ actorPosition, actorSpaceId, moving, ca
       <label className={styles.srOnly} htmlFor="wilds-atlas-build-prompt">{state.definition && !state.instance ? "Refine your design" : "Describe what to build"}</label>
       <textarea id="wilds-atlas-build-prompt" value={state.draft} maxLength={4000} rows={1}
         placeholder="A timber cabin with a bed and a covered porch…" disabled={committing || planning || Boolean(state.instance)}
-        onChange={event => change({ type: "draft", text: event.target.value })} onKeyDown={event => event.stopPropagation()} />
+        onChange={event => {
+          const text = event.target.value;
+          change({ type: "draft", text });
+          if (text.trim()) (client.current ??= createCreationProposalClient()).warm();
+        }} onKeyDown={event => event.stopPropagation()} />
       {state.instance ? <button type="button" onClick={() => change({ type: "selection", definition: null })}>Start another build</button>
         : <button className={styles.primary} type="submit" disabled={!state.draft.trim() || !state.workerIds.length || planning || committing}><Sparkles size={16} aria-hidden="true" />{planning ? "Working…" : "Preview"}</button>}
     </form>

@@ -6,6 +6,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
+import { writeGroundBounce } from "./wilds-cloud-light";
 import { radioPulse } from "./wildz-radio-signal";
 import { seedLight, createSparkleUniforms, placePollen, pollenOrigin, twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
@@ -60,7 +61,7 @@ function initializeSunShadow(light: THREE.DirectionalLight | null) {
 }
 
 export function WildsAtmosphere({
-  dust, floorY = 0,
+  dust, floorY = 0, waterSurfaceY,
   room,
   celestialKey,
   encounter,
@@ -76,6 +77,7 @@ export function WildsAtmosphere({
 }: {
   dust?: React.RefObject<THREE.ShaderMaterial | null>;
   floorY?: number;
+  waterSurfaceY: number;
   room?: React.RefObject<number>;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   encounter: PlayState["encounter"];
@@ -98,9 +100,9 @@ export function WildsAtmosphere({
   const skyLight = useMemo(() => new THREE.Color("#d8e8e5")
     .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .51)
     .getStyle(), [expression.sky.tint, expression.night.amount]);
-  const groundLight = useMemo(() => new THREE.Color("#988667")
-    .lerp(new THREE.Color("#344956"), expression.night.amount)
-    .getStyle(), [expression.night.amount]);
+  const hemisphere = useRef<THREE.HemisphereLight>(null);
+  const groundLight = useMemo(() => new THREE.Color("#988667"), []);
+  const bounce = useMemo(() => new THREE.Color(), []);
   // Keep a soft front fill and let it favor the shadow side as the sun travels. Ease through dusk
   // instead of switching the entire scene to blue at a single threshold.
   const fillColor = useMemo(() => new THREE.Color("#eef4ff")
@@ -121,7 +123,12 @@ export function WildsAtmosphere({
     below.current=interior;
   },[interior,qualityProfile.reducedMotion]);
   useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
-  useFrame((_,delta) => {
+  useFrame(({scene},delta) => {
+    if (!interior && hemisphere.current) {
+      const weather = wildsFieldForScene(scene)?.weather;
+      writeGroundBounce(bounce, floorY - waterSurfaceY, weather?.precipitation ?? 0, !!weather?.snow, expression.night.amount);
+      hemisphere.current.groundColor.lerp(bounce, 1 - Math.exp(-6 * delta));
+    }
     if(interior && readability.motionScale)radioPulse(delta,false);
     const mix = room?.current ?? 0;
     if (interior || !fill.current || (!emerging.current && mix === previous.current)) return;
@@ -135,7 +142,7 @@ export function WildsAtmosphere({
   // sides of a doorway. Block sunlight and stop shadow-map work below ground.
   return (
     <group name={interior ? "cave-local-lighting" : `verdant-atmosphere-${biome.weather}`}>
-      <hemisphereLight color={interior ? crossing ? "#a5ded2" : "#fae5c8" : skyLight} groundColor={interior ? crossing ? "#6c6655" : "#a78979" : groundLight} intensity={interior ? (caveLight ? .85 : crossing ? .68 : .012) : (expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
+      <hemisphereLight ref={hemisphere} color={interior ? crossing ? "#a5ded2" : "#fae5c8" : skyLight} groundColor={interior ? crossing ? "#6c6655" : "#a78979" : groundLight} intensity={interior ? (caveLight ? .85 : crossing ? .68 : .012) : (expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
       <directionalLight
         castShadow
         ref={initializeSunShadow}

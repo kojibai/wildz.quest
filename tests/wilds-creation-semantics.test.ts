@@ -217,3 +217,22 @@ test('selected doorway dimensions resize its frame only, and a later chest sits 
   assert.equal(chest.pose.position.y, next.nodes[0].shape.thickness);
   assert.ok(chest.pose.position.x > 0 && chest.pose.position.z > 0);
 });
+
+test('rough speech preserves material, dimensions, detail, supported functions and exclusions', () => {
+  for (const [rough, clean] of [
+    ['buidl a realisitc tmiber cbain six by four by three w/ a bed w/o stroage',
+      'build a realistic timber cabin 6 x 4 x 3 with a bed without storage'],
+    ['uh a stnoe cotage w/ timbber trim and a bed i dont want a chset',
+      'a stone cottage with timber trim and a bed without a chest'],
+    ['pavillion w/ slattted roof', 'pavilion with slatted roof'],
+    ['a taable and two chiarS beside the table', 'a table and two chairs beside the table'],
+  ]) {
+    const definition = design(rough);
+    assert.deepEqual(definition.nodes, design(clean).nodes);
+    const result = compileCreation(definition, context);
+    assert.equal(result.status, 'ready', JSON.stringify(result.status === 'blocked' && result.blockers));
+  }
+  assert.throws(() => design('a cabn w/ a bed witout a bed'), /both requests and excludes/);
+  assert.throws(() => design('a galss huse'), /registered creation materials/);
+  assert.throws(() => design('a hose'), /supported local intent/);
+});

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  compassScale,
   compassTrackMotion,
   headingRadiansToDegrees,
   projectWorldHeadingCompass,
@@ -81,4 +82,14 @@ test("reference HUD mounts the real heading compass and reserves a collision-saf
   assert.match(css, /\.wildz-app \.wilds-search-reticle\s*\{[^}]*top:\s*calc\(104px \+ var\(--wildz-stage-safe-top\)\)/s);
   assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.wildz-app \.wilds-search-reticle\s*\{[^}]*top:\s*calc\(164px \+ var\(--wildz-stage-safe-top\)\)/s);
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]*\.wildz-app \.wilds-search-reticle\s*\{[^}]*top:\s*calc\(148px \+ var\(--wildz-stage-safe-top\)\)/s);
+});
+
+test("the continuously translated scale matches each visible tick across north", () => {
+  for (let i = 0; i <= 3600; i++) {
+    const point = { heading: i*Math.PI/1800, x: 0, z: 0, landmarks: [] };
+    const { degrees, ticks } = projectWorldHeadingCompass(point);
+    const visible = compassScale.filter(t => Math.abs(t.slot - degrees) <= 60);
+    assert.deepEqual(visible.map(t => [t.label, t.slot - degrees]), ticks.map(t => [t.label, t.offsetDegrees]));
+    assert.equal(projectWorldHeadingCompass(point, false).ticks.length, 0);
+  }
 });

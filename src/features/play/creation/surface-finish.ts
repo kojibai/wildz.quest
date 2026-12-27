@@ -74,7 +74,7 @@ export function creationSurfaceAttributes(chunk: Pick<CreationChunk,'positions'|
 // Reuse the standard lighting, shadows, roughness and tangent normal maps.
 // Metric joinery and mortar fade below pixel scale without an overlay mesh.
 export function applyCreationFinish(material:MeshStandardMaterial,surface:'timber'|'stone'|'hay'){
-  material.customProgramCacheKey=()=> 'wildz-finish-v1-'+surface;
+  material.customProgramCacheKey=()=> 'wildz-finish-v2-'+surface;
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute vec4 finish; varying vec4 vFinish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -105,6 +105,19 @@ const timber=`
     float frame = 1.0-smoothstep(-pixelSize,pixelSize,frameDist);
     float joint = 1.0-smoothstep(0.0,0.012+pixelSize,abs(frameDist));
     float peg = 1.0-smoothstep(0.011,0.016+pixelSize,length(border-vec2(0.048,0.062)));
+    // Recess the board joints only inside the frame. A narrow return on
+    // one side catches light, fading out before boards become subpixel.
+    float board = localFace.y / 0.15;
+    #ifdef USE_MAP
+      // Twelve courses per 1.8m repeat. Grain and seams stay continuous
+      // across the separate wall panels above and beside the doorway.
+      board = vMapUv.y * 12.0;
+    #endif
+    float across = fract(board) * 0.15;
+    float groove = 1.0 - smoothstep(0.001,0.005+pixelSize,min(across,0.15-across));
+    float lip = 1.0 - smoothstep(0.0,0.004+pixelSize,abs(across-0.009));
+    float tone = fract(floor(board)*0.61803)-0.5;
+    diffuseColor.rgb *= 1.0 + (1.0-frame)*detail*(0.12*tone+0.09*lip-0.29*groove);
     float shade = smoothstep(0.0,0.28,border.y);
     diffuseColor.rgb *= mix(vec3(1.35,1.29,1.12),vec3(0.50,0.44,0.38),frame)
       * (0.70+0.30*shade) * (1.0-detail*(0.4*joint+0.67*peg));
@@ -119,7 +132,8 @@ const stone=`
     vec2 gap = (0.5-abs(fract(course)-0.5))*vec2(0.62,0.29);
     float seam = 1.0-smoothstep(0.004,0.013+pixelSize,min(gap.x,gap.y));
     float tint = fract(dot(floor(course),vec2(0.371,0.719)));
-    diffuseColor.rgb *= vec3(0.59,0.63,0.65) * (1.0+detail*(0.26*(tint-0.5)-0.48*seam));
+    float ridge = 1.0-smoothstep(0.014,0.033+pixelSize,0.29*(1.0-fract(course.y)));
+    diffuseColor.rgb *= vec3(0.59,0.63,0.65) * (1.0+detail*(0.26*(tint-0.5)-0.48*seam+0.13*(1.0-seam)*ridge));
   }
 `;
 const hay=`

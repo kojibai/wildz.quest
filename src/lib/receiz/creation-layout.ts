@@ -104,6 +104,12 @@ function expandClause(clause: string): Part[] {
 function fitSeating(parts: Part[]) {
   const table = parts.find((p) => p.kind === 'table');
   if (!table) return;
+  // These relations name the table without choosing a side. Use its facing
+  // seating rows so multiple chairs do not all land at the same offset.
+  for (const part of parts) {
+    if (part.kind === 'chair' && part.reference === 'table' &&
+        (part.direction === 'beside' || part.direction === 'next to')) part.direction = undefined;
+  }
   const places = seating.exec(table.text)?.[1];
   let chairs = parts.find((p) => p.kind === 'chair' && !p.direction);
   if (places) {

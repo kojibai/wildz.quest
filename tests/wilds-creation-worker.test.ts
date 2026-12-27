@@ -20,3 +20,18 @@ test('a completed preview keeps its worker warm across placement and budget chan
  assert.equal(starts,1);assert.equal(stops,0);
  client.close();assert.equal(stops,1);
 });
+
+test('preparing a compiler posts no draft and recovers if speculative startup fails', async () => {
+ let made=0, posts=0, stops=0;
+ const worker: CreationWorkerPort = {onmessage:null,onerror:null,terminate(){stops++;},postMessage(){posts++;}};
+ const client=createCreationWorkerClient(()=>{made++;return worker;});
+ client.warm();client.warm();
+ assert.deepEqual([made,posts],[1,0]);
+ worker.onerror?.({});
+ const result=client.compile('retry',creationDefinitionFixture(),creationContextFixture());
+ assert.deepEqual([made,posts,stops],[2,1,1]);
+ client.cancel('retry');
+ assert.equal((await result).status,'blocked');
+ client.close();client.warm();
+ assert.equal(made,2);
+});

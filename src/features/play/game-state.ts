@@ -1261,6 +1261,10 @@ export function discoveredCards(state: PlayState) {
   return creatureCards.filter((card) => state.discoveredCardIds.includes(card.id));
 }
 
+export function discoveryRangeMessage(card: Pick<CreatureCard, "name">) {
+  return `${card.name} is within discovery range.`;
+}
+
 export function nearestCreature(state: Pick<PlayState, "player">) {
   let nearest: { card: CreatureCard; distance: number } | undefined;
   for (const card of nearbyCreatureCards(state.player)) {
@@ -2783,7 +2787,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
           : movement.traversalMode === "climb" && leader
             ? `Climbing with ${leader.manifest.name}.`
             : nearest && nearest.distance <= 1.25
-        ? `${nearest.card.name} is within discovery range.`
+        ? discoveryRangeMessage(nearest.card)
         : "Explore the wilds and look for companion signals.";
 
     const moved: PlayState = {

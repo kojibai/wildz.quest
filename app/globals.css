@@ -15070,7 +15070,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wildz-minimap:focus-visible { outline: 3px solid #fff2a8; outline-offset: 3px; }
 .wildz-minimap canvas { width: 100%; height: 100%; }
 .wildz-minimap-heading { position: absolute; top: 52%; left: 50%; color: #fff; font-size: 27px; text-shadow: 0 2px 3px rgba(0,0,0,.5); transform-origin: 50% 60%; }
-.wildz-minimap > b { position: absolute; right: 15%; bottom: 9%; padding: 3px 7px; border-radius: 8px; color: #fff; background: rgba(18, 31, 27, .66); font-size: 8px; }
 
 .wildz-dpad {
   position: absolute;
@@ -15494,7 +15493,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   .wildz-mission-chip small { margin-top: 3px; font-size: 6px; }
   .wildz-minimap { top: calc(116px + var(--wildz-stage-safe-top)); width: 88px; border-width: 2px; box-shadow: 0 8px 20px rgba(18, 50, 39, .22); }
   .wildz-minimap-heading { font-size: 20px; }
-  .wildz-minimap > b { right: 10%; padding: 2px 5px; font-size: 6px; }
   .wildz-context-button { right: 5vw; bottom: 17px; width: 62px; }
   .wildz-dpad { bottom: 14px; width: 120px; }
   .wildz-social-deck,

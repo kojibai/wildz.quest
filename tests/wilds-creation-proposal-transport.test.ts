@@ -177,3 +177,28 @@ test("creation resolves the unchanged membership evidence only for requested wor
  assert.deepEqual(evidence.cards, [card]);
  assert.deepEqual(structuredClone(evidence).cardAdmissions, { [card.id]: { selected: true } });
 });
+
+test('typing warms one empty proposal worker, successful revisions reuse it, cancellation discards it',async()=>{
+ let made=0,terminated=0,sent=0;
+ const port:CreationProposalWorkerPort={onmessage:null,onerror:null,postMessage(){sent++;},terminate(){terminated++;}};
+ const client=createCreationProposalClient(()=>{made++;return port;});
+ assert.equal(made,0);
+ client.warm();client.warm();
+ assert.equal(made,1);assert.equal(sent,0);
+ const evidence={cards:[card],cardAdmissions:{},lots:[]};
+ const abort=new AbortController();
+ for(const requestId of ['first','second']){
+  const input={...request(),requestId};
+  const pending=client.propose(input,evidence,abort.signal);
+  const proposal=proposeLocalCreation(input,abort.signal);
+  port.onmessage?.({data:{requestId,result:{status:'proposed',proposal}}});
+  assert.equal(await pending,proposal);
+ }
+ assert.equal(made,1);assert.equal(sent,2);assert.equal(terminated,0);
+ const third=client.propose(request(),evidence,abort.signal);
+ abort.abort();
+ await assert.rejects(third,{name:'AbortError'});
+ assert.equal(terminated,1);
+ client.warm();client.close();client.warm();
+ assert.equal(made,2);assert.equal(terminated,2);
+});
