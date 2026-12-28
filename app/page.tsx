@@ -25,7 +25,7 @@ const structuredData = {
       description: WILDZ_PRODUCT.description,
       image: `${WILDZ_PRODUCT.origin}${WILDZ_PRODUCT.discoveryImage}`,
       applicationCategory: "GameApplication",
-      softwareVersion: "13.0.0",
+      softwareVersion: "14.0.0",
       applicationSubCategory: "Creature collecting adventure game",
       operatingSystem: "Any modern web browser",
       browserRequirements: "Requires JavaScript, WebGL, and a modern browser",

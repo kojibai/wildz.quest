@@ -1,0 +1,162 @@
+{
+  "name": "Wildz",
+  "version": "14.0.0",
+  "title": "Worldmakers",
+  "date": "2026-12-28",
+  "previous": "13.0.0",
+  "platforms": [
+    "Mobile browser",
+    "Desktop browser"
+  ],
+  "requires": "WebGL",
+  "play": "https://wildz.quest/",
+  "release": "https://wildz.quest/guide/wildz-14",
+  "tryBuilder": "https://wildz.quest/guide/wildz-14#lab",
+  "summary": "An unbounded 3D creature adventure in a browser. Raise a crew, fight in the field and describe a home that becomes a measured, buildable plan in the game.",
+  "film": {
+    "title": "Why Here?",
+    "durationSeconds": 81,
+    "width": 1600,
+    "height": 720,
+    "fps": 24,
+    "language": "en",
+    "production": "Wildz gameplay with staged test explorers, measured workshop graphics, synthesized dialogue and an original score"
+  },
+  "systems": [
+    "AI companions with local text and optional installed voice",
+    "Creature collection and families",
+    "Open-world combat and duels",
+    "Climbing, swimming, flight, teleportation and Dream Flight",
+    "Multiplayer, races and Lantern 21",
+    "Local design compiler and workshop exports",
+    "Home, farming and animal care",
+    "Studio and wardrobe",
+    "Wildz Radio",
+    "Atlas and field journal sharing",
+    "Vault gifts and portable saves"
+  ],
+  "architecture": {
+    "receiz": "132.0.0",
+    "operations": 60,
+    "ruleset": "127.0.0",
+    "authority": "Locally held sealed object and verified carried continuity",
+    "notes": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/receiz-v132-integration.md"
+  },
+  "docs": {
+    "release": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v14.0.0.md",
+    "press": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v14.0.0-press.md",
+    "method": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v14.0.0-qualification.md",
+    "ledger": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v14.0.0-ledger.md"
+  },
+  "measurements": [
+    {
+      "scope": "14.0.0 local compiler study. Synthetic crew. Six draft plans. Address separation, not rendering precision.",
+      "remoteRegionDigits": 301,
+      "separationMicrometres": 1,
+      "results": [
+        {
+          "name": "cabin",
+          "components": 42,
+          "flatContacts": 77,
+          "profiles": 20,
+          "stages": 6,
+          "overlaps": 0,
+          "withoutFlatContactBelow": [
+            "P0008",
+            "P0024",
+            "P0027"
+          ]
+        },
+        {
+          "name": "pavilion",
+          "components": 28,
+          "flatContacts": 36,
+          "profiles": 11,
+          "stages": 6,
+          "overlaps": 0,
+          "withoutFlatContactBelow": [
+            "P0020",
+            "P0024",
+            "P0028"
+          ]
+        }
+      ],
+      "source": "https://wildz.quest/releases/v14/study.json"
+    },
+    {
+      "scope": "13.0.0 local browser test",
+      "coordinateDigits": 41,
+      "separationMetres": 0.5,
+      "source": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v13.0.0-qualification.md"
+    },
+    {
+      "scope": "13.0.0 synthetic Vault test",
+      "verifiedCardsInStreamedPng": 1048576,
+      "separateOrdinaryImport": 50001,
+      "source": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v13.0.0-qualification.md"
+    },
+    {
+      "scope": "13.0.0 simulation",
+      "simulatedExplorers": 250000,
+      "partnerChecks": 500000,
+      "missingPartners": 0,
+      "source": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/v13.0.0-qualification.md"
+    },
+    {
+      "scope": "Receiz 132 local browser integration tests",
+      "offlineReopenCards": 1000,
+      "browsers": [
+        "Chrome",
+        "WebKit"
+      ],
+      "source": "https://github.com/kojibai/wildz.quest/blob/v14.0.0/docs/release/receiz-v132-integration.md"
+    }
+  ],
+  "assets": [
+    {
+      "url": "https://wildz.quest/films/why-here.mp4",
+      "bytes": 38462486,
+      "sha256": "34c396af11827dedb026edd6386fd3a818dfc177a842bee04d0d2b42c3299051"
+    },
+    {
+      "url": "https://wildz.quest/films/why-here.en.vtt",
+      "bytes": 1590,
+      "sha256": "26c1398f300d2df31f3e6f0eea356e34888c494235108df9cdaeb951cd65d35a"
+    },
+    {
+      "url": "https://wildz.quest/films/why-here.webp",
+      "bytes": 182810,
+      "sha256": "b50fe32322ddc1d447e1b9996d6a00a93e8503b3de152b104fdada75beef88ff"
+    },
+    {
+      "url": "https://wildz.quest/social/wildz-14.jpg",
+      "bytes": 175551,
+      "sha256": "f664115dd3eb8c66605ee8c00a772d01f2cebe35a491be21519a5a7b8afde4b5"
+    },
+    {
+      "url": "https://wildz.quest/releases/v14/Wildz-14-Press-Kit.pdf",
+      "bytes": 1696053,
+      "sha256": "12e26f82a3f4897c58d30f6d69530edaf594fc82472fd9c0dd8d29cd63616938"
+    },
+    {
+      "url": "https://wildz.quest/releases/v14/stills.zip",
+      "bytes": 1249237,
+      "sha256": "14df8049d773c71f8b2f86c8a14106d67d4b0e17f8b80560ae42021028f43af5"
+    },
+    {
+      "url": "https://wildz.quest/releases/v14/study.json",
+      "bytes": 55261,
+      "sha256": "18e831961b0fc345b367d9d6cd2c21ae3148b21ec1d69513e807fc811160688d"
+    },
+    {
+      "url": "https://wildz.quest/releases/v14/cabin.zip",
+      "bytes": 40156,
+      "sha256": "0b0d4e1ac4fe495f7a2637f6298a36673fad819fc1e9d70e47985fcc36c74cd2"
+    },
+    {
+      "url": "https://wildz.quest/releases/v14/pavilion.zip",
+      "bytes": 22860,
+      "sha256": "6cb2c81df896bc8c1eb15bbc870874d286c3e35deeaec3b93e58fab651eb3004"
+    }
+  ]
+}

@@ -1,14 +1,16 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="public/brand/wildz-wordmark.svg"><img src="public/brand/wildz-mark.svg" alt="Wildz" height="50"></picture>
 
-**Wildz 13 · Unbounded**
+**Wildz 14 · Worldmakers**
 
-The old map covered **a trillion square kilometres**. We removed the edge. Build a neighborhood past the old boundary. Video call your creature on the walk home. Lose signal and keep chatting by text. Tap your sleeping explorer to fly together in a dream.
+**A world with no last region. A front door you can measure. All in a browser.**
 
-[One Vault PNG carried 1,048,576 synthetic creature cards](docs/release/v13.0.0-qualification.md). A separate process reopened the file and verified every one.
+Find a creature that remembers you. Dive together, fight in the open, fly over the falls. Pick a spot and tell your crew what home looks like. Wildz turns one sentence into a stone cabin with a covered porch, a working doorway and two planters. Take the drawings with you.
 
-[**Play free in your browser**](https://wildz.quest/) · [What’s new in Wildz 13](docs/release/v13.0.0.md) · [Explorer’s guide](https://wildz.quest/guide) · [Release history](CHANGELOG.md)
+[**Play free**](https://wildz.quest/) · [**Watch Why Here?** · 81 s](https://wildz.quest/guide/wildz-14#trailer) · [**Try the Builder**](https://wildz.quest/guide/wildz-14#lab) · [**PDF press kit**](public/releases/v14/Wildz-14-Press-Kit.pdf)
 
-![Wildz key art of an explorer and companion above the falls, beside the creature’s card](public/social/wildz-living-creatures-discover.webp)
+[![Wildz 14 Worldmakers. An unbounded world inside a browser.](public/social/wildz-14.jpg)](https://wildz.quest/guide/wildz-14)
+
+[Launch materials & film](public/releases/v14/README.md) · [Full release](docs/release/v14.0.0.md) · [Engineering](docs/release/v14.0.0-qualification.md) · [Machine-readable facts](public/releases/v14/release.json) · [Explorer’s guide](https://wildz.quest/guide) · [History](CHANGELOG.md)
 
 Wildz is an open-source 3D creature collecting game for mobile and desktop browsers. Its AI companions draw on inherited traits, local conditions and shared memories. You can speak on the move, open a face-to-face call or type. Build with your crew, care for roaming creatures and trade verified cards. The game extends the [Receiz Commerce Kit](https://github.com/kojibai/Receiz-commerce) into a persistent world.
 
@@ -172,7 +174,7 @@ V121 exposes direct bearer transfer preview, instrument issue, inspection, claim
 
 ## Release status
 
-Wildz **13.0.0** uses installed worker `v13.0.0-r1` and the coordinated Receiz `132.0.0` toolchain. See the [release notes](docs/release/v13.0.0.md), [complete source ledger](docs/release/v13.0.0-ledger.md), [test results and limits](docs/release/v13.0.0-qualification.md) and [v132 integration record](docs/release/receiz-v132-integration.md).
+Wildz **14.0.0** uses installed worker `v14.0.0-r1` and the coordinated Receiz `132.0.0` toolchain. See the [release notes](docs/release/v14.0.0.md), [complete source ledger](docs/release/v14.0.0-ledger.md), [test results and limits](docs/release/v14.0.0-qualification.md) and [v132 integration record](docs/release/receiz-v132-integration.md).
 
 Read the [v12.0.0 release notes](docs/release/v12.0.0.md), [v11.0.0 release notes and complete source ledger](docs/release/v11.0.0.md), [v10.1.0 release notes and complete post-v10.0.0 commit ledger](docs/release/v10.1.0.md), [v10.0.0 release recap](docs/release/v10.0.0.md), [v128 integration evidence](docs/release/receiz-v128-integration.md), [game-image verification boundaries](docs/game-image-export-verification.md), and [changelog](CHANGELOG.md).
 

@@ -4,7 +4,18 @@ All notable changes to Wildz are documented here. Wildz uses semantic versioning
 
 ## [Unreleased]
 
-- Upgrade the Receiz SDK, MCP server and AI skills together to 131.0.0. Keep the v130 application contract readable and preserve existing signed files and device custody.
+## [14.0.0] - 2026-12-28
+
+**Worldmakers** · [Film and press kit](public/releases/v14/README.md) · [Release notes](docs/release/v14.0.0.md) · [110 development commits](docs/release/v14.0.0-ledger.md) · [Engineering results](docs/release/v14.0.0-qualification.md)
+
+- Describe multi-object builds with dimensions, relative placement, material choices and exclusions. Fit openings, supports and furniture. Review a local preview, assign complementary creatures and use eligible held supplies offline.
+- Export measured sheets, full-scale 3MF assemblies, part and profile schedules, nominal DXF outlines, flat contact scans and individual interface drawings. Explore two downloadable models and run the local planner from the [release page](https://wildz.quest/guide/wildz-14).
+- Fight in the field against wild creatures and other explorers. Time footwork and throws, review wins and losses and open held battle evidence.
+- Find mountain islands, navigate underground, save Home and personal places, teleport with an eligible companion, and share maps and selected field journal editions nearby.
+- Give companions individual interests, richer recall and reusable local voices. Tune Wildz Radio, follow timed lyrics and keep the song position with a private memory.
+- Give eligible creatures from the Vault. Recover verified transfers, appearance and family history on restore. Improve large profile previews and resume Studio checkouts with explicit funding consent.
+- Refine water, wind, foliage, shadows, planted feet, swimming and underwater dialogue. Reduce redundant renderer, HUD, audio, save, capture, material and restoration work.
+- Advance through Receiz 131 to the coordinated 132.0.0 SDK, MCP server and AI skills. Observe held continuity without issuing display ticks. Preserve existing signed files, history and device custody.
 
 ## [13.0.0] - 2026-12-18
 

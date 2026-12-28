@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep binary press documents intact across checkouts.
+public/releases/**/*.pdf binary

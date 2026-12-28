@@ -1,0 +1,2605 @@
+{
+  "release": "Wildz 14.0.0",
+  "title": "Worldmakers",
+  "url": "https://wildz.quest/guide/wildz-14",
+  "scope": "Local compiler study with synthetic crew and resources. Design review only. No placement, structural certification or sealed Original.",
+  "reproduce": "pnpm test && node scripts/worldmakers-study.mjs",
+  "units": "Component centers, contact centers and sizes in local millimetres, X Y Z with Y up. Contact areas in square millimetres.",
+  "comparison": "Each verified plan survived structured cloning across the worker boundary format. The near, far and far plus one micrometre addresses gave distinct plan digests and identical local parts, contacts and resource counts.",
+  "regionMetres": 24,
+  "remoteRegionDigits": 301,
+  "displacementMicrometres": 1,
+  "designs": [
+    {
+      "name": "cabin",
+      "prompt": "Build a realistic stone cabin 6 x 5 x 3 with timber trim, a covered timber porch and two planters flanking the entrance, no storage",
+      "filename": "cabin.zip",
+      "sha256": "0b0d4e1ac4fe495f7a2637f6298a36673fad819fc1e9d70e47985fcc36c74cd2",
+      "designNodes": 35,
+      "stages": 6,
+      "resources": {
+        "stone": 26,
+        "timber": 4
+      },
+      "work": 108,
+      "components": 42,
+      "flatContacts": 77,
+      "profiles": 20,
+      "overlaps": 0,
+      "withoutFlatContactBelow": [
+        "P0008",
+        "P0024",
+        "P0027"
+      ],
+      "samples": [
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "0",
+            "regionZ": "0",
+            "localX": 16000000,
+            "localZ": 16000000
+          },
+          "draft": "sha256:340a0c40dbfc4869cdc7c9e4079cb17b875c60c8fb638624d0d8d581a45d06d5"
+        },
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "regionZ": "-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "localX": 16000000,
+            "localZ": 16000000
+          },
+          "draft": "sha256:099b1011a73cc2036555a2b5b3b3f4238e36abff0bee6e340477411e754e61f6"
+        },
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "regionZ": "-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "localX": 16000001,
+            "localZ": 16000000
+          },
+          "draft": "sha256:13818b122b5a4eacd5ed8d458da60464d3d5a44ba8b69e3fb50834722b23bed5"
+        }
+      ],
+      "parts": [
+        {
+          "id": "P0001",
+          "label": "room:floor",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            0,
+            50,
+            0
+          ],
+          "size": [
+            6000,
+            100,
+            5000
+          ]
+        },
+        {
+          "id": "P0002",
+          "label": "room:roof",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            0,
+            2950,
+            0
+          ],
+          "size": [
+            6000,
+            100,
+            5000
+          ]
+        },
+        {
+          "id": "P0003",
+          "label": "room:left",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            -2950,
+            1500,
+            0
+          ],
+          "size": [
+            100,
+            2800,
+            5000
+          ]
+        },
+        {
+          "id": "P0004",
+          "label": "room:right",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            2950,
+            1500,
+            0
+          ],
+          "size": [
+            100,
+            2800,
+            5000
+          ]
+        },
+        {
+          "id": "P0005",
+          "label": "room:back",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            0,
+            1500,
+            2450
+          ],
+          "size": [
+            5800,
+            2800,
+            100
+          ]
+        },
+        {
+          "id": "P0006",
+          "label": "room:front:left",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            -1725,
+            1500,
+            -2450
+          ],
+          "size": [
+            2350,
+            2800,
+            100
+          ]
+        },
+        {
+          "id": "P0007",
+          "label": "room:front:right",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            1725,
+            1500,
+            -2450
+          ],
+          "size": [
+            2350,
+            2800,
+            100
+          ]
+        },
+        {
+          "id": "P0008",
+          "label": "room:lintel",
+          "shape": "shell",
+          "material": "stone",
+          "center": [
+            0,
+            2475,
+            -2450
+          ],
+          "size": [
+            1100,
+            850,
+            100
+          ]
+        },
+        {
+          "id": "P0009",
+          "label": "bed-frame:body",
+          "shape": "box",
+          "material": "stone",
+          "center": [
+            -2350,
+            175,
+            1250
+          ],
+          "size": [
+            1000,
+            150,
+            2100
+          ]
+        },
+        {
+          "id": "P0010",
+          "label": "bed:body",
+          "shape": "box",
+          "material": "stone",
+          "center": [
+            -2350,
+            350,
+            1250
+          ],
+          "size": [
+            900,
+            200,
+            2000
+          ]
+        },
+        {
+          "id": "P0011",
+          "label": "pillow:body",
+          "shape": "ellipsoid",
+          "material": "stone",
+          "center": [
+            -2350,
+            495,
+            2000
+          ],
+          "size": [
+            650,
+            90,
+            350
+          ]
+        },
+        {
+          "id": "P0012",
+          "label": "headboard:body",
+          "shape": "box",
+          "material": "stone",
+          "center": [
+            -2350,
+            540,
+            2275
+          ],
+          "size": [
+            1000,
+            580,
+            50
+          ]
+        },
+        {
+          "id": "P0013",
+          "label": "jamb-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -610,
+            1075,
+            -2545
+          ],
+          "size": [
+            120,
+            1950,
+            90
+          ]
+        },
+        {
+          "id": "P0014",
+          "label": "jamb-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            610,
+            1075,
+            -2545
+          ],
+          "size": [
+            120,
+            1950,
+            90
+          ]
+        },
+        {
+          "id": "P0015",
+          "label": "lintel:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2130,
+            -2630
+          ],
+          "size": [
+            1460,
+            160,
+            260
+          ]
+        },
+        {
+          "id": "P0016",
+          "label": "porch:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            50,
+            -3400
+          ],
+          "size": [
+            6000,
+            100,
+            1800
+          ]
+        },
+        {
+          "id": "P0017",
+          "label": "porch-front-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            1400,
+            -4140
+          ],
+          "size": [
+            160,
+            2600,
+            160
+          ]
+        },
+        {
+          "id": "P0018",
+          "label": "porch-front-left-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            2750,
+            -4140
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0019",
+          "label": "porch-front-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            1400,
+            -4140
+          ],
+          "size": [
+            160,
+            2600,
+            160
+          ]
+        },
+        {
+          "id": "P0020",
+          "label": "porch-front-right-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            2750,
+            -4140
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0021",
+          "label": "porch-front-beam:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2860,
+            -4140
+          ],
+          "size": [
+            6000,
+            120,
+            200
+          ]
+        },
+        {
+          "id": "P0022",
+          "label": "porch-left-newel:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            525,
+            -2780
+          ],
+          "size": [
+            100,
+            850,
+            100
+          ]
+        },
+        {
+          "id": "P0023",
+          "label": "porch-left-rail:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            987.5,
+            -3395
+          ],
+          "size": [
+            90,
+            75,
+            1330
+          ]
+        },
+        {
+          "id": "P0024",
+          "label": "porch-left-lower:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            387.5,
+            -3445
+          ],
+          "size": [
+            90,
+            75,
+            1230
+          ]
+        },
+        {
+          "id": "P0025",
+          "label": "porch-right-newel:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            525,
+            -2780
+          ],
+          "size": [
+            100,
+            850,
+            100
+          ]
+        },
+        {
+          "id": "P0026",
+          "label": "porch-right-rail:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            987.5,
+            -3395
+          ],
+          "size": [
+            90,
+            75,
+            1330
+          ]
+        },
+        {
+          "id": "P0027",
+          "label": "porch-right-lower:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            387.5,
+            -3445
+          ],
+          "size": [
+            90,
+            75,
+            1230
+          ]
+        },
+        {
+          "id": "P0028",
+          "label": "porch-roof:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2960,
+            -3490
+          ],
+          "size": [
+            6240,
+            80,
+            1980
+          ]
+        },
+        {
+          "id": "P0029",
+          "label": "garden:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -4120,
+            25,
+            -3300
+          ],
+          "size": [
+            2000,
+            50,
+            2000
+          ]
+        },
+        {
+          "id": "P0030",
+          "label": "garden-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -5080,
+            150,
+            -3300
+          ],
+          "size": [
+            80,
+            200,
+            2000
+          ]
+        },
+        {
+          "id": "P0031",
+          "label": "garden-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -3160,
+            150,
+            -3300
+          ],
+          "size": [
+            80,
+            200,
+            2000
+          ]
+        },
+        {
+          "id": "P0032",
+          "label": "garden-front:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -4120,
+            150,
+            -4260
+          ],
+          "size": [
+            1840,
+            200,
+            80
+          ]
+        },
+        {
+          "id": "P0033",
+          "label": "garden-back:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -4120,
+            150,
+            -2340
+          ],
+          "size": [
+            1840,
+            200,
+            80
+          ]
+        },
+        {
+          "id": "P0034",
+          "label": "rim-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -5080,
+            272.5,
+            -3300
+          ],
+          "size": [
+            120,
+            45,
+            2000
+          ]
+        },
+        {
+          "id": "P0035",
+          "label": "rim-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -3160,
+            272.5,
+            -3300
+          ],
+          "size": [
+            120,
+            45,
+            2000
+          ]
+        },
+        {
+          "id": "P0036",
+          "label": "garden-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            4120,
+            25,
+            -3300
+          ],
+          "size": [
+            2000,
+            50,
+            2000
+          ]
+        },
+        {
+          "id": "P0037",
+          "label": "garden-left-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            3160,
+            150,
+            -3300
+          ],
+          "size": [
+            80,
+            200,
+            2000
+          ]
+        },
+        {
+          "id": "P0038",
+          "label": "garden-right-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            5080,
+            150,
+            -3300
+          ],
+          "size": [
+            80,
+            200,
+            2000
+          ]
+        },
+        {
+          "id": "P0039",
+          "label": "garden-front-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            4120,
+            150,
+            -4260
+          ],
+          "size": [
+            1840,
+            200,
+            80
+          ]
+        },
+        {
+          "id": "P0040",
+          "label": "garden-back-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            4120,
+            150,
+            -2340
+          ],
+          "size": [
+            1840,
+            200,
+            80
+          ]
+        },
+        {
+          "id": "P0041",
+          "label": "rim-left-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            3160,
+            272.5,
+            -3300
+          ],
+          "size": [
+            120,
+            45,
+            2000
+          ]
+        },
+        {
+          "id": "P0042",
+          "label": "rim-right-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            5080,
+            272.5,
+            -3300
+          ],
+          "size": [
+            120,
+            45,
+            2000
+          ]
+        }
+      ],
+      "contacts": [
+        {
+          "a": "P0034",
+          "b": "P0030",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 160000,
+          "center": [
+            -5080,
+            250,
+            -3300
+          ]
+        },
+        {
+          "a": "P0034",
+          "b": "P0032",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1600,
+          "center": [
+            -5030,
+            250,
+            -4260
+          ]
+        },
+        {
+          "a": "P0034",
+          "b": "P0033",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1600,
+          "center": [
+            -5030,
+            250,
+            -2340
+          ]
+        },
+        {
+          "a": "P0029",
+          "b": "P0030",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 160000,
+          "center": [
+            -5080,
+            50,
+            -3300
+          ]
+        },
+        {
+          "a": "P0029",
+          "b": "P0032",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 147200,
+          "center": [
+            -4120,
+            50,
+            -4260
+          ]
+        },
+        {
+          "a": "P0029",
+          "b": "P0033",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 147200,
+          "center": [
+            -4120,
+            50,
+            -2340
+          ]
+        },
+        {
+          "a": "P0029",
+          "b": "P0031",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 160000,
+          "center": [
+            -3160,
+            50,
+            -3300
+          ]
+        },
+        {
+          "a": "P0030",
+          "b": "P0032",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            -5040,
+            150,
+            -4260
+          ]
+        },
+        {
+          "a": "P0030",
+          "b": "P0033",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            -5040,
+            150,
+            -2340
+          ]
+        },
+        {
+          "a": "P0032",
+          "b": "P0035",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 1600,
+          "center": [
+            -3210,
+            250,
+            -4260
+          ]
+        },
+        {
+          "a": "P0032",
+          "b": "P0031",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            -3200,
+            150,
+            -4260
+          ]
+        },
+        {
+          "a": "P0033",
+          "b": "P0035",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 1600,
+          "center": [
+            -3210,
+            250,
+            -2340
+          ]
+        },
+        {
+          "a": "P0033",
+          "b": "P0031",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            -3200,
+            150,
+            -2340
+          ]
+        },
+        {
+          "a": "P0035",
+          "b": "P0031",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 160000,
+          "center": [
+            -3160,
+            250,
+            -3300
+          ]
+        },
+        {
+          "a": "P0028",
+          "b": "P0021",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1200000,
+          "center": [
+            0,
+            2920,
+            -4140
+          ]
+        },
+        {
+          "a": "P0028",
+          "b": "P0002",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 480000,
+          "center": [
+            0,
+            2960,
+            -2500
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0001",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 600000,
+          "center": [
+            0,
+            50,
+            -2500
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0017",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            100,
+            -4140
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0022",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 10000,
+          "center": [
+            -2840,
+            100,
+            -2780
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0013",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 10800,
+          "center": [
+            -610,
+            100,
+            -2545
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0014",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 10800,
+          "center": [
+            610,
+            100,
+            -2545
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0019",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            100,
+            -4140
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0025",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 10000,
+          "center": [
+            2840,
+            100,
+            -2780
+          ]
+        },
+        {
+          "a": "P0021",
+          "b": "P0018",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            -2840,
+            2800,
+            -4140
+          ]
+        },
+        {
+          "a": "P0021",
+          "b": "P0020",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            2840,
+            2800,
+            -4140
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0003",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 500000,
+          "center": [
+            -2950,
+            100,
+            0
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0006",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 235000,
+          "center": [
+            -1725,
+            100,
+            -2450
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0005",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 580000,
+          "center": [
+            0,
+            100,
+            2450
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0009",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 2100000,
+          "center": [
+            -2350,
+            100,
+            1250
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0007",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 235000,
+          "center": [
+            1725,
+            100,
+            -2450
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0004",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 500000,
+          "center": [
+            2950,
+            100,
+            0
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0003",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 500000,
+          "center": [
+            -2950,
+            2900,
+            0
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0006",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 235000,
+          "center": [
+            -1725,
+            2900,
+            -2450
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0005",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 580000,
+          "center": [
+            0,
+            2900,
+            2450
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0008",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 110000,
+          "center": [
+            0,
+            2900,
+            -2450
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0007",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 235000,
+          "center": [
+            1725,
+            2900,
+            -2450
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0004",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 500000,
+          "center": [
+            2950,
+            2900,
+            0
+          ]
+        },
+        {
+          "a": "P0003",
+          "b": "P0006",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 280000,
+          "center": [
+            -2900,
+            1500,
+            -2450
+          ]
+        },
+        {
+          "a": "P0003",
+          "b": "P0005",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 280000,
+          "center": [
+            -2900,
+            1500,
+            2450
+          ]
+        },
+        {
+          "a": "P0018",
+          "b": "P0017",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            2700,
+            -4140
+          ]
+        },
+        {
+          "a": "P0017",
+          "b": "P0024",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 6750,
+          "center": [
+            -2840,
+            387.5,
+            -4060
+          ]
+        },
+        {
+          "a": "P0017",
+          "b": "P0023",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 6750,
+          "center": [
+            -2840,
+            987.5,
+            -4060
+          ]
+        },
+        {
+          "a": "P0006",
+          "b": "P0015",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 28800,
+          "center": [
+            -640,
+            2130,
+            -2500
+          ]
+        },
+        {
+          "a": "P0006",
+          "b": "P0013",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 234000,
+          "center": [
+            -610,
+            1075,
+            -2500
+          ]
+        },
+        {
+          "a": "P0006",
+          "b": "P0008",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 85000,
+          "center": [
+            -550,
+            2475,
+            -2450
+          ]
+        },
+        {
+          "a": "P0005",
+          "b": "P0004",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 280000,
+          "center": [
+            2900,
+            1500,
+            2450
+          ]
+        },
+        {
+          "a": "P0022",
+          "b": "P0024",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 6750,
+          "center": [
+            -2840,
+            387.5,
+            -2830
+          ]
+        },
+        {
+          "a": "P0022",
+          "b": "P0023",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 9000,
+          "center": [
+            -2840,
+            950,
+            -2780
+          ]
+        },
+        {
+          "a": "P0009",
+          "b": "P0012",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 50000,
+          "center": [
+            -2350,
+            250,
+            2275
+          ]
+        },
+        {
+          "a": "P0009",
+          "b": "P0010",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 1800000,
+          "center": [
+            -2350,
+            250,
+            1250
+          ]
+        },
+        {
+          "a": "P0012",
+          "b": "P0010",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 180000,
+          "center": [
+            -2350,
+            350,
+            2250
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0013",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 10800,
+          "center": [
+            -610,
+            2050,
+            -2545
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0008",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 176000,
+          "center": [
+            0,
+            2130,
+            -2500
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0007",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 28800,
+          "center": [
+            640,
+            2130,
+            -2500
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0014",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 10800,
+          "center": [
+            610,
+            2050,
+            -2545
+          ]
+        },
+        {
+          "a": "P0008",
+          "b": "P0007",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 85000,
+          "center": [
+            550,
+            2475,
+            -2450
+          ]
+        },
+        {
+          "a": "P0007",
+          "b": "P0014",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 234000,
+          "center": [
+            610,
+            1075,
+            -2500
+          ]
+        },
+        {
+          "a": "P0007",
+          "b": "P0004",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 280000,
+          "center": [
+            2900,
+            1500,
+            -2450
+          ]
+        },
+        {
+          "a": "P0020",
+          "b": "P0019",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            2700,
+            -4140
+          ]
+        },
+        {
+          "a": "P0019",
+          "b": "P0027",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 6750,
+          "center": [
+            2840,
+            387.5,
+            -4060
+          ]
+        },
+        {
+          "a": "P0019",
+          "b": "P0026",
+          "faceA": "back",
+          "faceB": "front",
+          "areaMm2": 6750,
+          "center": [
+            2840,
+            987.5,
+            -4060
+          ]
+        },
+        {
+          "a": "P0025",
+          "b": "P0027",
+          "faceA": "front",
+          "faceB": "back",
+          "areaMm2": 6750,
+          "center": [
+            2840,
+            387.5,
+            -2830
+          ]
+        },
+        {
+          "a": "P0025",
+          "b": "P0026",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 9000,
+          "center": [
+            2840,
+            950,
+            -2780
+          ]
+        },
+        {
+          "a": "P0041",
+          "b": "P0037",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 160000,
+          "center": [
+            3160,
+            250,
+            -3300
+          ]
+        },
+        {
+          "a": "P0041",
+          "b": "P0039",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1600,
+          "center": [
+            3210,
+            250,
+            -4260
+          ]
+        },
+        {
+          "a": "P0041",
+          "b": "P0040",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1600,
+          "center": [
+            3210,
+            250,
+            -2340
+          ]
+        },
+        {
+          "a": "P0036",
+          "b": "P0037",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 160000,
+          "center": [
+            3160,
+            50,
+            -3300
+          ]
+        },
+        {
+          "a": "P0036",
+          "b": "P0039",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 147200,
+          "center": [
+            4120,
+            50,
+            -4260
+          ]
+        },
+        {
+          "a": "P0036",
+          "b": "P0040",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 147200,
+          "center": [
+            4120,
+            50,
+            -2340
+          ]
+        },
+        {
+          "a": "P0036",
+          "b": "P0038",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 160000,
+          "center": [
+            5080,
+            50,
+            -3300
+          ]
+        },
+        {
+          "a": "P0037",
+          "b": "P0039",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            3200,
+            150,
+            -4260
+          ]
+        },
+        {
+          "a": "P0037",
+          "b": "P0040",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            3200,
+            150,
+            -2340
+          ]
+        },
+        {
+          "a": "P0039",
+          "b": "P0042",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 1600,
+          "center": [
+            5030,
+            250,
+            -4260
+          ]
+        },
+        {
+          "a": "P0039",
+          "b": "P0038",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            5040,
+            150,
+            -4260
+          ]
+        },
+        {
+          "a": "P0040",
+          "b": "P0042",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 1600,
+          "center": [
+            5030,
+            250,
+            -2340
+          ]
+        },
+        {
+          "a": "P0040",
+          "b": "P0038",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 16000,
+          "center": [
+            5040,
+            150,
+            -2340
+          ]
+        },
+        {
+          "a": "P0042",
+          "b": "P0038",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 160000,
+          "center": [
+            5080,
+            250,
+            -3300
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pavilion",
+      "prompt": "Design a detailed six by five by three metre wooden pavilion with a 2.4 m wide dining table, and two matching benches.",
+      "filename": "pavilion.zip",
+      "sha256": "6cb2c81df896bc8c1eb15bbc870874d286c3e35deeaec3b93e58fab651eb3004",
+      "designNodes": 28,
+      "stages": 6,
+      "resources": {
+        "timber": 8
+      },
+      "work": 15,
+      "components": 28,
+      "flatContacts": 36,
+      "profiles": 11,
+      "overlaps": 0,
+      "withoutFlatContactBelow": [
+        "P0020",
+        "P0024",
+        "P0028"
+      ],
+      "samples": [
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "0",
+            "regionZ": "0",
+            "localX": 16000000,
+            "localZ": 16000000
+          },
+          "draft": "sha256:6887ad3acf97946e27a2fd694156d93d8244a4588733e1f0cf3991e7f00f11ca"
+        },
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "regionZ": "-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "localX": 16000000,
+            "localZ": 16000000
+          },
+          "draft": "sha256:bcf7fb14742335449ababb9c8a0d7fa9e35c3c43fe49402b55f9caba1730cfd1"
+        },
+        {
+          "address": {
+            "worldVersion": 11,
+            "regionX": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "regionZ": "-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "localX": 16000001,
+            "localZ": 16000000
+          },
+          "draft": "sha256:b1c842c65d3ebae5fc4872f7c4ea1d733eb547f371735d172a98f90e41a4cfea"
+        }
+      ],
+      "parts": [
+        {
+          "id": "P0001",
+          "label": "pavilion:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            60,
+            0
+          ],
+          "size": [
+            6000,
+            120,
+            5000
+          ]
+        },
+        {
+          "id": "P0002",
+          "label": "pavilion-front-left-base:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            240,
+            -2340
+          ],
+          "size": [
+            280,
+            240,
+            280
+          ]
+        },
+        {
+          "id": "P0003",
+          "label": "pavilion-front-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            1530,
+            -2340
+          ],
+          "size": [
+            160,
+            2340,
+            160
+          ]
+        },
+        {
+          "id": "P0004",
+          "label": "pavilion-front-left-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            2750,
+            -2340
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0005",
+          "label": "pavilion-front-right-base:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            240,
+            -2340
+          ],
+          "size": [
+            280,
+            240,
+            280
+          ]
+        },
+        {
+          "id": "P0006",
+          "label": "pavilion-front-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            1530,
+            -2340
+          ],
+          "size": [
+            160,
+            2340,
+            160
+          ]
+        },
+        {
+          "id": "P0007",
+          "label": "pavilion-front-right-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            2750,
+            -2340
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0008",
+          "label": "pavilion-front-beam:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2860,
+            -2340
+          ],
+          "size": [
+            6000,
+            120,
+            200
+          ]
+        },
+        {
+          "id": "P0009",
+          "label": "pavilion-rear-left-base:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            240,
+            2340
+          ],
+          "size": [
+            280,
+            240,
+            280
+          ]
+        },
+        {
+          "id": "P0010",
+          "label": "pavilion-rear-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            1530,
+            2340
+          ],
+          "size": [
+            160,
+            2340,
+            160
+          ]
+        },
+        {
+          "id": "P0011",
+          "label": "pavilion-rear-left-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -2840,
+            2750,
+            2340
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0012",
+          "label": "pavilion-rear-right-base:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            240,
+            2340
+          ],
+          "size": [
+            280,
+            240,
+            280
+          ]
+        },
+        {
+          "id": "P0013",
+          "label": "pavilion-rear-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            1530,
+            2340
+          ],
+          "size": [
+            160,
+            2340,
+            160
+          ]
+        },
+        {
+          "id": "P0014",
+          "label": "pavilion-rear-right-cap:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            2840,
+            2750,
+            2340
+          ],
+          "size": [
+            240,
+            100,
+            240
+          ]
+        },
+        {
+          "id": "P0015",
+          "label": "pavilion-rear-beam:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2860,
+            2340
+          ],
+          "size": [
+            6000,
+            120,
+            200
+          ]
+        },
+        {
+          "id": "P0016",
+          "label": "pavilion-roof:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            2960,
+            0
+          ],
+          "size": [
+            6240,
+            80,
+            5360
+          ]
+        },
+        {
+          "id": "P0017",
+          "label": "table-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -1150,
+            495,
+            0
+          ],
+          "size": [
+            100,
+            750,
+            800
+          ]
+        },
+        {
+          "id": "P0018",
+          "label": "table-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            1150,
+            495,
+            0
+          ],
+          "size": [
+            100,
+            750,
+            800
+          ]
+        },
+        {
+          "id": "P0019",
+          "label": "table:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            910,
+            0
+          ],
+          "size": [
+            2400,
+            80,
+            800
+          ]
+        },
+        {
+          "id": "P0020",
+          "label": "table-stretcher:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            350,
+            0
+          ],
+          "size": [
+            2200,
+            85,
+            80
+          ]
+        },
+        {
+          "id": "P0021",
+          "label": "bench-left:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -1150,
+            345,
+            -855
+          ],
+          "size": [
+            100,
+            450,
+            450
+          ]
+        },
+        {
+          "id": "P0022",
+          "label": "bench-right:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            1150,
+            345,
+            -855
+          ],
+          "size": [
+            100,
+            450,
+            450
+          ]
+        },
+        {
+          "id": "P0023",
+          "label": "bench:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            610,
+            -855
+          ],
+          "size": [
+            2400,
+            80,
+            450
+          ]
+        },
+        {
+          "id": "P0024",
+          "label": "bench-stretcher:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            275,
+            -855
+          ],
+          "size": [
+            2200,
+            85,
+            80
+          ]
+        },
+        {
+          "id": "P0025",
+          "label": "bench-left-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            -1150,
+            345,
+            855
+          ],
+          "size": [
+            100,
+            450,
+            450
+          ]
+        },
+        {
+          "id": "P0026",
+          "label": "bench-right-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            1150,
+            345,
+            855
+          ],
+          "size": [
+            100,
+            450,
+            450
+          ]
+        },
+        {
+          "id": "P0027",
+          "label": "bench-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            610,
+            855
+          ],
+          "size": [
+            2400,
+            80,
+            450
+          ]
+        },
+        {
+          "id": "P0028",
+          "label": "bench-stretcher-2:body",
+          "shape": "box",
+          "material": "timber",
+          "center": [
+            0,
+            275,
+            855
+          ],
+          "size": [
+            2200,
+            85,
+            80
+          ]
+        }
+      ],
+      "contacts": [
+        {
+          "a": "P0016",
+          "b": "P0008",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1200000,
+          "center": [
+            0,
+            2920,
+            -2340
+          ]
+        },
+        {
+          "a": "P0016",
+          "b": "P0015",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 1200000,
+          "center": [
+            0,
+            2920,
+            2340
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0009",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 78400,
+          "center": [
+            -2840,
+            120,
+            2340
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0002",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 78400,
+          "center": [
+            -2840,
+            120,
+            -2340
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0021",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 45000,
+          "center": [
+            -1150,
+            120,
+            -855
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0025",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 45000,
+          "center": [
+            -1150,
+            120,
+            855
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0017",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 80000,
+          "center": [
+            -1150,
+            120,
+            0
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0022",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 45000,
+          "center": [
+            1150,
+            120,
+            -855
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0018",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 80000,
+          "center": [
+            1150,
+            120,
+            0
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0026",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 45000,
+          "center": [
+            1150,
+            120,
+            855
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0005",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 78400,
+          "center": [
+            2840,
+            120,
+            -2340
+          ]
+        },
+        {
+          "a": "P0001",
+          "b": "P0012",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 78400,
+          "center": [
+            2840,
+            120,
+            2340
+          ]
+        },
+        {
+          "a": "P0008",
+          "b": "P0004",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            -2840,
+            2800,
+            -2340
+          ]
+        },
+        {
+          "a": "P0008",
+          "b": "P0007",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            2840,
+            2800,
+            -2340
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0011",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            -2840,
+            2800,
+            2340
+          ]
+        },
+        {
+          "a": "P0015",
+          "b": "P0014",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 48000,
+          "center": [
+            2840,
+            2800,
+            2340
+          ]
+        },
+        {
+          "a": "P0009",
+          "b": "P0010",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            360,
+            2340
+          ]
+        },
+        {
+          "a": "P0002",
+          "b": "P0003",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            360,
+            -2340
+          ]
+        },
+        {
+          "a": "P0011",
+          "b": "P0010",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            2700,
+            2340
+          ]
+        },
+        {
+          "a": "P0004",
+          "b": "P0003",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            -2840,
+            2700,
+            -2340
+          ]
+        },
+        {
+          "a": "P0023",
+          "b": "P0021",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 45000,
+          "center": [
+            -1150,
+            570,
+            -855
+          ]
+        },
+        {
+          "a": "P0023",
+          "b": "P0022",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 45000,
+          "center": [
+            1150,
+            570,
+            -855
+          ]
+        },
+        {
+          "a": "P0021",
+          "b": "P0024",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            -1100,
+            275,
+            -855
+          ]
+        },
+        {
+          "a": "P0019",
+          "b": "P0017",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 80000,
+          "center": [
+            -1150,
+            870,
+            0
+          ]
+        },
+        {
+          "a": "P0019",
+          "b": "P0018",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 80000,
+          "center": [
+            1150,
+            870,
+            0
+          ]
+        },
+        {
+          "a": "P0025",
+          "b": "P0027",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 45000,
+          "center": [
+            -1150,
+            570,
+            855
+          ]
+        },
+        {
+          "a": "P0025",
+          "b": "P0028",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            -1100,
+            275,
+            855
+          ]
+        },
+        {
+          "a": "P0027",
+          "b": "P0026",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 45000,
+          "center": [
+            1150,
+            570,
+            855
+          ]
+        },
+        {
+          "a": "P0017",
+          "b": "P0020",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            -1100,
+            350,
+            0
+          ]
+        },
+        {
+          "a": "P0024",
+          "b": "P0022",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            1100,
+            275,
+            -855
+          ]
+        },
+        {
+          "a": "P0020",
+          "b": "P0018",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            1100,
+            350,
+            0
+          ]
+        },
+        {
+          "a": "P0028",
+          "b": "P0026",
+          "faceA": "right",
+          "faceB": "left",
+          "areaMm2": 6800,
+          "center": [
+            1100,
+            275,
+            855
+          ]
+        },
+        {
+          "a": "P0005",
+          "b": "P0006",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            360,
+            -2340
+          ]
+        },
+        {
+          "a": "P0012",
+          "b": "P0013",
+          "faceA": "top",
+          "faceB": "base",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            360,
+            2340
+          ]
+        },
+        {
+          "a": "P0007",
+          "b": "P0006",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            2700,
+            -2340
+          ]
+        },
+        {
+          "a": "P0014",
+          "b": "P0013",
+          "faceA": "base",
+          "faceB": "top",
+          "areaMm2": 25600,
+          "center": [
+            2840,
+            2700,
+            2340
+          ]
+        }
+      ]
+    }
+  ]
+}

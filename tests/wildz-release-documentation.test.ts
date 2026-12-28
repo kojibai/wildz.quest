@@ -21,7 +21,7 @@ test("Wildz current release doctrine names the exact Receiz v132 toolchain", () 
     mcp
   };
 
-  assert.equal(pkg.version, "13.0.0");
+  assert.equal(pkg.version, "14.0.0");
   assert.equal(pkg.dependencies?.["@receiz/sdk"], "132.0.0");
   assert.equal(pkg.devDependencies?.["@receiz/mcp-server"], "132.0.0");
   assert.equal(pkg.devDependencies?.["@receiz/ai-skills"], "132.0.0");

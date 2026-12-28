@@ -114,11 +114,11 @@ test("discovery routes stay outside gameplay and crawlers can render published p
   }
 });
 
-test("the Wildz 13 announcement is a static guide with a discoverable canonical URL and no gameplay imports", () => {
-  const route = "/guide/wildz-13";
+for (const release of [13, 14]) test(`Wildz ${release} has a static, discoverable announcement without gameplay imports`, () => {
+  const route = "/guide/wildz-" + release;
   const source = readFileSync("app"+route+"/page.tsx", "utf8");
   assert.ok(source.includes('const path = "'+route+'"'));
-  assert.match(source, /publicPageMetadata\(title, description, path\)/);
+  assert.ok(source.includes(release === 14 ? "publicPageMetadata(title, description, path, image)" : "publicPageMetadata(title, description, path)"));
   assert.match(source, /"@type": "Article"/);
   assert.doesNotMatch(source, /["']use client["']|@receiz|features\/play|useEffect|useFrame/);
   for (const file of ["app/sitemap.ts", "app/about/page.tsx", "app/guide/page.tsx"]) {
@@ -126,5 +126,6 @@ test("the Wildz 13 announcement is a static guide with a discoverable canonical 
   }
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   assert.ok(readFileSync("app/page.tsx","utf8").includes('softwareVersion: "'+pkg.version+'"'));
-  assert.ok(source.includes("Version "+pkg.version));
+  assert.ok(source.includes("Version "+release+".0.0"));
+  if (release === 14) assert.equal(pkg.version, "14.0.0");
 });
