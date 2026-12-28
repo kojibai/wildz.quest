@@ -1,7 +1,17 @@
 diff --git a/dist/react-three-fiber.esm.js b/dist/react-three-fiber.esm.js
 --- a/dist/react-three-fiber.esm.js
 +++ b/dist/react-three-fiber.esm.js
-@@ -114 +114,5 @@
+@@ -64 +64,5 @@
+-    if (containerRect.width > 0 && containerRect.height > 0 && canvas) {
++    // The full-screen world and atlas opt into immediate measurement. Use
++    // their mounted bounds once and keep ResizeObserver for later changes.
++    const bounds = !root.current && canvas?.parentElement && resize?.debounce === 0 && resize.scroll === false
++      ? canvas.parentElement.getBoundingClientRect() : containerRect;
++    if (bounds.width > 0 && bounds.height > 0 && canvas) {
+@@ -81 +85 @@
+-          size: containerRect,
++          size: { width: bounds.width, height: bounds.height, top: bounds.top, left: bounds.left },
+@@ -114 +118,5 @@
 -      run();
 +      // A pending renderer can fail after navigation. Only the mounted
 +      // canvas owns that failure and can forward it to its error boundary.
@@ -11,9 +21,44 @@ diff --git a/dist/react-three-fiber.esm.js b/dist/react-three-fiber.esm.js
 diff --git a/dist/events-b389eeca.esm.js b/dist/events-b389eeca.esm.js
 --- a/dist/events-b389eeca.esm.js
 +++ b/dist/events-b389eeca.esm.js
-@@ -15621 +15621,4 @@
+@@ -1159 +1159,2 @@
+-      oldSize = size;
++      const firstBuffer = oldDpr === 0 && viewport.dpr > 0 && gl.isWebGLRenderer && !gl.xr.isPresenting;
++      oldSize = size;
+@@ -1163,3 +1164,11 @@
+-      if (viewport.dpr > 0) gl.setPixelRatio(viewport.dpr);
+-      const updateStyle = typeof HTMLCanvasElement !== 'undefined' && gl.domElement instanceof HTMLCanvasElement;
+-      gl.setSize(size.width, size.height, updateStyle);
++      const updateStyle = typeof HTMLCanvasElement !== 'undefined' && gl.domElement instanceof HTMLCanvasElement;
++      if (firstBuffer && updateStyle) {
++        // setPixelRatio itself calls setSize. Allocate the first WebGL
++        // buffer once at the real display ratio and keep CSS in logical px.
++        gl.setDrawingBufferSize(size.width, size.height, viewport.dpr);
++        gl.domElement.style.width = size.width + 'px';
++        gl.domElement.style.height = size.height + 'px';
++      } else {
++        if (viewport.dpr > 0) gl.setPixelRatio(viewport.dpr);
++        gl.setSize(size.width, size.height, updateStyle);
++      }
+@@ -15621 +15630,4 @@
 -        const customRenderer = typeof glConfig === 'function' ? await glConfig(defaultProps) : glConfig;
 +        const customRenderer = typeof glConfig === 'function' ? await glConfig(defaultProps) : glConfig;
 +        // A concurrent configure can finish while the GPU is recovering.
 +        // Keep its sized camera, scene and event owners on the shared renderer.
 +        if (typeof glConfig === 'function') state = store.getState();
+@@ -15709 +15718,14 @@
+-        state.setSize(size.width, size.height, size.top, size.left);
++        if (!state.viewport.dpr && dpr && gl.isWebGLRenderer && typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement) {
++          // Publish the initial size and ratio together. Never allocate
++          // a temporary 1x drawing buffer before applying the requested DPR.
++          const resolved = calculateDpr(dpr);
++          const bounds = { width: size.width, height: size.height, top: size.top ?? 0, left: size.left ?? 0 };
++          state.set(current => ({
++            size: bounds,
++            viewport: { ...current.viewport, ...current.viewport.getCurrentViewport(current.camera, undefined, bounds),
++              dpr: resolved, initialDpr: current.viewport.initialDpr || resolved }
++          }));
++          state = store.getState();
++        } else {
++          state.setSize(size.width, size.height, size.top, size.left);
++        }

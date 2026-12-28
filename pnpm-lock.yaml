@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   '@react-three/fiber@9.6.1':
-    hash: 84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966
+    hash: 36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9
     path: patches/react-three-fiber@9.6.1.patch
   three-stdlib@2.36.1:
     hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
@@ -36,10 +36,10 @@ importers:
         version: 0.2.89
       '@react-three/drei':
         specifier: ^10.7.7
-        version: 10.7.7(@react-three/fiber@9.6.1(patch_hash=84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d)))(@types/react@19.2.17)(@types/three@0.185.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
+        version: 10.7.7(@react-three/fiber@9.6.1(patch_hash=36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d)))(@types/react@19.2.17)(@types/three@0.185.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
       '@react-three/fiber':
         specifier: ^9.6.1
-        version: 9.6.1(patch_hash=84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
+        version: 9.6.1(patch_hash=36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
       '@receiz/sdk':
         specifier: 131.0.0
         version: 131.0.0(react@19.2.7)
@@ -3036,12 +3036,12 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@react-three/drei@10.7.7(@react-three/fiber@9.6.1(patch_hash=84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d)))(@types/react@19.2.17)(@types/three@0.185.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))':
+  '@react-three/drei@10.7.7(@react-three/fiber@9.6.1(patch_hash=36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d)))(@types/react@19.2.17)(@types/three@0.185.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))':
     dependencies:
       '@babel/runtime': 7.29.7
       '@mediapipe/tasks-vision': 0.10.17
       '@monogrid/gainmap-js': 3.4.0(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
-      '@react-three/fiber': 9.6.1(patch_hash=84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
+      '@react-three/fiber': 9.6.1(patch_hash=36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
       '@use-gesture/react': 10.3.1(react@19.2.7)
       camera-controls: 3.1.2(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))
       cross-env: 7.0.3
@@ -3069,7 +3069,7 @@ snapshots:
       - '@types/three'
       - immer
 
-  '@react-three/fiber@9.6.1(patch_hash=84996b3e772412dbcea120675c9276201046a8926d79cda2accb30c8fe310966)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))':
+  '@react-three/fiber@9.6.1(patch_hash=36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9)(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0(patch_hash=29ac0785e919fc4bddcf0031690645969ad1e4546d1bc54089b5f1b44a4c534d))':
     dependencies:
       '@babel/runtime': 7.29.7
       '@types/webxr': 0.5.24

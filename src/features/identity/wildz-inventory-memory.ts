@@ -27,7 +27,8 @@ export function wildzInventoryMemoryKey(owner: Owner, kind = "inventory") {
   return `${SCHEMA}:${kind}:${encodeURIComponent(owner.keyId)}:${encodeURIComponent(owner.actorId)}`;
 }
 
-function bytes(value: string) { return new TextEncoder().encode(value).buffer; }
+const encoder = new TextEncoder();
+function bytes(value: string) { return encoder.encode(value).buffer; }
 function head(memory: Omit<Memory, "signature">) {
   return bytes(JSON.stringify([memory.schema, memory.verifier, memory.kind, memory.coordinates, memory.keyId, memory.actorId, memory.digest]));
 }

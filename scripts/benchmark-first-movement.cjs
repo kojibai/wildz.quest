@@ -62,6 +62,31 @@ function measureOpening(receipt) {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  const contexts = new Set();
+  const worldCanvases = new WeakSet();
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+    const context = getContext.call(this, type, ...args);
+    if (type === "webgl2" && context && !t.world) {
+      t.context ??= now();
+      if (this.closest(".wilds-canvas-wrap")) worldCanvases.add(this);
+      contexts.add(context);
+      stats.contexts = contexts.size;
+    }
+    return context;
+  };
+  for (const dimension of ["width", "height"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, dimension);
+    Object.defineProperty(HTMLCanvasElement.prototype, dimension, {
+      ...descriptor, set(value) {
+        if (!t.world && worldCanvases.has(this)) {
+          stats.resizes ??= [];
+          stats.resizes.push([dimension, value, now()]);
+        }
+        descriptor.set.call(this, value);
+      }
+    });
+  }
   const gl = WebGL2RenderingContext.prototype;
   for (const name of ["drawElements", "drawElementsInstanced", "drawArrays", "drawArraysInstanced",
     "createTexture", "createVertexArray", "linkProgram"]) {
@@ -160,6 +185,7 @@ async function sample(context, origin, mode, screenshot) {
       js: scripts.reduce((sum, e) => sum + e.decodedBodySize, 0) };
   });
   if (screenshot) await page.screenshot({ path: screenshot });
+  assert.equal(result.stats.contexts, 1, "opening must share a single WebGL context");
   assert.ok(!result.lost && result.stats.triangles > 0 && result.buffer.every(size => size > 0));
   assert.ok(result.t.draw <= result.t.world && result.t.position >= result.t.touch && result.t.redraw >= result.t.position);
   assert.notEqual(result.before, result.after);

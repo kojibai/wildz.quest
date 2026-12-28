@@ -229,3 +229,24 @@ test("authenticated cold history resumes the exact verified prefix for the next 
   assert.ok(ticks > 0);
   assert.deepEqual(legacy, card);
 });
+
+test("pinning tracks ancestors across deep evidence and permits shared immutable branches", async () => {
+  const { pinPlainProofData, isDeeplyFrozenPlainProofData } = await import("../src/features/play/immutable-proof-data");
+  type Branch = { child?: Branch };
+  function nested(depth: number) {
+    const root: Branch = {};
+    let leaf = root;
+    while (depth--) leaf = leaf.child = {};
+    return { root, leaf };
+  }
+  for (const depth of [2, 31, 32, 64]) {
+    const { root, leaf } = nested(depth);
+    Object.defineProperty(leaf, "back", { value: root, enumerable: false });
+    assert.equal(pinPlainProofData(root), false);
+    assert.equal(isDeeplyFrozenPlainProofData(root), false);
+    const branch = nested(depth);
+    assert.equal(pinPlainProofData({ first: branch.root, second: branch.root, leaf: branch.leaf }), true);
+    assert.ok(Object.isFrozen(branch.leaf));
+  }
+  assert.equal(pinPlainProofData({ [Symbol("hidden")]: {} }), false);
+});

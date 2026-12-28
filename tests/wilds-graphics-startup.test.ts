@@ -97,3 +97,45 @@ test('transient context refusal retries only the requested attributes, once per 
   await assert.rejects(pending, { name: 'WebGLContextCreationError' });
   assert.equal(frames.length, 0);
 });
+
+test('the browser Fiber entry sizes the first buffer once at full DPR and preserves resize and camera updates', async () => {
+  // The Next client uses the patched ESM distribution. The default Node
+  // entry would exercise a different renderer.
+  const { pathToFileURL } = await import('node:url');
+  const { resolve } = await import('node:path');
+  const { createRoot, _roots } = await import(pathToFileURL(resolve('node_modules/@react-three/fiber/dist/react-three-fiber.esm.js')).href);
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'HTMLCanvasElement');
+  class TestCanvas { style = {}; }
+  Object.defineProperty(globalThis, 'HTMLCanvasElement', { configurable: true, value: TestCanvas });
+  const canvas = new TestCanvas();
+  try {
+    const events: unknown[] = [];
+    const root = createRoot(canvas);
+    const renderer = {
+      isWebGLRenderer: true, domElement: canvas, xr: {}, render() {},
+      setDrawingBufferSize(...args: number[]) { events.push(['buffer', ...args]); },
+      setSize(...args: unknown[]) { events.push(['size', ...args]); },
+      setPixelRatio(value: number) { events.push(['dpr', value]); }
+    };
+    const configure = (width: number, height: number, dpr = 1.25) => root.configure({
+      gl: async () => renderer, dpr, frameloop: 'never', size: { width, height, top: 7, left: 3 }
+    });
+    await Promise.all([configure(390, 844), configure(390, 844)]);
+    const state = () => _roots.get(canvas).store.getState();
+    assert.deepEqual(events, [['buffer', 390, 844, 1.25]]);
+    assert.deepEqual(canvas.style, { width: '390px', height: '844px' });
+    assert.deepEqual(state().size, { width: 390, height: 844, top: 7, left: 3 });
+    assert.equal(state().camera.aspect, 390 / 844);
+    assert.equal(state().viewport.initialDpr, 1.25);
+    await configure(844, 390);
+    assert.equal(state().camera.aspect, 844 / 390);
+    await configure(844, 390, 1);
+    assert.equal(state().viewport.initialDpr, 1.25);
+    assert.equal(state().viewport.dpr, 1);
+    assert.deepEqual(events.at(-1), ['size', 844, 390, true]);
+  } finally {
+    _roots.delete(canvas);
+    if (original) Object.defineProperty(globalThis, 'HTMLCanvasElement', original);
+    else Reflect.deleteProperty(globalThis, 'HTMLCanvasElement');
+  }
+});
