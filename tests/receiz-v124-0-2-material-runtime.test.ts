@@ -7,9 +7,9 @@ import {
   readReceizMaterialCompositePackageDigest
 } from "@receiz/sdk";
 
-describe("Receiz 131.0.0 material runtime", () => {
+describe("Receiz 132.0.0 material runtime", () => {
   it("carries exact material bytes beneath sealed proof-object authority", async () => {
-    assert.equal(RECEIZ_SDK_VERSION, "131.0.0");
+    assert.equal(RECEIZ_SDK_VERSION, "132.0.0");
     const capsuleBytes = encodeReceizMaterialCapsuleBytes({
       exactArtifactBytes: new Uint8Array([1, 2, 3]),
       filename: "grove-seed.receiz",

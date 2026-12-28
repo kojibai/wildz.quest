@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from 'react';
-import { availableWildzKai } from '../../lib/receiz/wildz-kai';
+import { displayWildzKai } from '../../lib/receiz/wildz-kai';
 import { playerBreathReadout, projectPlayerBreathState, type PlayerBreaths } from './player-breath-energy';
 import { startWildsVisibleDisplayClock } from './wilds-visible-display-clock';
 
@@ -8,11 +8,11 @@ import { startWildsVisibleDisplayClock } from './wilds-visible-display-clock';
 export type WildsBodyReadoutSource = { energy: number; playerBreaths?: PlayerBreaths };
 export type WildsBodyReadoutInput = WildsBodyReadoutSource | (() => WildsBodyReadoutSource | undefined);
 export function useWildsBodyReadout(source?: WildsBodyReadoutInput) {
-  const [kai, setKai] = useState(() => availableWildzKai()?.uPulse);
+  const [kai, setKai] = useState(() => displayWildzKai()?.uPulse);
   const enabled = Boolean(source);
   useEffect(() => {
     if (!enabled) return;
-    const update = () => setKai(availableWildzKai()?.uPulse);
+    const update = () => setKai(displayWildzKai()?.uPulse);
     const clock = startWildsVisibleDisplayClock({ hidden: () => document.hidden, read: update,
       schedule: tick => window.setTimeout(tick, 1000), cancel: timer => window.clearTimeout(timer) });
     document.addEventListener('visibilitychange', clock.visibilityChanged);

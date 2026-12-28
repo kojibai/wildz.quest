@@ -1,5 +1,5 @@
 "use client";
-import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
+import { displayWildzKai, availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
 import {walkingBearing} from "./wilds-walking";
 import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import {riftCoordinate, validateRiftGrant} from "./wilds-rift-travel";
@@ -2968,9 +2968,10 @@ export function PlayCampaign({
     if (marketOnly) return;
     const elapsedNow = () => performance.now();
     const updateKaiMoment = () => {
+      // A display projection alone cannot advance the execution clock.
       const observedUPulse = availableWildzKai()?.uPulse;
       if (observedUPulse === undefined) {
-        setLocalUPulse(availableWildzKai("local")?.uPulse ?? 0);
+        setLocalUPulse(displayWildzKai()?.uPulse ?? 0);
         return;
       }
       const elapsedMs = elapsedNow();

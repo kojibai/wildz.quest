@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appendReceizPortableAssetOwnership, deriveReceizPortableOwnershipContinuity, receizBase64UrlEncode, serializeReceizPortableAssetDocument, type ReceizOpenedArtifact, type ReceizPortableAssetDocument } from "@receiz/sdk";
-import { admitWildsWalletBearerOriginal, verifyWildsWalletBearerGiftSource, verifyWildsWalletBearerGiftAccepted, type WildsWalletBearerOpenPort } from "../src/features/play/wallet/wilds-wallet-bearer-gift-proof";
+import { admitWildsWalletBearerOriginal, openWildsWalletBearerOriginal, verifyWildsWalletBearerGiftSource, verifyWildsWalletBearerGiftAccepted, type WildsWalletBearerOpenPort } from "../src/features/play/wallet/wilds-wallet-bearer-gift-proof";
 import { canonicalPortableCardJson, sealCollectedCard, evolvePortableCard, type PortableCardAsset } from "../src/features/play/portable-card";
 import { sha256WildzArtifactBytes } from "../src/lib/receiz/wildz-artifact-custody";
 import type { WildsWalletStagedTradeLeg } from "../src/features/play/wallet/wilds-wallet-staged-trade-types";
@@ -46,6 +46,22 @@ async function fixture() {
   const artifacts: WildsWalletBearerOpenPort = { async verifyAndOpen(file) { const sha = await sha256WildzArtifactBytes(new Uint8Array(await file.arrayBuffer())); const found = sources.get(sha); if (!found) throw Error("unverified fixture root"); return found; } };
   return { document, original, successor, projectionOriginal, artifacts, encode, encodeProjection };
 }
+
+test("a bearer open reads one private SDK copy across hashing, decoding and exact comparison", async () => {
+  const { original, artifacts, document } = await fixture();
+  let copies = 0;
+  const result = await openWildsWalletBearerOriginal(original, {
+    async verifyAndOpen(file) {
+      const opened = await artifacts.verifyAndOpen(file);
+      const { verifiedPayload } = opened;
+      return { ...opened, verifiedPayload: {
+        ...verifiedPayload, get bytes() { copies++; return verifiedPayload.bytes.slice(); }
+      } };
+    }
+  });
+  assert.deepEqual(result.document, document);
+  assert.equal(copies, 1);
+});
 
 test("modern gift verifies exact SDK ownership append and preserves immutable payload", async () => {
   const f = await fixture();

@@ -2,8 +2,7 @@
 
 import { defaultContinuityDatabase } from "@/lib/receiz/wildz-active-identity";
 import { lazy } from "react";
-import { prepareReceizKai } from "@receiz/sdk";
-import { availableWildzKai } from "@/lib/receiz/wildz-kai";
+import { observeReceizKai, prepareReceizKai } from "@receiz/sdk";
 import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
 
 // Begin the SDK's own shared preparation before the game modules execute.
@@ -14,7 +13,8 @@ async function loadShell() {
     // Open the existing connection during module evaluation. Session selection
     // and all source reads still belong to the normal bootstrap operation.
     void defaultContinuityDatabase.prepare?.().catch(() => undefined);
-    if (!availableWildzKai()) void prepareReceizKai().catch(() => undefined);
+    const kai = observeReceizKai();
+    if (kai.status === "unavailable" && !kai.refreshing) void prepareReceizKai().catch(() => undefined);
     await yieldWildzForeground();
   }
   const { WildzApp } = await import(/* webpackMode: "eager" */ "./WildzApp");

@@ -27,8 +27,7 @@ export async function openBeanDelivery(input:unknown, cart:StudioCart, keyId:str
   const order=studioOrder(cart,keyId,owner,quote);
   if(!cart.beans) throw Error("Expected a Trail Bean order.");
   const {quantity}=cart.beans;
-  const {original,opened}=await openWildsWalletNativeOriginal(input,artifacts);
-  const bytes=opened.verifiedPayload.bytes;
+  const {original,opened,payloadBytes:bytes}=await openWildsWalletNativeOriginal(input,artifacts);
   const {settlement}=JSON.parse(new TextDecoder().decode(bytes));
   const expected=serializeReceizPortableAssetDocument(await beanDocument(order,quantity,settlement));
   if(opened.sealedArtifact.continuity.ownerReceizId!==owner || bytes.length!==expected.length ||

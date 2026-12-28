@@ -51,12 +51,13 @@ export async function verifyWildsWalletStagedTradeIdentityApproval(approval: Wil
   const opened = await createReceizClient({ fetchImpl: async () => { throw Error("Trade proof verification cannot request authority from the network."); } }).artifacts.verifyAndOpen(new File([receizBase64UrlDecode(witness.exactBytesB64u).slice().buffer], witness.filename, { type: witness.mimeType }));
   const { approvalWitness: _witness, ...evidence } = raw;
   const exact = new TextEncoder().encode(canonicalPortableCardJson({ ...approval, evidence }));
+  const payloadBytes = opened.verifiedPayload.bytes;
   const bundle = opened.sealedArtifact.verification.bundle;
   const kai = bundle?.kaiPulseEternal;
   if (opened.legacyCompatibility !== "current-native" || opened.sealedArtifact.artifactSha256 !== witness.artifactSha256 || opened.sealedArtifact.payloadSha256 !== witness.payloadSha256
     || opened.sealedArtifact.continuity.ownerReceizId !== approval.ownerHandle || opened.sealedArtifact.continuity.signatureVersion !== 4
     || typeof kai !== "string" || !/^(?:0|[1-9][0-9]*)$/.test(kai) || opened.verifiedPayload.mimeType !== "application/json"
-    || opened.verifiedPayload.bytes.length !== exact.length || opened.verifiedPayload.bytes.some((byte, index) => byte !== exact[index])) throw Error("The native approval witness does not carry this exact device consent.");
+    || payloadBytes.length !== exact.length || payloadBytes.some((byte, index) => byte !== exact[index])) throw Error("The native approval witness does not carry this exact device consent.");
   return Object.freeze({ ...identity, approvalKai: kai });
 }
 

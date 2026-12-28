@@ -8,9 +8,9 @@ export function createCardValueReader(asset:PortableCardAsset, onValue:(read:Wil
   let generation=0;
   async function readValue(id:string, details=false) {
       const active=generation;
-      const {availableWildzKai,createWildzMarketValueBrowserPortV129}=await import("../../lib/receiz/wildz-local-card-resolver-browser");
+      const {displayWildzKai,createWildzMarketValueBrowserPortV129}=await import("../../lib/receiz/wildz-local-card-resolver-browser");
       if(active!==generation)return {status:"unavailable" as const,message:"Value reading closed."};
-      const live = availableWildzKai();
+      const live = displayWildzKai();
       if(initial?.status==="ready"&&(!details||!initial.value.detailsDeferred)&&id===asset.id&&initial.value.assetId===id&&initial.value.proofDigest===asset.proof.digest
         &&(!live || BigInt(initial.value.valuationKaiUPulse)/1_000_000n===BigInt(live.pulse)))return initial;
       port??=createWildzMarketValueBrowserPortV129({card:id=>id===asset.id?asset:null,artwork:false});

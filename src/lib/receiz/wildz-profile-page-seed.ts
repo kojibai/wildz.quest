@@ -5,7 +5,7 @@ import type { PortableCardAsset } from "../../features/play/portable-card";
 import {cardPricePreview} from "./wildz-card-price-preview";
 import { calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
 import { profileVaultCardImageUrl } from "../../features/profile/profile-vault-card";
-import { availableWildzKai } from "./wildz-kai";
+import { displayWildzKai } from "./wildz-kai";
 import { publicWildzProfileCards, publicWildzProfileForDisplay } from "./wildz-profile-record";
 import { createWildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-viewport";
@@ -14,7 +14,7 @@ import { verifiedProfileCard } from "./wildz-profile-card-revision";
 /** Every held card supplies a settled badge; only the first viewport needs
  * prepared charts and artwork. Never recover offscreen Originals before paint. */
 export async function prepareWildzProfilePageSeed(record: PublicWildzProfileRecord, readCard?: (card: PublicWildzCard) => Promise<PortableCardAsset | null>, prepareArtwork?: (card: PortableCardAsset) => void | Promise<void>): Promise<WildzProfilePageSeed> {
-  const at = availableWildzKai()?.uPulse.toString();
+  const at = displayWildzKai()?.uPulse.toString();
   const held = publicWildzProfileCards(record), byId = new Map(held.map(asset => [asset.id, asset]));
   const summaries = Object.fromEntries(record.profile.vault.slice(WILDZ_PROFILE_INITIAL_CARDS).flatMap(card => {
     const asset = byId.get(card.id);
@@ -36,7 +36,7 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
     // that read when an older profile references another proof, without using
     // the different revision for values, custody or the carried Vault packet.
     if (!asset) return { id: card.id, asset: null, artwork };
-    const coordinate = at ?? availableWildzKai()?.uPulse.toString();
+    const coordinate = at ?? displayWildzKai()?.uPulse.toString();
     const value = coordinate ? await cardPricePreview(asset, coordinate).catch(() => undefined) : undefined;
     return { id: card.id, asset, value, artwork };
   }));

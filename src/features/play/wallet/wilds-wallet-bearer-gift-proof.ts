@@ -38,13 +38,13 @@ export function decodeWildsWalletBearerOriginal(value: unknown) {
 const pinnedArtifacts = () => createReceizClient({ fetchImpl: async () => { throw Error("Native bearer proof verification cannot obtain authority from the network."); } }).artifacts;
 
 export async function openWildsWalletBearerOriginal(value: unknown, artifacts: WildsWalletBearerOpenPort = pinnedArtifacts()) {
-  const { original, opened } = await openWildsWalletNativeOriginal(value, artifacts);
+  const { original, opened, payloadBytes } = await openWildsWalletNativeOriginal(value, artifacts);
   const sealed = opened.sealedArtifact;
   let valueDocument: unknown;
-  try { valueDocument = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(opened.verifiedPayload.bytes)); } catch { return fail("Original does not carry a portable asset"); }
+  try { valueDocument = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes)); } catch { return fail("Original does not carry a portable asset"); }
   const document = await parseReceizPortableAssetDocument(valueDocument);
   const canonicalBytes = serializeReceizPortableAssetDocument(document);
-  if (canonicalBytes.length !== opened.verifiedPayload.bytes.length || canonicalBytes.some((byte, index) => byte !== opened.verifiedPayload.bytes[index])) fail("Original portable payload is not canonical");
+  if (canonicalBytes.length !== payloadBytes.length || canonicalBytes.some((byte, index) => byte !== payloadBytes[index])) fail("Original portable payload is not canonical");
   return { original, opened, document, ...await verifyWildsBearerContinuity(document, sealed) };
 }
 
@@ -72,21 +72,24 @@ export async function openWildsWalletNativeOriginal(value: unknown, artifacts: W
   if (await sha256WildzArtifactBytes(bytes) !== original.artifactSha256) fail("Original bytes do not match their digest");
   const opened = await artifacts.verifyAndOpen(new File([bytes.slice().buffer], original.filename, { type: original.mimeType }));
   const sealed = opened.sealedArtifact;
+  // The v132 SDK supplies a private copy on each bytes access. Use the
+  // same exact copy for digest, decoding and canonical comparison.
+  const payloadBytes = opened.verifiedPayload.bytes;
   if (opened.legacyCompatibility !== "current-native" || sealed.kind !== "receiz.native-record-seal" || sealed.continuity.signatureVersion !== 4
     || sealed.artifactSha256 !== original.artifactSha256 || sealed.payloadSha256 !== original.payloadSha256
-    || opened.verifiedPayload.sha256 !== original.payloadSha256 || await sha256WildzArtifactBytes(opened.verifiedPayload.bytes) !== original.payloadSha256) fail("Original verification failed");
-  return { original, opened };
+    || opened.verifiedPayload.sha256 !== original.payloadSha256 || await sha256WildzArtifactBytes(payloadBytes) !== original.payloadSha256) fail("Original verification failed");
+  return { original, opened, payloadBytes };
 }
 
 export type WildsWalletCreatureProjectionV128 = Readonly<{ schema: "wildz.creature-projection.v128"; sourceArtifactSha256: string; sourceHeadReference: string; card: PortableCardAsset }>;
 export async function readWildsWalletCreatureProjectionV128(input: Readonly<{ source: Awaited<ReturnType<typeof openWildsWalletBearerOriginal>>; projectionOriginal: unknown; accepted?: boolean; artifacts?: WildsWalletBearerOpenPort }>) {
-  const projection = await openWildsWalletNativeOriginal(input.projectionOriginal, input.artifacts);
-  const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(projection.opened.verifiedPayload.bytes)) as WildsWalletCreatureProjectionV128;
+  const { payloadBytes, ...projection } = await openWildsWalletNativeOriginal(input.projectionOriginal, input.artifacts);
+  const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes)) as WildsWalletCreatureProjectionV128;
   const immutable = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(receizBase64UrlDecode(input.source.document.payload.bytesBase64Url))) as { schema: string; card: PortableCardAsset };
   if (!payload || Object.keys(payload).sort().join(",") !== "card,schema,sourceArtifactSha256,sourceHeadReference" || payload.schema !== "wildz.creature-projection.v128"
     || !verifyAnyWildsCard(payload.card).ok || immutable.schema !== "wildz.creature-bearer.v128" || !verifyAnyWildsCard(immutable.card).ok
     || !(same(immutable.card, payload.card) || isVerifiedWildzCardDescendant(immutable.card, payload.card))
-    || !same(payload, JSON.parse(new TextDecoder().decode(projection.opened.verifiedPayload.bytes)))
+    || !same(payload, JSON.parse(new TextDecoder().decode(payloadBytes)))
     || await sha256WildzArtifactBytes(new TextEncoder().encode(canonicalPortableCardJson(payload))) !== projection.original.payloadSha256) fail("projection does not preserve exact causal creature history");
   const last = input.source.document.provenance.appends.at(-1);
   const owner = projection.opened.sealedArtifact.continuity.ownerReceizId;

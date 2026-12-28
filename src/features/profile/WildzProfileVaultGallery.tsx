@@ -21,7 +21,7 @@ import { readWildzProfileVaultPacketAsync } from "./profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "./profile-viewport";
 import { useProfileCardWindow } from "./use-profile-card-window";
 import { calculateWildzMarketLocalSummaryV129 } from "../market/wildz-market-value-local-v129";
-import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
+import { displayWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
 
 type DisplayValue = Pick<WildzMarketOwnedCard, "value" | "valueUnavailable"> & { digest: string };
 const summary = (digest: string, result: WildzMarketValueRead): DisplayValue => ({ digest, ...(result.status === "ready"
@@ -81,7 +81,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     return image?.digest === card.proofDigest ? image.src : undefined;
   };
   const initialValues = useMemo(() => {
-    const at = availableWildzKai()?.uPulse.toString();
+    const at = displayWildzKai()?.uPulse.toString();
     const first = batch ? cards.slice(0, openingCount) : cards;
     return new Map(first.flatMap(card => {
       const projection = exactValue(card, initialSeed?.values[card.id]);
@@ -320,7 +320,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         // audit replays are read separately when the user opens those views.
         const entry = collection.get(assetId);
         const asset = entry?.asset ?? recovered.current.get(`${assetId}:${entry?.proofDigest}`) ?? (await carriedCards)?.get(assetId);
-        const at = availableWildzKai()?.uPulse.toString();
+        const at = displayWildzKai()?.uPulse.toString();
         const value = asset && at ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at }) : null;
         if (controller.signal.aborted) return;
         if (entry && value?.assetId === assetId && value.proofDigest === entry.proofDigest) {
@@ -330,7 +330,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       } finally { pending.delete(assetId); }
     };
     const refreshVisible = () => { for (const assetId of visible) void refresh(assetId); };
-    const stopKai = watchWildzKai(refreshVisible);
+    const stopKai = watchWildzKai(refreshVisible, refreshVisible);
     controller.signal.addEventListener("abort", stopKai, { once: true });
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
       for (const entry of entries) {

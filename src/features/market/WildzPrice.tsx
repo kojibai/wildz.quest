@@ -1,4 +1,4 @@
-import { receizKaiNow } from "@receiz/sdk";
+import { observeReceizKai } from "@receiz/sdk";
 import { formatWildsPhiMoney, formatWildsUsdCents } from "../play/wallet/wilds-wallet-format";
 import { marketPhiMicroForCents } from "../../lib/receiz/wildz-market-quote-v128";
 import { receizLocalDisplayRateAmountV129 } from "./receiz-local-display-rate-v129";
@@ -12,7 +12,12 @@ export function WildzPrice({ cents, exact, rate, phiFirst = false }: { phiFirst?
   let micro = exact;
   if (!micro) {
     try {
-      const displayRate = rate ?? receizLocalDisplayRateAmountV129(String(receizKaiNow().uPulse));
+      let displayRate = rate;
+      if (displayRate == null) {
+        const { coordinate } = observeReceizKai();
+        if (!coordinate) return <>{usd}</>;
+        displayRate = receizLocalDisplayRateAmountV129(String(coordinate.uPulse));
+      }
       micro = marketPhiMicroForCents(String(cents), displayRate);
     } catch { return <>{usd}</>; }
   }

@@ -215,6 +215,7 @@ async function sample(context, origin, mode, screenshot) {
 }
 
 async function main() {
+  const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
   assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head"].includes(option)));
@@ -255,7 +256,13 @@ async function main() {
       for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
         const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg");
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
-        results.push(result);
+        // Aggregate after the page closes. No diagnostics code in the game loop.
+        const diagnostics = createReceizLocalDiagnostics();
+        diagnostics.duration("input", result.t.redraw - result.t.touch);
+        for (const [, ms] of result.frames) diagnostics.duration("frame", ms);
+        for (const [, ms] of result.tasks) diagnostics.duration("mainThread", ms);
+        const { samples, maxMs } = diagnostics.report();
+        results.push({ ...result, diagnostics: { samples, maxMs } });
         console.log(i, mode, result.t.world, result.t.redraw, result.t.redraw - result.t.touch, result.importMs ?? "");
         writeFileSync(directory + "/" + name + ".json", JSON.stringify(results));
         if (mode === "new") {

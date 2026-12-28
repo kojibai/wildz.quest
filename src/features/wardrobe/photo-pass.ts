@@ -14,12 +14,11 @@ export async function photoPassDocument(keyId:string,settlement:StudioSettlement
 }
 export const passKey=(keyId:string)=>"wildz:studio:photo:"+keyId;
 export async function openPhotoPass(input:unknown,keyId:string,owner:string,purchaseId?:string,artifacts?:WildsWalletBearerOpenPort) {
-  const {original,opened}=await openWildsWalletNativeOriginal(input,artifacts);
-  const data=JSON.parse(new TextDecoder().decode(opened.verifiedPayload.bytes));
+  const {original,opened,payloadBytes:bytes}=await openWildsWalletNativeOriginal(input,artifacts);
+  const data=JSON.parse(new TextDecoder().decode(bytes));
   const settlement=studioSettlement(data.settlement,owner);
   if(settlement.totalCents!==PHOTO_FACE_CENTS || (purchaseId && settlement.purchaseId!==purchaseId))throw Error("Wrong Photo Face order.");
   const expected=serializeReceizPortableAssetDocument(await photoPassDocument(keyId,settlement));
-  const bytes=opened.verifiedPayload.bytes;
   if(opened.sealedArtifact.continuity.ownerReceizId!==owner || bytes.length!==expected.length ||
       expected.some((byte,i)=>byte!==bytes[i])) throw Error("This Photo Face upgrade belongs to a different explorer.");
   return original;

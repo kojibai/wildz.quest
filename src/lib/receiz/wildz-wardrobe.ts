@@ -56,10 +56,11 @@ export async function openStyleTransfer(previous: StyleOriginal, next: StyleOrig
     ownerReceizId:recipient,priorHeadReference:from.headReference,sourceArtifactSha256:previous.artifactSha256
   });
   const bytes = serializeReceizPortableAssetDocument(expected);
+  const received = to.opened.verifiedPayload.bytes;
   if (from.derived.ownerReceizId === recipient || to.derived.ownerReceizId !== recipient ||
     from.derived.artifactId !== to.derived.artifactId || from.derived.namespace !== to.derived.namespace ||
     to.derived.appendCount !== from.derived.appendCount + 1 || to.headReference === from.headReference ||
-    bytes.length !== to.opened.verifiedPayload.bytes.length || bytes.some((byte,i) => byte !== to.opened.verifiedPayload.bytes[i])) {
+    bytes.length !== received.length || bytes.some((byte,i) => byte !== received[i])) {
     throw Error("The transfer must carry this exact piece and its full history.");
   }
   return to;

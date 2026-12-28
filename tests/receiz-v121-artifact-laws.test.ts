@@ -162,9 +162,9 @@ test("v124 MCP and AI Skills retain artifact, living-subject, and exact executio
   ];
   assert.deepEqual(aiIndex.currentMcpArtifactTools, expectedTools);
   for (const operation of expectedTools) assert.match(mcpOperations, new RegExp(operation));
-  assert.equal(aiIndex.version, "131.0.0");
+  assert.equal(aiIndex.version, "132.0.0");
   assert.equal(aiIndex.registryDigest, "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065");
-  assert.equal(aiIndex.operationMatrixDigest, "d39e89ace12441865135ff4395e5d0e10497b3218b323cf1385cdb7f83f8f56c");
+  assert.equal(aiIndex.operationMatrixDigest, "8549b94cb105dee2f160673755b5efe74f721726a413e26fd4c057add1dc293d");
   assert.equal(aiIndex.currentMcpLivingSubjectTools.length, 37);
   for (const operation of [
     "receiz_subject_twin_message",

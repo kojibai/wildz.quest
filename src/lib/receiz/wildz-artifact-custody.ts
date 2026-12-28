@@ -226,8 +226,9 @@ export async function openWildzArtifactEvidence(
   }
   const continuity = opened.sealedArtifact.continuity;
   const admitted: WildzAdmittedArtifact = {
-    artifactBytes: artifactBytes.slice(),
+    artifactBytes,
     artifactSha256,
+    // Injected verification ports can also return borrowed views. Keep custody private.
     payloadBytes: opened.verifiedPayload.bytes.slice(),
     payloadSha256: opened.verifiedPayload.sha256,
     filename: opened.sealedArtifact.filename || filename,
