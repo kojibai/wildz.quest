@@ -42,7 +42,7 @@ function plan(message: string) {
     assert.ok(n, id);
     return n;
   };
-  return { d, find, chunks: c.plan.chunks };
+  return { d, find, chunks: c.plan.chunks, compiled: c.plan };
 }
 const cabin =
   'Build a realistic stone cabin 6 x 5 x 3 with timber trim, a covered timber porch and two planters flanking the entrance, no storage';
@@ -237,6 +237,24 @@ test('spoken sizes and an unevenly spelled cabin keep furnishings in the request
   const inferred=plan('timber cabin with storage on the left');
   assert.ok(inferred.find('bed').pose.position.x>0);
   assert.throws(()=>plan('cabin with bed on the left and storage on the left'),/separate rear corners/);
+});
+
+test('design lab conformance: a trailing unit sizes every axis of a dimension triple', () => {
+  const explicit = plan('A stone cabin 10 feet by 12 feet by 8 feet');
+  for (const message of [
+    'A stone cabin 10 x 12 x 8 feet',
+    'A stone cabin 10 × 12 × 8 ft',
+    'A stone cabin 10 by 12 by 8 feet',
+    'A stone cabin 10x12x8feet',
+    'A stone cabin 304.8 cm x 12 x 8 feet',
+    'A stone cabin 3048x3657.6x2438.4mm',
+  ]) {
+    const { d, compiled } = plan(message);
+    const request = { definition: d, plan: compiled, message, requestId: 'design' };
+    assert.deepEqual(measureDesign(request).supplied, { width: 3.048, depth: 3.6576, height: 2.4384 }, message);
+    assert.deepEqual(d.nodes, explicit.d.nodes, message);
+    assert.match(designSheet(request), /3048 × 3657\.6 × 2438\.4 mm/, message);
+  }
 });
 
 test('compound lengths do not become separate objects, counts or competing dimensions', () => {

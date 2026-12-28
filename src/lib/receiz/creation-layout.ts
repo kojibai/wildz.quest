@@ -17,8 +17,14 @@ const counts: Record<string, number> = {
 };
 const measurement =
   /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?=\s+(?:by|x|metres?|meters?|m|feet|foot|inches|wide|deep|long|high|tall|thick)\b)/g;
-const conversion =
-  /(\d+(?:\.\d+)?|\.\d+)\s*(centimetres?|centimeters?|cm|millimetres?|millimeters?|mm|feet|foot|ft|inches|inch)\b/g;
+const magnitude = /\d+(?:\.\d+)?|\.\d+/g;
+const scalar = `(?:${magnitude.source})`;
+// A trailing unit covers adjacent bare axes only. An explicit unit or a
+// clause boundary ends the group before the next measurement starts.
+const conversion = new RegExp(
+  String.raw`((?:${scalar}\s*(?:[x×]|by)\s*){0,2}${scalar})\s*(centimetres?|centimeters?|cm|millimetres?|millimeters?|mm|feet|foot|ft|inches|inch)\b`,
+  'g'
+);
 const fraction = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -]+and[ -]+(?:(?:a|one)[ -]+(half|quarter)|three[ -]+(quarters))|(?:\s+(?=[13]\/)|\s*(?=[½¼¾]))(½|¼|¾|1\/2|1\/4|3\/4))(?=[ -]*(?:m|meters?|metres?|feet|foot|ft|inches|inch|wide|tall|deep|long|thick|high|by|x)\b)/g;
 const feetAndInches = /(?<![\w.])(\d+)\s*(?:feet\b|foot\b|ft\b|['′])\s*(?:and\s+)?(\d+(?:\.\d+)?)\s*(?:inches\b|inch\b|in\b|["″])/g;
 export function metricPrompt(text: string) {
@@ -37,7 +43,7 @@ export function metricPrompt(text: string) {
   }
   // Only numeric measures change. "Two floors" and "two benches" are counts.
   if (
-    !/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|feet|foot|ft|inches|inch)\b|\d\s*(?:cm|mm|centimet|millimet|ft|inch)/.test(
+    !/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|feet|foot|ft|inches|inch)\b|\d\s*(?:cm|mm|centimet|millimet|feet|foot|ft|inch)/.test(
       text
     )
   )
@@ -49,9 +55,9 @@ export function metricPrompt(text: string) {
       (_, value: string, separator: string, word: string) => value + ' ' + separator + ' ' + counts[word]
     )
     .replace(feetAndInches, compoundMetres)
-    .replace(conversion, (_, amount: string, unit: string) => {
+    .replace(conversion, (_, axes: string, unit: string) => {
       const multiplier = unit[0] === 'f' ? 0.3048 : unit[0] === 'i' ? 0.0254 : unit[0] === 'c' ? 0.01 : 0.001;
-      return Number((Number(amount) * multiplier).toFixed(6)) + 'm';
+      return axes.replace(magnitude, amount => Number((Number(amount) * multiplier).toFixed(6)) + 'm');
     });
 }
 
