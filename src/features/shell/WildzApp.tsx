@@ -231,8 +231,10 @@ function OpeningProgress({ ref, worldKey, identityError }: {
 
 export function WildzApp({ initialOverlay = null, marketPresentation = "popover", initialMarketAssetId }: { initialMarketAssetId?: string; initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
   const router = useRouter();
-  useEffect(() => watchWildzKai(), []);
   const standaloneMarket = marketPresentation === "page";
+  // The game entry starts SDK preparation and the campaign owns reconnects.
+  // Direct market loads have neither the game entry nor its display clock.
+  useEffect(() => standaloneMarket ? watchWildzKai() : undefined, [standaloneMarket]);
   const [overlay, setOverlay] = useState<WildzOverlay>(initialOverlay);
   const [profileJournal,setProfileJournal]=useState<HTMLDivElement|null>(null);
   const [studioVisible,setStudioVisible]=useState(false);

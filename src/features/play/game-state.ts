@@ -60,7 +60,7 @@ import { evolutionAvailable, evolutionWins } from "./wilds-evolution-odds";
 import { oddsLabel, rarityTicket, tierAt, wildsTiers } from "./wilds-rarity";
 import { applyKaiAffinityToHotspot } from "./kai-encounter-affinity";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOString } from "./kai-klok-moment";
-import { rootWildsInputInKai } from "./wilds-input-temporal-root";
+import { isWildsTraversal, rootWildsInputInKai } from "./wilds-input-temporal-root";
 import { dreamIdeas, dreamSeed, verifyWildsDreamTrial, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
 import { discoverLivingCreature, validateLivingCreatureIdentity, type LivingCreatureIdentityV3 } from "./living-taxonomy";
 import { applyBattleAction, battleGrowthAwards, battleTranscriptDigest, startWildBattle, type BattleAction, type BattleState } from "./battle-engine";
@@ -1563,7 +1563,16 @@ export function applyWildsInput(state: PlayState, input: WildsInput): PlayState 
   return { ...next, actionHistory: appendWildsActivity(state.actionHistory, entry) };
 }
 
-function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState{
+// An unavailable reader may not freeze the controls. Preserve collision,
+// capability checks and effort at the held body state. Do not manufacture
+// a travel timestamp, claim rest, queue growth or replay motion on recovery.
+export function traverseWithoutKai(state: PlayState,
+  input: Extract<WildsInput, { type: "move" | "move-vector" | "climb-ledge" | "site-portal" }>) {
+  if (!isWildsTraversal(input)) return state;
+  return reduceWildsInputWithBreaths(state, { ...input, kaiUPulse: undefined }, true);
+}
+
+function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput, physicalOnly = false):PlayState{
   if(input.type==='gather-food'||input.type==='eat-food')return reduceWildsNourishmentInput(state,input);
   if(input.type==='hunt-animal'||input.type==='capture-livestock'||input.type==='collect-livestock')return reduceWildsLivestockInput(state,input);
   if(!['move','move-vector','climb-ledge','rest','train','capture','battle-action','use-field-ability','record-steward-work','energy-tick','wake','sleep'].includes(input.type))return reduceWildsInput(state,input);
@@ -1583,7 +1592,7 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(input.type==='rest'&&(input.bed||input.creationBed)&&!inBed)return state;
   // Settle the prior rest interval while its mode and companion source are still current.
   // Waking or exerting work below must not discard recovery between durable actions.
-  state=settlePlayerRestFromBreaths(state,state,inputKai,false);
+  if (!physicalOnly) state=settlePlayerRestFromBreaths(state,state,inputKai,false);
   const resting=['camp','bed','sleep'].includes(breathState.mode);
   // Ground activity describes the environment, not whether the player moved.
   // Successful bodily effort below wakes rest; a released control must not.
@@ -1594,7 +1603,8 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(input.type==='train'&&playerBreathEnergy(breaths)<20)return {...state,playerBreaths:breaths,energy:playerBreathEnergy(breaths),lastEvent:'Your body needs rest before training. You can still explore and direct your creatures.'};
   if(input.type==='move-vector'&&input.mode==='run'&&playerBreathEnergy(breaths)<20)input={...input,mode:'walk'};
   const base=state.energy===playerBreathEnergy(breaths)?state:{...state,energy:playerBreathEnergy(breaths)};
-  const reduced=input.type==='rest'?{...state,activeAction:'explore' as const,combo:0,playerBedRest:inCreationBed&&input.creationBed?{componentId:input.creationBed.structureId,componentHead:input.creationBed.head,spaceId:state.siteSpace.spaceId,instanceId:input.creationBed.instanceId,nodeId:input.creationBed.nodeId}:inBed&&input.type==='rest'&&input.bed?{componentId:input.bed.component.componentId,componentHead:input.bed.head,spaceId:state.siteSpace.spaceId}:undefined,lastEvent:inBed?'Sleeping in bed. Strain eases and sleep restores your body with Kai time.':'Resting at camp. Strain eases; bed sleep restores deeper fatigue.'}:input.type==='sleep'?{...state,activeAction:'explore' as const,combo:0,playerBedRest:undefined,lastEvent:'Sleeping here. Your body and companion recover with Kai time; a bed offers deeper rest.'}:input.type==='wake'?{...state,playerBedRest:undefined,lastEvent:'Awake and ready to explore.'}:input.type==='energy-tick'?state:reduceWildsInput(base,input);
+  const reduced=input.type==='rest'?{...state,activeAction:'explore' as const,combo:0,playerBedRest:inCreationBed&&input.creationBed?{componentId:input.creationBed.structureId,componentHead:input.creationBed.head,spaceId:state.siteSpace.spaceId,instanceId:input.creationBed.instanceId,nodeId:input.creationBed.nodeId}:inBed&&input.type==='rest'&&input.bed?{componentId:input.bed.component.componentId,componentHead:input.bed.head,spaceId:state.siteSpace.spaceId}:undefined,lastEvent:inBed?'Sleeping in bed. Strain eases and sleep restores your body with Kai time.':'Resting at camp. Strain eases; bed sleep restores deeper fatigue.'}:input.type==='sleep'?{...state,activeAction:'explore' as const,combo:0,playerBedRest:undefined,lastEvent:'Sleeping here. Your body and companion recover with Kai time; a bed offers deeper rest.'}:input.type==='wake'?{...state,playerBedRest:undefined,lastEvent:'Awake and ready to explore.'}:input.type==='energy-tick'?state:physicalOnly && (input.type==='move'||input.type==='move-vector')
+    ? reduceWildsMovement(base,input,false) : reduceWildsInput(base,input);
   if(reduced===base&&input.type!=='energy-tick')return state;
   if(input.type==='train'&&reduced.cardXp===state.cardXp&&reduced.inventory===state.inventory)cost=0;
   if(input.type==='capture'&&reduced.inventory===state.inventory)cost=0;
@@ -1607,7 +1617,9 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   else if(reduced===base||reduced===state||input.type==='rest'||input.type==='sleep'||input.type==='energy-tick')cost=0;
   breaths=recordPlayerExertion(breaths,cost,!['use-field-ability','record-steward-work','battle-action'].includes(input.type));
   if(reduced===state&&state.playerBreaths===breaths)return state;
-  return settlePlayerRestFromBreaths(state,{...reduced,playerBedRest:breaths.mode==='bed'?reduced.playerBedRest:undefined,playerBreaths:breaths,energy:playerBreathEnergy(breaths)},inputKai,input.type==='rest'||input.type==='sleep');
+  const result = {...reduced,playerBedRest:breaths.mode==='bed'?reduced.playerBedRest:undefined,playerBreaths:breaths,energy:playerBreathEnergy(breaths)};
+  if (physicalOnly) return breaths.mode === 'active' ? {...result, playerRestRecovery:undefined} : result;
+  return settlePlayerRestFromBreaths(state,result,inputKai,input.type==='rest'||input.type==='sleep');
 }
 
 function reduceWildsNourishmentInput(state: PlayState, input: Extract<WildsInput, { type: 'gather-food' | 'eat-food' }>): PlayState {
@@ -2833,7 +2845,7 @@ function reduceWildsAction(state: PlayState, input: Exclude<WildsInput, { type: 
   });
 }
 
-function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type: "move" | "move-vector" }>): PlayState {
+function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type: "move" | "move-vector" }>, recordGrowth = true): PlayState {
   const leader = selectedAsset(state);
   const traversalCapabilities = leader
     ? projectWildsTraversalCapabilities(
@@ -2983,7 +2995,7 @@ function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type
     player: nextPlayer
   };
   const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(resolved.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(resolved.z / 8);
-  if (!crossedMilestone || !leader) return moved;
+  if (!recordGrowth || !crossedMilestone || !leader) return moved;
   const milestoneId = nextPlayer.origin
     ? (BigInt(nextPlayer.origin.regionX)*3n+BigInt(Math.floor(nextPlayer.x/8))) + ":" +
       (BigInt(nextPlayer.origin.regionZ)*3n+BigInt(Math.floor(nextPlayer.z/8)))

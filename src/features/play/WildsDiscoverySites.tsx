@@ -95,6 +95,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       ? { ...lower.position, y: interiorGeometry.floors.find(floor => Math.abs(floor.center.x - lower.position.x) <= floor.halfExtents.x && Math.abs(floor.center.z - lower.position.z) <= floor.halfExtents.z)?.center.y ?? space.position.y }
       : null;
     return <group name="wilds-discovery-interior">
+      {/* Same keyed pool, no habitat or visitors underground. */}
+      <WildsSiteWildlife key="visitors" runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
       <CaveSurfaces boxes={interiorGeometry.walls.length?interiorGeometry.walls:naturalWalls} role="wall" player={player} elevation={elevation} />
       {ground && <CaveSurfaces boxes={interiorGeometry.floors} ground={ground} role="floor" player={player} elevation={elevation} />}
       {!!separateFloors.length && <CaveSurfaces boxes={separateFloors} role="floor" player={player} elevation={elevation} />}
@@ -159,7 +161,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         </> : null}
       </group>;
     })}
-    <WildsSiteWildlife site={habitat} runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
+    <WildsSiteWildlife key="visitors" site={habitat} runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
     {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} reducedMotion={reducedMotion} />)}
   </group>;
 });

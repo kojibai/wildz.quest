@@ -31,6 +31,12 @@
     backdrop-filter: blur(6px) saturate(130%);
   }
 }
+.balloon[data-swimming] {
+  background: linear-gradient(155deg, #13485aef, #062037f5 80%);
+  border-color: #a5f6ff70;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .balloon::after {
   content: "";
   position: absolute;

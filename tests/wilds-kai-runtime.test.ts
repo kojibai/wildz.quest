@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveKaiKlokMoment } from "../src/features/play/kai-klok-moment";
 import { receizKaiNow } from "@receiz/sdk";
-import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
+import { applyWildsInput, initialPlayState, traverseWithoutKai } from "../src/features/play/game-state";
 import { createWildsKaiRuntimeClock, localTraversalKai, observeWildsKaiPulse, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "../src/features/play/wilds-kai-runtime";
 
 await prepareTestKai();
@@ -89,4 +89,26 @@ test("local traversal spends effort and wakes without charging a missing interva
   assert.equal(localTraversalKai(move, projection(held + 10), held), held + 10);
   assert.equal(localTraversalKai({ type: "train", at: "test" }, projection(held), held), undefined);
   assert.throws(() => applyWildsInput(moved, { ...move, kaiUPulse: held - 1 }), /kai_regression/);
+});
+
+test("physical movement with no reader keeps the held root and recovers without replay or invented growth", () => {
+  const held = 100_000_000;
+  const start = applyWildsInput(initialPlayState, {type: "sleep", kaiUPulse: held});
+  const step = {type: "move", direction: "east"} as const;
+  let moved = start;
+  for (let i = 0; i < 12; i++) moved = traverseWithoutKai(moved, step);
+  assert.ok(moved.player.x > start.player.x);
+  assert.equal(moved.playerBreaths?.mode, "active");
+  assert.equal(moved.playerBreaths?.lastKaiUPulse, held);
+  assert.ok(moved.playerBreaths!.reserveMicroBreaths < start.playerBreaths!.reserveMicroBreaths);
+  assert.equal(moved.actionHistory, start.actionHistory);
+  assert.equal(moved.pendingTravelGrowthEvents, start.pendingTravelGrowthEvents);
+  assert.equal(moved.inventory, start.inventory);
+  const recovered = applyWildsInput(moved, {type: "energy-tick", kaiUPulse: held + 100});
+  assert.deepEqual(recovered.player, moved.player);
+  assert.equal(recovered.playerBreaths?.lastKaiUPulse, held + 100);
+  assert.throws(() => applyWildsInput(recovered, {...step, kaiUPulse: held}), /kai_regression/);
+  const fresh = traverseWithoutKai(initialPlayState, step);
+  assert.notDeepEqual(fresh.player, initialPlayState.player);
+  assert.ok(!fresh.playerBreaths?.clockRooted);
 });

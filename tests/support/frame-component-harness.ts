@@ -43,6 +43,11 @@ export function mountFrameComponent(path: string, names: string[], environment: 
       return [slot.value, (next: unknown) => { slot.value = typeof next === 'function' ? next(slot.value) : next; }];
     },
     useRef(value: unknown) { return (slots[cursor++] ??= { value: { current: value } }).value; },
+    useCallback(callback: unknown, deps: unknown[]) {
+      const index = cursor++;
+      if (!same(slots[index]?.deps, deps)) slots[index] = { value: callback, deps };
+      return slots[index].value;
+    },
     useMemo(callback: () => unknown, deps: unknown[]) {
       const index = cursor++;
       if (!same(slots[index]?.deps, deps)) slots[index] = { value: callback(), deps };

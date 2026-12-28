@@ -197,3 +197,32 @@ it("reopens a roster window in one transaction, isolates damaged rows and retain
   assert.deepEqual(await store.readWindow("owner", ["asset"]), [results[2]]);
   assert.deepEqual(db.dump(), before);
 });
+
+it("checks the owner's sparse expedition keys once and falls back on incomplete ranges", async () => {
+  const db = createMemoryWildzContinuityDatabase();
+  const store = createWildsCrewExpeditions(db);
+  const trip = await store.start(start);
+  assert.equal(await store.sparseRoster("owner"), null);
+  let reads = 0;
+  const transaction = db.transaction.bind(db);
+  db.transaction = (stores, mode, operation) => transaction(stores, mode, tx => operation({
+    ...tx,
+    async getAllKeysByPrefix(store, prefix, limit) {
+      reads++;
+      return (await tx.getAllKeys!(store)).filter(k => typeof k === "string" && k.startsWith(prefix)).slice(0, limit);
+    }
+  }));
+  const present = await store.sparseRoster("owner");
+  assert.ok(present);
+  assert.ok(present("asset"));
+  for (let i = 0; i < 1000; i++) assert.ok(!present("other" + i));
+  assert.equal(reads, 1);
+  assert.deepEqual(await store.read("owner", "asset"), trip);
+  assert.equal((await store.sparseRoster("own"))?.("asset"), false);
+  db.failNextTransaction();
+  assert.equal(await store.sparseRoster("owner"), null);
+  await db.transaction(["meta"], "readwrite", async tx => {
+    for (let i = 0; i < 128; i++) await tx.put("meta", {}, JSON.stringify(["wildz.crew.expedition.v1", "owner", "a" + i, "history"]));
+  });
+  assert.equal(await store.sparseRoster("owner"), null);
+});

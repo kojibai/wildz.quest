@@ -11,7 +11,7 @@ export function availableWildzKai(scope?: "local") {
 }
 
 /** The SDK owns the verified head, counter and concurrent preparation. */
-export function watchWildzKai(onPrepared?: () => void, onLocal?: () => void) {
+export function watchWildzKai(onPrepared?: () => void, onLocal?: () => void, alreadyRead = false) {
   let disposed = false;
   const prepare = () => {
     void prepareReceizKai().then(() => { if (!disposed) onPrepared?.(); }, () => {
@@ -23,7 +23,9 @@ export function watchWildzKai(onPrepared?: () => void, onLocal?: () => void) {
   const onVisible = () => {
     if (document.visibilityState === "visible" && !availableWildzKai()) prepare();
   };
-  prepare();
+  // The visible campaign has already sampled the SDK synchronously.
+  // Preserve recovery listeners without issuing a duplicate opening tick.
+  if (!alreadyRead) prepare();
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   window.addEventListener?.("online", prepare);
   return () => {

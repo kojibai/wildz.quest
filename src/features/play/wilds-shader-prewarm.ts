@@ -7,6 +7,13 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 
 type PrewarmRenderer = Pick<WebGLRenderer, "extensions" | "compile" | "getRenderTarget" | "getActiveCubeFace" | "getActiveMipmapLevel" | "setRenderTarget" | "toneMapping">;
 
+// A transparent pick target can be raycastable with a hidden material.
+// Three.compile bypasses the normal draw-time material visibility test.
+function hasVisibleMaterial(object: Object3D) {
+  const material = (object as import("three").Mesh).material;
+  return Array.isArray(material) ? material.some(m => m.visible) : material?.visible;
+}
+
 // Three has rebuilt its caches by the time our context-restored listener
 // runs. Submit the live display and shadow programs together before the
 // renderer starts reflecting them one by one. Never wait for link status,
@@ -18,10 +25,7 @@ export function prewarmRestoredWildsScene(renderer: WebGLRenderer, scene: Scene,
   const visible = new Object3D();
   visible.traverse = visit => scene.traverseVisible(object => {
     if (!object.layers.test(camera.layers)) return;
-    // Pick targets are visible to raycasts even with their material hidden.
-    // Three's compile() bypasses the normal material visibility check.
-    const material = (object as import("three").Mesh).material;
-    if (Array.isArray(material) ? material.some(m => m.visible) : material?.visible) visit(object);
+    if (hasVisibleMaterial(object)) visit(object);
   });
   let release: (() => void) | undefined;
   try {
@@ -147,8 +151,7 @@ export function prepareWildsFirstDraw(
           const visible = new Object3D();
           visible.traverse = visit => scene.traverseVisible(object => {
             if (more || !object.layers.test(camera.layers) || submitted.has(object)) return;
-            const drawable = object as Object3D & { material?: unknown };
-            if (!drawable.material) return;
+            if (!hasVisibleMaterial(object)) return;
             if (spent) { more = true; return; }
             visit(object);
             submitted.add(object);

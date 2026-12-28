@@ -199,7 +199,22 @@ export function createWildsCrewExpeditions(database:WildzContinuityDatabase=crea
       return Promise.allSettled(assets.map(asset => read(owner, asset)));
     }
   }
-  return Object.freeze({read, readWindow,
+  // Probe the existing owner key range once for this restore. A short
+  // result is the complete snapshot, including any earlier expeditions.
+  // A full range or an unavailable index always uses exact window reads.
+  async function sparseRoster(owner: string) {
+    const prefix = JSON.stringify(["wildz.crew.expedition.v1", owner]).slice(0, -1) + ",";
+    if (!id(owner) || prefix.length > 1024) return null;
+    const limit = 128;
+    try {
+      const keys = await database.transaction(["meta"], "readonly", async tx =>
+        tx.getAllKeysByPrefix?.("meta", prefix, limit));
+      if (!keys || keys.length >= limit) return null;
+      const found = new Set(keys);
+      return (asset: string) => !id(asset) || found.has(key(owner, asset, "head"));
+    } catch { return null; }
+  }
+  return Object.freeze({read, readWindow, sparseRoster,
     async start(input:WildsCrewExpeditionStart){
       const request=structuredClone(input);
       if(!id(request.ownerReceizId)||!id(request.assetId)||!id(request.requestId)||!pulse(request.kaiUPulse))return fail("input_invalid");

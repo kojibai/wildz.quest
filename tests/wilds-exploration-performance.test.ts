@@ -74,15 +74,20 @@ test("exploration, movement, and atlas rendering contain no verification or repe
   }
   assert.doesNotMatch(exploration, /nearbyHiddenHotspots|hotspotsForRegion|sampleWildsTerrain/);
   const parsed = ts.createSourceFile("game-state.ts", gameState, ts.ScriptTarget.Latest, true);
-  let movement = "";
+  let movement = "", dispatch = "";
   const visit = (node: ts.Node): void => {
-    if (ts.isIfStatement(node) && /^input\.type\s*===\s*"move"\s*\|\|\s*input\.type\s*===\s*"move-vector"$/.test(node.expression.getText(parsed)))
-      movement = node.thenStatement.getText(parsed);
+    if (ts.isIfStatement(node) && /^input\.type\s*===\s*"move"\s*\|\|\s*input\.type\s*===\s*"move-vector"$/.test(node.expression.getText(parsed))) {
+      dispatch = node.thenStatement.getText(parsed);
+    }
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "reduceWildsMovement") {
+      movement = node.body?.getText(parsed) ?? "";
+    }
     ts.forEachChild(node, visit);
   };
   visit(parsed);
+  assert.match(dispatch, /return reduceWildsMovement\(state, input\)/);
   assert.ok(movement.length > 1_000);
-  assert.doesNotMatch(movement, /verifyAnyWildsCard|verifyPortableCard|nearbyHiddenHotspots|hotspotsForRegion|serializePlayState|fetch\(/);
+  assert.doesNotMatch(dispatch + movement, /verifyAnyWildsCard|verifyPortableCard|nearbyHiddenHotspots|hotspotsForRegion|serializePlayState|fetch\(/);
   assert.match(campaign, /<WildsWorldMap[\s\S]*open=\{exclusiveOwner === "map" && mapOpen\}/);
   assert.match(canvas, /frameloop=\{!active \|\| graphicsLost \? "never" : reducedMotion \? "demand" : "always"\}/);
 });

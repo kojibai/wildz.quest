@@ -10,7 +10,8 @@ import type { WildsQualityProfile } from "./wilds-quality-profile";
 
 // Carry the Kai pulse on the existing ambient motes. A local polygon can
 // pass between a high camera and the landscape, even on a distant summit.
-export function WildsKaiAtmosphereGeometry({ expression, qualityProfile, submerged, children }: {
+export function WildsKaiAtmosphereGeometry({ expression, qualityProfile, submerged, children, paused = false }: {
+  paused?: boolean;
   expression: KaiWorldExpression;
   qualityProfile: WildsQualityProfile;
   submerged: RefObject<boolean>;
@@ -31,7 +32,7 @@ export function WildsKaiAtmosphereGeometry({ expression, qualityProfile, submerg
 
   useFrame(({ scene }) => {
     const motes = group.current;
-    if (!motes) return;
+    if (!motes || paused) return;
     motes.visible = !submerged.current && showAmbientMotes(wildsFieldForScene(scene)?.weather);
     const active = transition.current;
     if (!active) return;
@@ -45,5 +46,5 @@ export function WildsKaiAtmosphereGeometry({ expression, qualityProfile, submerg
     motes.scale.setScalar(1 + breath * strength);
   });
 
-  return <group ref={group}>{children}</group>;
+  return <group ref={group} visible={!paused}>{children}</group>;
 }

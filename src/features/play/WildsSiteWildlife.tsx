@@ -52,8 +52,9 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
     const batch=mesh.current;
     if(!batch)return;
     batch.visible=false;
+    if(!site || !home)return;
     const field=wildsFieldForScene(scene);
-    if(!site || !home || !field?.visualPulse)return;
+    if(!field?.visualPulse)return;
     const dx=site.entrance.x-player.x,dz=site.entrance.z-player.z;
     const observerY=field.swimming ? field.actorY+.45 : elevation+1.25;
     const distance=Math.hypot(dx,dz,home.y-observerY);
@@ -109,7 +110,7 @@ export function WildsSiteWildlife({site,runtime,player,elevation,reducedMotion}:
     if (recolored) batch.instanceColor!.needsUpdate=true;
   });
   return <instancedMesh ref={mesh} name="visiting-wildlife" args={[undefined,undefined,maxVisitors*2]}
-    frustumCulled={false} visible={false} onAfterRender={(renderer,_scene,camera)=>{
+    frustumCulled={false} visible={!!home} onAfterRender={(renderer,_scene,camera)=>{
       if(!home || !work.caption || !mesh.current)return;
       const shot=shutterRequests.get(renderer.domElement);
       if(!shot)return;

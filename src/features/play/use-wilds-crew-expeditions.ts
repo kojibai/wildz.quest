@@ -17,7 +17,6 @@ import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 
 type Scope = { owner:string; cards:readonly PortableCardAsset[]; custody?:WildzCrewCustody|null; enabled?:boolean };
 type CrewReports = Readonly<Record<string,string>>;
-const scopeKey=(scope:Scope)=>JSON.stringify([scope.owner,...scope.cards.map(c=>[c.id,c.proof.digest,c.manifest.ownerReceizId])]);
 const EMPTY_REPORTS: CrewReports=Object.freeze({});
 export type WildsCrewExpeditionTicket = { owner:string; assetId:string; proofDigest:string; sequence:number };
 /** Lifecycle guard and per-asset control serialization. Clearing a view cancels tickets,
@@ -155,11 +154,15 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
     if(restored||row.phase==="returning")latest.current.onResumed?.(row.assetId);
     return true;
   };
-  const rosterKey=useMemo(()=>scopeKey({owner:input.owner,cards:input.cards}),[input.owner,input.cards]);
   useEffect(()=>{
     if(!enabled)return;
     const current=latest.current,g=guard.current!;
-    const before=restoredScope.current,proofs=new Map(current.cards.map(card=>[card.id,card.proof.digest]));
+    const before = restoredScope.current;
+    // The filtered crew can be reprojected on a condition change. Compare
+    // against the exact proof map we already hold, without serializing it.
+    if (before.owner === current.owner && before.proofs.size === current.cards.length
+        && current.cards.every(card => before.proofs.get(card.id) === card.proof.digest)) return;
+    const proofs = new Map(current.cards.map(card => [card.id, card.proof.digest]));
     if(before.owner!==current.owner){
       g.clear();battleHolds.current.clear();activeTrips.current.clear();rows.current.clear();runtime.current.clear();blockedSince.current.clear();pausedSince.current.clear();nextPreparation.current.clear();nextRouteRetry.current.clear();preparing.current.clear();setReports({});
     }else{
@@ -169,19 +172,31 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
         setReports(old=>{if(!(assetId in old))return old;const next={...old};delete next[assetId];return next;});
       }
     }
-    restoredScope.current={owner:current.owner,proofs};setActiveTripRevision(v=>v+1);
+    restoredScope.current = { owner: current.owner, proofs };
+    const notifySubscribers = () => latest.current.hasScheduledContinuity !== false
+      || latest.current.state.pendingTravelGrowthEvents.length > 0;
+    setActiveTripRevision(v => v + 1);
     const tickets=current.cards.flatMap(card=>{
       if(before.owner===current.owner&&before.proofs.get(card.id)===card.proof.digest)return [];
       const ticket=g.begin(card.id);if(!ticket)return [];
-      // The roster effect already issued one membership revision for this batch.
+      // At most one membership revision for this batch.
       activeTrips.current.set(ticket.assetId,ticket);
       return [ticket];
     });
     // Restore the roster in bounded batches; stored trips survive active/support selection.
     void (async () => {
-      for (let offset = 0; offset < tickets.length; offset += WILDS_CREW_RESTORE_WINDOW) {
+      const present = tickets.length > WILDS_CREW_RESTORE_WINDOW
+        ? await getStore().sparseRoster(current.owner) : null;
+      if (latest.current.owner !== current.owner) return;
+      const pending = present ? tickets.filter(ticket => {
+        if (present(ticket.assetId)) return true;
+        release(ticket, false);
+        return false;
+      }) : tickets;
+      if (pending.length < tickets.length && notifySubscribers()) setActiveTripRevision(v => v + 1);
+      for (let offset = 0; offset < pending.length; offset += WILDS_CREW_RESTORE_WINDOW) {
         if (latest.current.owner !== current.owner) return;
-        const batch = tickets.slice(offset, offset + WILDS_CREW_RESTORE_WINDOW);
+        const batch = pending.slice(offset, offset + WILDS_CREW_RESTORE_WINDOW);
         const results = await getStore().readWindow(current.owner, batch.map(ticket => ticket.assetId));
         batch.forEach((ticket, index) => {
           try {
@@ -193,8 +208,7 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
               // The physical readers see the live map. Only the care timer
               // and queued growth effects subscribe to activeTripRevision.
               // When either gains work it also runs on its own dependency.
-              const live = latest.current;
-              release(ticket, live.hasScheduledContinuity !== false || live.state.pendingTravelGrowthEvents.length > 0);
+              release(ticket, notifySubscribers());
               return;
             }
             if (row.proofDigest !== ticket.proofDigest) {
@@ -209,12 +223,12 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
             if (g.valid(ticket)) latest.current.feedback("Creature travel history could not be restored.");
           }
         });
-        if (offset + batch.length < tickets.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (offset + batch.length < pending.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
     })();
     // Only changed creatures are invalidated; another card's care or selection cannot restart a trip.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[enabled,input.owner,rosterKey]);
+  },[enabled,input.owner,input.cards]);
   useEffect(()=>{
     const g=guard.current!,trips=activeTrips.current;
     if(!enabled){g.clear();trips.clear();rows.current.clear();runtime.current.clear();restoredScope.current={owner:"",proofs:new Map()};return;}

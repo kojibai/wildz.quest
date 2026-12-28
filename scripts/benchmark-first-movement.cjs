@@ -38,6 +38,18 @@ function measureOpening(receipt) {
   const t = {}, frames = [], tasks = [], now = () => Math.round(performance.now());
   const stats = { draws: 0, triangles: 0, textures: 0, programs: 0, vaos: 0 };
   window.opening = { t, frames, tasks, stats };
+  stats.expeditionReads = 0;
+  stats.expeditionRanges = 0;
+  for (const method of ["get", "getAllKeys"]) {
+    const original = IDBObjectStore.prototype[method];
+    IDBObjectStore.prototype[method] = function(...args) {
+      const key = method === "get" ? args[0] : args[0]?.lower;
+      if (this.name === "meta" && typeof key === "string" && key.startsWith('["wildz.crew.expedition.v1",')) {
+        stats[method === "get" ? "expeditionReads" : "expeditionRanges"]++;
+      }
+      return original.apply(this, args);
+    };
+  }
   document.addEventListener("webglcontextlost", () => { window.opening.lost = true; }, true);
   new PerformanceObserver(list => {
     for (const e of list.getEntries()) tasks.push([Math.round(e.startTime), Math.round(e.duration)]);
@@ -73,23 +85,16 @@ function measureOpening(receipt) {
       return original.apply(this, args);
     };
   }
-  // The first route vertex in WildzMinimap moves with the unrounded player
-  // position. The integer HUD can take several walk steps to change.
-  let previous, first;
-  for (const name of ["clearRect", "moveTo"]) {
-    const proto = CanvasRenderingContext2D.prototype, original = proto[name];
-    proto[name] = function(...args) {
-      if (this.canvas.parentElement?.classList.contains("wildz-minimap")) {
-        if (name === "clearRect") first = true;
-        else if (first) {
-          first = false;
-          if (previous && t.touch && (previous[0] !== args[0] || previous[1] !== args[1])) t.position ??= now();
-          previous = args;
-        }
-      }
-      return original.apply(this, args);
-    };
-  }
+  // The terrain crop follows the unrounded player even beyond authored routes.
+  const proto = CanvasRenderingContext2D.prototype, drawImage = proto.drawImage;
+  let previous;
+  proto.drawImage = function(...args) {
+    if (args.length === 9 && this.canvas.parentElement?.classList.contains("wildz-minimap")) {
+      if (previous && t.touch && (previous[0] !== args[1] || previous[1] !== args[2])) t.position ??= now();
+      previous = [args[1], args[2]];
+    }
+    return drawImage.apply(this, args);
+  };
   const observer = new MutationObserver(() => {
     const stage = document.querySelector(".wildz-opening-progress")?.getAttribute("aria-valuenow");
     if (stage != null) t[stage] ??= now();
@@ -103,15 +108,15 @@ function measureOpening(receipt) {
   window.addEventListener("pointerdown", event => {
     if (!event.target.closest(".wildz-dpad")) return;
     t.touch = now();
-    const label = document.querySelector(".wildz-minimap b");
-    window.opening.before = label.textContent;
+    const label = document.querySelector(".wildz-minimap");
+    window.opening.before = label.getAttribute("aria-label").split(". ")[1];
     const motion = new MutationObserver(() => {
-      if (label.textContent === window.opening.before) return;
+      if (label.getAttribute("aria-label").split(". ")[1] === window.opening.before) return;
       t.move = now();
       motion.disconnect();
       requestAnimationFrame(() => { t.next = now(); });
     });
-    motion.observe(label, { subtree: true, childList: true, characterData: true });
+    motion.observe(label, { attributes: true, attributeFilter: ["aria-label"] });
   }, true);
 }
 
@@ -123,12 +128,13 @@ async function sample(context, origin, mode, screenshot) {
     if (e.type() === "error" && !/Failed to load resource/.test(e.text())) errors.push(e.text());
   });
   const visitor = mode === "visitor";
+  const noHead = mode === "no-head";
   const observations = [];
-  if (visitor) page.on("response", response => {
+  if (visitor || noHead) page.on("response", response => {
     const url = new URL(response.url());
     if (url.origin === "https://receiz.com" && url.pathname === "/api/kai/head") observations.push(response.status());
   });
-  await page.addInitScript(measureOpening, visitor ? null : receipt);
+  await page.addInitScript(measureOpening, visitor || noHead ? null : receipt);
   const session = await context.newCDPSession(page);
   await page.goto(origin, { waitUntil: "commit" });
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), mode === "offline");
@@ -148,7 +154,7 @@ async function sample(context, origin, mode, screenshot) {
     const { t } = window.opening;
     const scripts = performance.getEntriesByType("resource").filter(e => e.name.includes(".js") && e.startTime < t.world);
     const canvas = document.querySelector(".wilds-canvas-wrap canvas");
-    return { ...window.opening, after: document.querySelector(".wildz-minimap b").textContent,
+    return { ...window.opening, after: document.querySelector(".wildz-minimap").getAttribute("aria-label").split(". ")[1],
       hasThousand: /\/\s*1000\b/.test(document.body.innerText), worker: !!navigator.serviceWorker.controller,
       buffer: [canvas.width, canvas.height], heap: performance.memory.usedJSHeapSize,
       js: scripts.reduce((sum, e) => sum + e.decodedBodySize, 0) };
@@ -157,6 +163,10 @@ async function sample(context, origin, mode, screenshot) {
   assert.ok(!result.lost && result.stats.triangles > 0 && result.buffer.every(size => size > 0));
   assert.ok(result.t.draw <= result.t.world && result.t.position >= result.t.touch && result.t.redraw >= result.t.position);
   assert.notEqual(result.before, result.after);
+  if (noHead) {
+    assert.deepEqual(observations, []);
+    assert.equal(await page.evaluate(() => localStorage.getItem("receiz.kai.resumption.v1")), null);
+  }
   if (visitor) assert.ok(observations.includes(200), "missing first public time observation");
   if (mode === "cold" || mode === "offline") assert.ok(result.hasThousand);
   if (mode === "offline") assert.ok(result.worker);
@@ -168,7 +178,7 @@ async function sample(context, origin, mode, screenshot) {
     result.importMs = Date.now() - start;
     await page.waitForTimeout(2000);
   }
-  if (!visitor && mode !== "offline") await page.evaluate(() => Promise.race([
+  if (!visitor && !noHead && mode !== "offline") await page.evaluate(() => Promise.race([
     navigator.serviceWorker.ready.then(() => true),
     new Promise((_, reject) => setTimeout(() => reject(Error("No active worker")), 20000))
   ]));
@@ -181,8 +191,10 @@ async function sample(context, origin, mode, screenshot) {
 async function main() {
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head"].includes(option)));
   const visitor = options.includes("--visitor");
+  const noHead = options.includes("--no-head");
+  assert.ok(!(visitor && noHead));
   assert.ok(Number.isSafeInteger(+count) && +count > 0);
   mkdirSync(directory, { recursive: true });
   const browser = await chromium.launch({ channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-precise-memory-info"] });
@@ -206,12 +218,15 @@ async function main() {
       });
       await context.route("**/*", route => {
         const url = new URL(route.request().url());
+        // Leave recovery unanswered for the life of this disposable page.
+        // The real joystick, player position and redraw must still progress.
+        if (noHead && url.pathname === "/api/kai/head") return;
         if (visitor && url.origin === "https://receiz.com" && url.pathname === "/api/kai/head" &&
           route.request().method() === "GET") return route.continue();
         return url.origin === origin && !url.pathname.startsWith("/api/")
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
-      for (const mode of visitor ? ["visitor"] : ["new", "cold", "offline"]) {
+      for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
         const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg");
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         results.push(result);

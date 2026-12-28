@@ -5,6 +5,7 @@ import {
   type KaiKlokMoment
 } from "./kai-klok-moment";
 import type { WildsWorldProjection } from "./wilds-world-state";
+import { isWildsTraversal } from "./wilds-input-temporal-root";
 import type { WildsInput } from "./game-state";
 import { receizKaiNow } from "@receiz/sdk";
 
@@ -67,10 +68,6 @@ export function resolveWildsRuntimeKaiMoment(input: {
 // or pass this checkpoint to an asset, shared command or execution reader.
 export function localTraversalKai(input: WildsInput, reading: ReturnType<typeof receizKaiNow> | undefined, lastBody = 0) {
   if (!reading?.unobserved) return undefined;
-  switch (input.type) {
-    case "move": case "move-vector": case "climb-ledge":
-    case "wake": case "sleep": case "rest":
-      return Math.max(safeUPulse(reading.uPulse), safeUPulse(lastBody));
-    default: return undefined;
-  }
+  if (!isWildsTraversal(input) && input.type !== "wake" && input.type !== "sleep" && input.type !== "rest") return undefined;
+  return Math.max(safeUPulse(reading.uPulse), safeUPulse(lastBody));
 }

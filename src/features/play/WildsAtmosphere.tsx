@@ -62,6 +62,7 @@ function initializeSunShadow(light: THREE.DirectionalLight | null) {
 
 export function WildsAtmosphere({
   dust, floorY = 0, waterSurfaceY,
+  retainSky,
   room,
   celestialKey,
   encounter,
@@ -78,6 +79,7 @@ export function WildsAtmosphere({
   dust?: React.RefObject<THREE.ShaderMaterial | null>;
   floorY?: number;
   waterSurfaceY: number;
+  retainSky?: boolean;
   room?: React.RefObject<number>;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   encounter: PlayState["encounter"];
@@ -170,13 +172,11 @@ export function WildsAtmosphere({
         <pointLight color="#9edfd4" position={[0,.28,0]} distance={5} intensity={caveLight ? .48 : 0} />
       </>}
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
-      {!interior && <>
-      <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <PollenDrift dust={dust} floorY={floorY} player={player} interior={interior} room={room} submerged={submerged}
+      {!interior && <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />}
+      {(!interior || retainSky) && <PollenDrift dust={dust} floorY={floorY} player={player} interior={interior} room={room} submerged={submerged}
         sun={celestialKey.direction} daylight={1 - expression.night.amount}
-        count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
-      {hot ? <FoliageSurge /> : null}
-      </>}
+        count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />}
+      {!interior && hot ? <FoliageSurge /> : null}
     </group>
   );
 }
@@ -255,6 +255,7 @@ function PollenDrift({ dust, floorY = 0, count, weather, speed, tint, submerged,
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
   }, [motes]);
   useFrame(({ scene, viewport }, delta) => {
+    if (interior) return;
     const field = wildsFieldForScene(scene);
     const visible = !submerged?.current && !!field && (field.weather.snow ||
       field.weather.precipitation >= .22 || showAmbientMotes(field.weather));
@@ -319,7 +320,7 @@ function PollenDrift({ dust, floorY = 0, count, weather, speed, tint, submerged,
     }
   });
   return (
-    <group name="pollen-drift">
+    <group name="pollen-drift" visible={!interior}>
       <instancedMesh args={[undefined, undefined, motes.length]} frustumCulled={false} ref={mesh}>
         <planeGeometry args={[2, 2]} />
         <shaderMaterial ref={material} vertexShader={driftVertex} fragmentShader={driftFragment} uniforms={uniforms}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, Group, Mesh, Scene, type Object3D, type WebGLRenderer } from "three";
+import { Camera, Group, Mesh, MeshBasicMaterial, Scene, type Object3D, type WebGLRenderer } from "three";
 import * as preparation from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
@@ -108,7 +108,10 @@ test("only visible camera layers hold the first frame and live scene ownership s
   hidden.visible = false;
   hidden.add(new Mesh());
   otherLayer.layers.set(2);
-  scene.add(shown, hidden, otherLayer);
+  const pick = new Mesh(undefined, new MeshBasicMaterial());
+  pick.material.visible = false;
+  const picks = new Mesh(undefined, [pick.material, pick.material]);
+  scene.add(shown, hidden, otherLayer, pick, picks);
   const visited: Object3D[] = [];
   const tasks: (() => void)[] = [];
   let flushed = 0, ready = false;

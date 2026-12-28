@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyWildsInput,
+  traverseWithoutKai,
   canDiscover,
   exactCompanionProgress,
   createOwnerBoundInitialPlayState,
@@ -94,6 +95,10 @@ describe("persistent discovery-site play continuity", () => {
     assert.deepEqual(restored.siteSpace, moved.siteSpace);
     assert.deepEqual(restored.player, moved.player);
 
+    const localExit = traverseWithoutKai(restored, { type: "site-portal", direction: "exit", siteKey: portal.siteKey, siteRuntime: runtime });
+    assert.equal(localExit.siteSpace.spaceId, "wildz.space.outer.v1");
+    assert.equal(localExit.actionHistory, restored.actionHistory);
+    assert.equal(localExit.playerBreaths, restored.playerBreaths);
     const exited = applyWildsInput(restored, { type: "site-portal", direction: "exit", siteKey: portal.siteKey, siteRuntime: runtime });
     assert.equal(exited.siteSpace.spaceId, "wildz.space.outer.v1");
     assert.deepEqual(exited.player, { x: portal.position.x, z: portal.position.z });

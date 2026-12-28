@@ -156,14 +156,16 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     audioReaders.clear();
   }, [audioRegistry, audioReaders]);
-  const resources=useMemo(()=>{
+  // Only the body tessellation depends on the quality tier. Keep the other
+  // buffers, generated textures and linked materials through a tier change.
+  const shared=useMemo(()=>{
     const coat=createWildsNourishmentTexture('coat'), fruit=createWildsNourishmentTexture('fruit'), leaf=createWildsNourishmentTexture('leaf');
     // Instance colors do not require a vertex-color attribute. Enabling vertexColors on
     // these uncolored geometries would multiply every instance by a zero attribute.
     return {
       // Keep animal and bush silhouettes. The 27 mm berry skins can use
       // the spare plant batch at 64 triangles apiece, with the fruit finish.
-      geometries:{berry:new THREE.SphereGeometry(1,8,5),body:new THREE.SphereGeometry(1,DETAIL[quality].segments,DETAIL[quality].rings),limb:new THREE.CylinderGeometry(.8,1,1,8),tip:new THREE.ConeGeometry(1,1,8),apple:createWildsAppleGeometry(),leaf:createWildsFoodLeafGeometry()},
+      geometries:{berry:new THREE.SphereGeometry(1,8,5),limb:new THREE.CylinderGeometry(.8,1,1,8),tip:new THREE.ConeGeometry(1,1,8),apple:createWildsAppleGeometry(),leaf:createWildsFoodLeafGeometry()},
       // Both ends terminate inside a leaf, fruit or root. Spend those
       // hidden cap triangles on the two outer whorls of berry foliage.
       stem:new THREE.CylinderGeometry(.8,1,1,8,1,true),
@@ -171,12 +173,22 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       plantMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:leaf,roughness:.88,side:THREE.DoubleSide}),
       fruitMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:fruit,roughness:.48}), textures:[coat,fruit,leaf]
     };
-  },[quality]);
+  },[]);
+  const body = useMemo(() => new THREE.SphereGeometry(1, DETAIL[quality].segments, DETAIL[quality].rings), [quality]);
+  useEffect(() => () => body.dispose(), [body]);
+  const resources = useMemo(() => ({...shared, geometries: {...shared.geometries, body}}), [shared, body]);
   const compactPlantBody = useMemo(() => props.compactScenery ? new THREE.SphereGeometry(1, 7, 4) : null, [props.compactScenery]);
   const renderedPlantBody = useRef(compactPlantBody);
   useEffect(() => () => compactPlantBody?.dispose(), [compactPlantBody]);
   const renderedResources=useRef(resources);
-  useEffect(()=>()=>{Object.values(resources.geometries).forEach(g=>g.dispose());resources.stem.dispose();resources.animalMaterial.dispose();resources.plantMaterial.dispose();resources.fruitMaterial.dispose();resources.textures.forEach(t=>t.dispose());},[resources]);
+  useEffect(() => () => {
+    Object.values(shared.geometries).forEach(g => g.dispose());
+    shared.stem.dispose();
+    shared.animalMaterial.dispose();
+    shared.plantMaterial.dispose();
+    shared.fruitMaterial.dispose();
+    shared.textures.forEach(t => t.dispose());
+  }, [shared]);
   const slope=useMemo(()=>({
     up:new THREE.Vector3(0,1,0), normal:new THREE.Vector3(), rotation:new THREE.Quaternion(),
     transform:new THREE.Matrix4(), part:new THREE.Matrix4(), pivot:new THREE.Vector3(),

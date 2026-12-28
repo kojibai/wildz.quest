@@ -414,17 +414,23 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       // Leave space for the top instruments. In short landscapes the gap
       // between the two instrument clusters is the only clear sight line.
       const inset = wide ? Math.min(166, size.width/2 - half) : 9;
-      const center = THREE.MathUtils.clamp(x, half+inset, size.width-half-inset);
+      // The swim camera projects the companion high behind the shutter.
+      // Leave that button's column clear without reading layout per frame.
+      const swimming = travel === "swim";
+      const left = !swimming ? inset : size.height > size.width && size.width <= 640
+        ? 62 : Math.min(224, size.width/2 - half);
+      const center = THREE.MathUtils.clamp(x, half+left, size.width-half-inset);
       const tail = Math.round(THREE.MathUtils.clamp(x-center,17-half,half-17))+"px";
       const style = anchor.current?.style;
       if (style && style.getPropertyValue("--tail")!==tail) style.setProperty("--tail",tail);
       // A follower below the camera can project into the joystick, toast or
       // action cluster. Keep the whole bubble above those tap targets.
       const top = narrow ? 237 : size.width < 641 ? 254 : 106;
-      const bottom = Math.max(top,size.height - (size.width < 641 ? 224 : 194));
-      return [center, wide ? 153 : THREE.MathUtils.clamp(y,top,bottom)];
+      const ceiling = swimming ? Math.max(narrow ? 216 : top, Math.min(size.height * .32, size.width < 641 ? 300 : 270)) : top;
+      const bottom = Math.max(ceiling,size.height - (size.width < 641 ? 224 : 194));
+      return [center, wide ? 153 : THREE.MathUtils.clamp(y,ceiling,bottom)];
     }}>
-    <div key={id} ref={anchor} style={{"--accent": accent, "--speech-width": speechWidth+"px"} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
+    <div key={id} ref={anchor} style={{"--accent": accent, "--speech-width": speechWidth+"px"} as CSSProperties} className={styles.balloon} data-swimming={travel === "swim" || undefined} role="status" data-tone={line.tone}>
       <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}
         aria-label={`Use Living Light with ${label}`} onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{

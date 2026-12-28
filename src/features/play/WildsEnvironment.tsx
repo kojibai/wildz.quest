@@ -254,12 +254,26 @@ export function WildsEnvironment({
   onSelectOverlook: (overlookId: WildsOverlookId) => void;
 }) {
   const outer = siteSpace.spaceId === "wildz.space.outer.v1";
-  const {x:centerX, z:centerZ} = sceneryCenter;
+  // Keep one entrance patch, never a cache per cave. Its actual buffers and
+  // programs can be drawn on the first frame back. A cold cave restore
+  // mounts none of these resources. No outdoor interaction below ground.
+  const doorway = useRef<{
+    ground: React.ComponentProps<typeof GroundField>;
+    ecology: React.ComponentProps<typeof EcologyInstances>;
+    trail: WildsBiomeTile["trail"];
+  } | null>(null);
+  // Keep the inputs for that same patch stable as well. Switching to
+  // empty tiles here discarded all the placement memoization at each door.
+  const held = outer ? null : doorway.current;
+  const hasPatch = outer || !!held;
+  const centerX = held ? held.ground.centerX : sceneryCenter.x;
+  const centerZ = held ? held.ground.centerZ : sceneryCenter.z;
+  const origin = held ? held.ground.player.origin : player.origin;
   const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(constructionTerrainPads,
     (centerX - 4) * WILDS_TILE_SIZE, (centerZ - 4) * WILDS_TILE_SIZE,
     (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [constructionTerrainPads, centerX, centerZ]);
   const tiles = useMemo(() => {
-    if (!outer) return EMPTY_TILES;
+    if (!hasPatch) return EMPTY_TILES;
     const projected: Tile[] = [];
     for (let dz = -STREAM_RADIUS; dz <= STREAM_RADIUS; dz += 1) {
       for (let dx = -STREAM_RADIUS; dx <= STREAM_RADIUS; dx += 1) {
@@ -269,29 +283,22 @@ export function WildsEnvironment({
       }
     }
     return projected;
-  }, [centerX, centerZ, missionProgress, outer, worldMastery]);
+  }, [centerX, centerZ, missionProgress, hasPatch, worldMastery]);
 
   const readability = useWildsReadability();
   const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse,
     centerX * WILDS_TILE_SIZE, centerZ * WILDS_TILE_SIZE, outer, terrainElevation);
   const rootShade = useMemo(createWildsRootShade, []);
   useEffect(() => () => rootShade.map.dispose(), [rootShade]);
-  const sceneryClearance = siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
-  const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ,player.origin)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance,player.origin]);
+  const sceneryClearance = held?.ground.sceneryClearance ?? siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
+  const physicalObstacles = useMemo(() => hasPatch ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ,origin)),sceneryClearance) : EMPTY_VALUES, [hasPatch, tiles,sceneryClearance,origin]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
-  const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource),
-    [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource]);
-  const bushes = useMemo(() => outer ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
-  const flowers = useMemo(() => outer ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
+  const resourcePulse = held?.ecology.kaiUPulse ?? kaiUPulse;
+  const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, resourcePulse, activeWorkSource),
+    [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, resourcePulse, activeWorkSource]);
+  const bushes = useMemo(() => hasPatch ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [hasPatch, qualityProfile.foliage, tiles,sceneryClearance]);
+  const flowers = useMemo(() => hasPatch ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [hasPatch, qualityProfile.foliage, tiles,sceneryClearance]);
 
-  // Keep one entrance patch, never a cache per cave. Its actual buffers and
-  // programs can be drawn on the first frame back. A cold cave restore
-  // mounts none of these resources. No outdoor interaction below ground.
-  const doorway = useRef<{
-    ground: React.ComponentProps<typeof GroundField>;
-    ecology: React.ComponentProps<typeof EcologyInstances>;
-    trail: WildsBiomeTile["trail"];
-  } | null>(null);
   const patch = outer ? {
     ground: {centerX,centerZ,rootShade,foliageBreeze,sceneryClearance,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads},
     ecology: {centerX,centerZ,rootShade,foliageBreeze,kaiUPulse,bushes,flowers,palette:tiles[12]?.canopy,player,qualityProfile,rocks,
@@ -638,11 +645,13 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     const surface = new THREE.MeshPhysicalMaterial({
       emissive: "#12373f", emissiveIntensity: .08, metalness: .04, roughness: .1,
       side: THREE.DoubleSide, transparent: true, forceSinglePass: true,
-      clearcoat: qualityProfile.tier === "low" ? .48 : .94, clearcoatRoughness: .12
+      clearcoat: .94, clearcoatRoughness: .12
     });
     surface.onBeforeCompile = water.compile;
     return surface;
-  }, [qualityProfile.tier, water]);
+  }, [water]);
+  // Both finishes use the same clearcoat program. Only the uniform changes.
+  useLayoutEffect(() => { material.clearcoat = qualityProfile.tier === "low" ? .48 : .94; }, [material, qualityProfile.tier]);
   useEffect(() => () => material.dispose(), [material]);
   const reef = useMemo(createReef, []);
   const plants = useRef<THREE.InstancedMesh>(null);

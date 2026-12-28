@@ -139,7 +139,7 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
     ...company,...presence,appendWildsFaunaBody,EMPTY_FAUNA_BODIES:[],...animalEcology,...faunaMotion,...faunaModel,...visuals,...picking,...materials,...interaction,...kai,...resourcePlacements,...terrainObstacles,...terrain,...runtime,
     createWildsResidentSelector,useContext:()=>audio,WildsEmbodiedAudioContext:{},performance:{now:()=>100},
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
-    DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
+    DETAIL:{low:{plants:24,animals:6,livestock:3,segments:8,rings:6},medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
     batches:()=>Object.fromEntries(shapes.map(s=>[s,{mesh:null,count:0,picks:[],tones:[],colorsChanged:false}]))
   });
   const projected={...animal,position:p,status:'wild',canHunt:true,canCapture:true,distance:0};
@@ -217,6 +217,12 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   assert.equal(inactive.props.children[1][0].props.onClick, undefined);
   click({ instanceId: 0, stopPropagation() {} });
   assert.equal(inspected, undefined, 'an old event must respect suspension of interaction');
+  const lighter = mounted.render({ ...nextProps, qualityTier: "low" });
+  const batches = (view: typeof element) => view.props.children[1].map((mesh: {props: {args: unknown[]}}) => mesh.props.args);
+  const before = batches(inactive), after = batches(lighter);
+  assert.notEqual(after[0][0], before[0][0]);
+  assert.equal(after[1][0], before[1][0]);
+  assert.equal(after[0][1], before[0][1]);
   mounted.unmount();
   assert.equal(audio.size,0);
 });

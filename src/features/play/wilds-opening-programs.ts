@@ -53,7 +53,6 @@ function outdoorPrograms(coat: Compile) {
   add(standard());
   add(standard({ map }));
   add(standard({ map, vertexColors: true }));
-  add(standard({ map, vertexColors: true, side }));
   add(createWildsMonumentStoneMaterial(map));
   add(createWildsFlowMaterial(time));
   add(standard({ map, vertexColors: true }), "instances", wildsBarkRelief);
@@ -65,7 +64,6 @@ function outdoorPrograms(coat: Compile) {
   add(standard(), "instances");
   add(createWildsAmbientFishMaterial(time), "instances");
   add(createWildsAmbientBirdMaterial(time), "instances");
-  add(standard({ map, side }), "instances");
   add(standard({ map, side }), "colored");
   add(standard({ map }), "colored");
   add(standard({ map }), "skin");

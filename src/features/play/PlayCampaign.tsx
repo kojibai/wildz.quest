@@ -126,6 +126,7 @@ import { Icons } from "@/components/icons";
 import { Button, StatusPill } from "@/components/ui";
 import {
   applyWildsInput,
+  traverseWithoutKai,
   applyCommittedArenaSettlement,
   discoveryRangeMessage,
   nearbyCreatureCards,
@@ -190,7 +191,7 @@ import type { WildsCommandItem, WildsCommandKey } from "@/features/play/WildsCom
 import { projectWildsCommandCenter, type WildsCommandAction } from "@/features/play/command-center/director";
 import { kaiUPulseToISOString, millisecondsUntilNextKaiPulse,deriveKaiKlokMomentFromUPulse } from "@/features/play/kai-klok-moment";
 import { createWildsKaiRuntimeClock, localTraversalKai, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "@/features/play/wilds-kai-runtime";
-import { rootWildsInputInKai } from "@/features/play/wilds-input-temporal-root";
+import { isWildsTraversal, rootWildsInputInKai } from "@/features/play/wilds-input-temporal-root";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import { createWildzGameplayPublisher, type WildzGameplayPublisher } from "@/lib/performance/wildz-gameplay-publisher";
 import { friendlyWildsGameplayError, isWildsTemporalContinuityError } from "@/features/play/wilds-temporal-errors";
@@ -2997,9 +2998,9 @@ export function PlayCampaign({
       });
       setKaiUPulse(kaiRuntimeClockRef.current.read(elapsedMs, observedUPulse));
     };
-    const stopKai = watchWildzKai(updateKaiMoment, updateKaiMoment);
     const displayClock = startWildsVisibleDisplayClock({ hidden: () => document.hidden, read: updateKaiMoment,
       schedule: tick => window.setTimeout(tick, millisecondsUntilNextKaiPulse()), cancel: timer => window.clearTimeout(timer) });
+    const stopKai = watchWildzKai(updateKaiMoment, updateKaiMoment, !!kaiRuntimeClockRef.current);
     document.addEventListener("visibilitychange", displayClock.visibilityChanged);
     return () => {
       stopKai();
@@ -3982,7 +3983,7 @@ export function PlayCampaign({
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
     const waiting = !kaiRuntimeClockRef.current;
-    if (waiting && localTraversalKai(input, availableWildzKai("local")) === undefined) {
+    if (waiting && !isWildsTraversal(input) && localTraversalKai(input, availableWildzKai("local")) === undefined) {
       showWorldFeedback("Reconnect to resume Kai time. Your saved progress is still here.");
       return;
     }
@@ -4007,12 +4008,17 @@ export function PlayCampaign({
       // Read after queued energy updates, so a user wake/move cannot carry
       // an older gesture-time coordinate into the current body checkpoint.
       const lastBody = current.playerBreaths?.clockRooted ? current.playerBreaths.lastKaiUPulse : 0;
-      const live = kaiRuntimeClockRef.current ? readActionKaiUPulse() : undefined;
+      const clock = kaiRuntimeClockRef.current;
+      const observed = clock && availableWildzKai();
+      const live = observed ? clock.read(performance.now(), observed.uPulse) : undefined;
       // A counterless receipt can reopen before the last movement. Only
       // the SDK can identify that case. A regressing live reader still fails.
       const local = live === undefined || live < lastBody;
       const actionUPulse = local ? localTraversalKai(input, availableWildzKai("local"), lastBody) : live;
-      if (actionUPulse === undefined || actionUPulse < lastBody) return current;
+      if (actionUPulse === undefined) {
+        return isWildsTraversal(input) ? traverseWithoutKai(current, { ...input, energyActivity }) : current;
+      }
+      if (actionUPulse < lastBody) return current;
       const rootedInput=rootWildsInputInKai({...input,energyActivity},actionUPulse);
       // Use the current admitted sources only at execution. Never persist
       // the in-memory custody token on an input, a parent or its child.
@@ -4119,11 +4125,11 @@ export function PlayCampaign({
     dispatch(input);
   };
   const dispatchJoystickInput = (input: WildsInput, immediate?: boolean) => {
-    if (!immediate || !presentJoystickMovement.current) return dispatchWorldInput(input);
+    if ((!immediate && input.type !== "site-portal") || !presentJoystickMovement.current) return dispatchWorldInput(input);
     const before = committedPlayerPose.current;
     flushSync(() => dispatchWorldInput(input));
     const after = committedPlayerPose.current;
-    if (after.x !== before.x || after.z !== before.z) presentJoystickMovement.current?.();
+    if (input.type === "site-portal" || after.x !== before.x || after.z !== before.z) presentJoystickMovement.current?.();
   };
   worldInputDispatcherRef.current = dispatchJoystickInput;
   const canForage = () => interactionEnabled && !state.battle && modalOwner === 'none' && (canUseWorldStage() || worldOverlayState.panelKey === 'satchel');
