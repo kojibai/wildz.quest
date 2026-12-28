@@ -36,3 +36,20 @@ test("travel retains last-row semantics and shares the selection index only for 
     assert.equal(trailTravelCard(restored.slice(1),"0"),undefined);
   }
 });
+
+test("arrival badges skip unchanged cards and distinguish captures from trades and reorders", async () => {
+  const { newestTrailAddition } = await import("../src/features/play/trail-card-index");
+  const template = initialPlayState.inventory[0]!;
+  let reads = 0;
+  const held = Array.from({length: 1000}, (_, i) => ({...template, get id() { reads++; return String(i); }}));
+  assert.equal(trailCard(held, "999"), held[999]);
+  reads = 0;
+  const caught = {...template, id:"caught"};
+  assert.equal(newestTrailAddition(held, [...held, caught]), caught);
+  assert.equal(reads, 0);
+  assert.equal(newestTrailAddition(held, [...held].reverse()), undefined);
+  assert.equal(newestTrailAddition(held, [...held, {...template, id:"0"}]), undefined);
+  const traded = {...structuredClone(template), id:"traded"};
+  traded.manifest.capturedAt = "2099-01-01T00:00:00Z";
+  assert.equal(newestTrailAddition(held, [caught, ...held, traded]), traded);
+});

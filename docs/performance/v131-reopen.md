@@ -78,3 +78,85 @@ node scripts/benchmark-first-movement.cjs sized 6 --compare
 node scripts/benchmark-first-movement.cjs sizednohead 1 --no-head
 node scripts/benchmark-first-movement.cjs recoverysized 5 --no-head --compare
 ```
+
+## Movement, companion voices and music after 0c6aa633
+
+The candidate replaces eleven scans of each shader with one pass across the same light tokens. The scenery update uses the same deferred center for terrain and plants. It no longer runs the actor and camera components a second time when that center catches up. Each adjacent edge crossing reuses 20 of 25 tiles. Construction, harvested sources, terrain, and actual collision sweeps still use their live inputs.
+
+### Walking with and without audio
+
+A fresh Chrome touch profile opened the production game, released the pad to unlock sound and held the next movement for four seconds. Only local resources were available. A separate route handler returned 503 for audio and model files, left them unanswered, or blocked the tempo worker. This test measures movement through the second touch and frame intervals from controls appearing to the end of the walk. Each row is one run per build.
+
+| Audio case | Touch to draw, ms | Updated frame p95 / max, ms | Updated intervals over 50 ms |
+| --- | ---: | ---: | ---: |
+| Local recordings | 19 → 21 | 17 / 23 | 0 |
+| HTTP 503 | 18 → 21 | 17 / 23 | 0 |
+| Requests unanswered | 17 → 24 | 17 / 26 | 0 |
+| Tempo worker blocked on candidate | 19 → 18 | 18 / 22 | 0 |
+
+When files failed, requests for the two music tracks and forest ambience fell from 28 + 65 + 93 to 1 + 1 + 2. The runtime shares an outstanding program load and waits four seconds before another scene can retry a failed online asset. There is no retry timer. Voice playback started with the normal tempo worker and with the worker blocked. The fallback retains the same sample processing in cooperative windows. A timeout or failed audio file still means a particular spoken line can be silent. These measurements do not identify the cause of a particular device incident.
+
+### Catch and reopen
+
+The large fixture from `scripts/prepare-capture-recovery.mjs` starts with a saved capsule and 1,001 cards. A clean reload with the signed test receipt and unavailable external reads isolated reward processing from the previous profile's WebGL teardown. Both builds displayed one reward, reached 1,002 cards and retained the count and dismissal after another reload. Touch to redraw after dismissal was 16 ms on both. Over six seconds of held movement the updated build recorded 391 frame intervals, p95 of 17 ms and maximum of 24 ms. No long task was observed after dismissal. This covers a restored capsule, not a full battle or every roster.
+
+A separate profile switch during import produced a 450 ms interval on the baseline. The CPU trace included forced WebGL context loss from the previous profile. The clean reload numbers exclude that switch. An import without a usable Kai receipt and with the head unavailable did not reach reward presentation. Traversal and capture admission are separate checks. The changes do not issue an unverified reward.
+
+### Traversal and graphics
+
+On a synthetic 12% incline, the old companion lookahead put the companion directly behind the player. It compared the rock footprint several strides uphill with the present shoulder height. The revised preview uses the local ground and keeps the same limit on the slope. Companions in formation no longer count as fixed obstacles several steps ahead. Actual landings still test every swept body. The fix changes no movement speed or saved trip.
+
+On the swim fixture the player moved from (4996, 4932) to (4988, 4924). The 202 intervals during movement and stopping measured 17 ms at p95 and 18 ms maximum. The stroke now integrates the existing acceleration and release over each frame. Knees and elbows ease through neutral before taking the next load. The deterministic pose tests compare the same motion at 30, 60 and 120 Hz. The 320 × 568 view showed the complete underwater caption below the top controls.
+
+Three cave exits linked zero programs and had maximum frame gaps of 18, 26 and 19 ms. The following walk recorded 363 intervals, 17 ms at p95 and 18 ms maximum. The world and atlas matched the display bounds after rotation. The player continued moving after a real WebGL context loss and restore. The populated shader traces shared all 93 distinct shader strings in both cold and offline launches. An independent comparison of the old and new Three light substitutions matched for all 2,130 inputs.
+
+### Startup and first touch
+
+The [72 individual launches](v131-movement-audio.csv) use Chrome 159.0.8154.113, the signed counterless receipt and the mobile profile described above. Each build ran 12 times per scenario. The first six pairs alternated starting with 0c6aa633, the next six alternated starting with the candidate. The first batch used `node scripts/benchmark-first-movement.cjs stage4 6 --compare`. The second used the same script with the two pair orders reversed. Both builds ran locally, with external and API reads blocked. Launch times include the browser, local server and automation overhead.
+
+| Scenario | Median controls, ms | Median navigation to movement, ms | Median paired change in movement, ms | Median touch to redraw, ms |
+| --- | ---: | ---: | ---: | ---: |
+| New game | 755 → 708.5 | 820.5 → 778.5 | −25 | 12 → 12 |
+| Cold shell, 1,000 cards | 835 → 788 | 899.5 → 854 | −8 | 12.5 → 14 |
+| Offline, 1,000 cards | 571 → 529.5 | 634.5 → 585.5 | −30.5 | 12 → 9.5 |
+
+The paired figure is the median of the 12 differences within each scenario. Cold movement was faster in 7 of 12 pairs. The first batch medians were 822.5 → 838.5 ms and the second 970 → 944 ms. Different launch conditions across the batches make the difference of pooled medians a poor estimate of the gain a particular player will see. The earlier 854.5 and 616 ms measurements came from a different run.
+
+| Candidate stage, independent medians in ms | Cold | Offline |
+| --- | ---: | ---: |
+| Navigation through local identity, including application scripts | 313.5 | 134.5 |
+| Owner state | 125 | 116 |
+| Local snapshot through first UI commit | 95.5 | 63 |
+| Canvas observation through first WebGL draw | 253 | 209 |
+| Controls appearing to automation input | 52 | 43.5 |
+| Accepted position observed after touch | 6.5 | 3 |
+| Position to WebGL redraw | 6 | 6 |
+
+The CSV's driver column measures the gap from controls to the test touch. Position uses the first fractional movement in the minimap crop. Redraw measures the following WebGL submission, not hardware display time. Separate medians need not sum to total time. The cold touch result remains above 10 ms and 1.5 ms slower than the matched baseline. The traces put the remaining delay on both sides of the position update. There is no evidence of an external Kai wait in these samples. With a missing receipt and the head request held unanswered, two separate new games moved with 34 and 22 ms touch times.
+
+The 24 updated populated launches had zero frame intervals over 50 ms in the first playable second, p95 of 18 ms and a maximum of 30 ms. Each build had one longer interval on a new game, 80 ms before and 52 ms after. That candidate touch took 50 ms, with the position already updated at 6 ms. The cold and offline navigation goals remain unmet. Neither these local runs nor the movement tests establish zero stalls on a physical device.
+
+Local release checks passed with existing circular chunk warnings. The final suite including the two additional swim tests passed 5,889 tests with three skips requiring an enrolled disposable seal directory. CI, deployment and live qualification are separate.
+
+## Gathering and Bond
+
+The action checks below ran after the 72-launch comparison. On the earlier build, the first timber, stone and hay actions each linked a new instanced transparent material. In one timber run a WebGL program status query took 82 ms, and two frame intervals reached 98 and 106 ms. A separate 247 ms gap occurred after movement stopped in a stone profile's Bond check. That gap had no new program link, so its cause remains unconfirmed.
+
+The effect now draws the same 24 octahedra with one indexed mesh using the scene's transparent program. Its color uses the world's tone mapping. No extra program is compiled at startup. The active companion reuses the exact card and vault membership result already held by the campaign. A different work partner still requires its own lookup. Hay retains its hand-gathered source and skips the roster scan. The closest source and destination share a single search. Award feedback reads the prior snapshot directly. Neither saving nor presenting the companion's return owns movement.
+
+Each row is one local Chrome mobile emulation run against a production build. A 1,000-card profile reopened using the signed test receipt. All API and external requests returned 503. The test tapped the action, touched the pad, held it for 960 ms and measured another 2.3 seconds after release. Touch timing starts at the pad event. Frame measurements include the original action tap.
+
+| Action | Touch to redraw (ms) | Frame p95 / max (ms) | Frame intervals | New shader links |
+| --- | ---: | ---: | ---: | ---: |
+| Timber | 10 | 18 / 32 | 204 | 0 |
+| Bond after timber | 15 | 17 / 19 | 205 | 0 |
+| Stone | 16 | 17 / 23 | 204 | 0 |
+| Bond after stone | 14 | 17 / 22 | 205 | 0 |
+| Hay | 13 | 17 / 32 | 204 | 0 |
+| Bond after hay | 14 | 17 / 24 | 205 | 0 |
+
+The three profiles each retained one material and one new bond point after a further reload. Bond moved from 69 to 70, 66 to 67 and 69 to 70 respectively. None of the 1,227 measured intervals exceeded 50 ms. There were still frames above 16.7 ms. These measurements do not establish a device-independent frame rate.
+
+To reproduce, run `pnpm test` and `node scripts/prepare-gameplay-soak.mjs --gather`. With the production preview listening on 127.0.0.1 port 3271 and Playwright available to Node, run `node scripts/benchmark-field-actions.cjs`. The production build and targeted lint passed. The updated full suite passed 5,892 tests with the same three native sealing skips.
+
+A separate keyboard run held A through the timber and stone taps. Both produced 24 position changes through release, compared with two before the focus change. After hay and after each Bond, the 960 ms key hold produced 22 position changes. The keyboard still yields to dialogs, text entry and window blur. A CPU sampling run on timber recorded one 33 ms interval around 446 ms after the tap. More than half the samples in that interval showed an idle main thread. The trace does not identify a single blocking JavaScript operation there.

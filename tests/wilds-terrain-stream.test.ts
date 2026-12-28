@@ -217,3 +217,17 @@ test("surface picking preserves Three hits, face order and occlusion across grad
   }
   material.dispose();
 });
+
+test("scenery retains only overlapping local tiles and preserves fresh projection order", async () => {
+  const { createWildsSceneryTiles } = await import("../src/features/play/wilds-scenery-tiles");
+  for (const [progress, mastery, density] of [[23, 0, .5], [100, 10, 1]]) {
+    const project = createWildsSceneryTiles(progress, mastery, density);
+    let previous = project(514, -2905);
+    for (const [x, z, overlap] of [[514, -2906, 20], [513, -2905, 16], [518, -2906, 0], [514, -2905, 4]]) {
+      const tiles = project(x, z);
+      assert.equal(tiles.filter(tile => previous.includes(tile)).length, overlap);
+      assert.deepEqual(tiles, createWildsSceneryTiles(progress, mastery, density)(x, z));
+      previous = tiles;
+    }
+  }
+});

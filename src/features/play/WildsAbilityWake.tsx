@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createFlightWake, writeFlightWake } from "./flight-wake";
+import { createAbilityWake, wakeCount, writeWakeParticle } from "./ability-wake";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import type { WildsWorldCapabilityFamily } from "./wilds-world-capability-registry";
 
@@ -37,7 +38,8 @@ export function FlightWake({ gait, glide }: { gait: FlightMotion; glide: boolean
 export function WildsAbilityWake({family,seed,tint,cadence,still}:{
   family:WildsWorldCapabilityFamily;seed:number;tint:string;cadence:number;still:boolean;
 }) {
-  const mesh=useRef<THREE.InstancedMesh>(null);
+  const buffers = useMemo(createAbilityWake, []);
+  const mesh = useRef<THREE.Mesh>(null);
   const pose=useMemo(()=>new THREE.Object3D(),[]);
   const time=useRef(0);
   const earth=family==="burrow" || family==="quarry" || family==="lumber" || family==="climb";
@@ -48,7 +50,7 @@ export function WildsAbilityWake({family,seed,tint,cadence,still}:{
     if(!batch || still && time.current>0)return;
     time.current+=still ? .33 : Math.min(dt,.06);
     const t=time.current*1200/Math.max(600,cadence);
-    for(let i=0;i<24;i++){
+    for(let i=0;i<wakeCount;i++){
       const p=(i*.618033989+t*(earth?1.65:.56))%1;
       const a=seed%32+i*GOLDEN_ANGLE;
       const size=.014+.028*Math.sin(Math.PI*p);
@@ -69,14 +71,17 @@ export function WildsAbilityWake({family,seed,tint,cadence,still}:{
         pose.scale.y*=family==="light"?1.9:1;
       }
       pose.updateMatrix();
-      batch.setMatrixAt(i,pose.matrix);
+      writeWakeParticle(buffers.positions, i, pose.matrix.elements);
     }
-    batch.instanceMatrix.needsUpdate=true;
+    batch.geometry.getAttribute("position").needsUpdate = true;
   });
-  return <instancedMesh name={"ability-"+family} ref={mesh} args={[undefined,undefined,24]} frustumCulled={false}>
-    <octahedronGeometry args={[1,0]}/>
-    <meshBasicMaterial transparent opacity={still?.38:.7} color={color} depthWrite={false} toneMapped={false}/>
-  </instancedMesh>;
+  return <mesh name={"ability-"+family} ref={mesh} frustumCulled={false}>
+    <bufferGeometry>
+      <bufferAttribute attach="index" args={[buffers.indices, 1]} />
+      <bufferAttribute attach="attributes-position" args={[buffers.positions, 3]} usage={THREE.DynamicDrawUsage} />
+    </bufferGeometry>
+    <meshBasicMaterial transparent opacity={still?.38:.7} color={color} depthWrite={false}/>
+  </mesh>;
 }
 
 // A short-lived stem and leaves share a single batch. The root stays on the

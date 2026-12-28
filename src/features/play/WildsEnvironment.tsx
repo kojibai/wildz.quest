@@ -7,11 +7,11 @@ import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
-import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
+import { GOLDEN_ANGLE, GROUND_CLEARANCE } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface, primeLakeSurface } from "./wilds-water-surface";
 import { commitWildsTerrainPatch, raycastWildsSurface } from "./wilds-terrain-geometry";
-import { createWildsTerrainPatchStream, WILDS_SCENERY_RADIUS, type WildsSceneryCenter } from "./wilds-terrain-stream";
+import { createWildsTerrainPatchStream, type WildsSceneryCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsFlowerGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture, wildsBarkRelief } from "./wilds-natural-material";
@@ -28,6 +28,7 @@ import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { PlayState } from "@/features/play/game-state";
+import { createWildsSceneryTiles, seededUnit, type SceneryTile as Tile } from "./wilds-scenery-tiles";
 import { projectWildsBiome, type WildsBiomeTile } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
 import { WILDS_MAJOR_ROUTES } from "@/features/play/wilds-world-geography";
@@ -55,37 +56,10 @@ import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites"
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 
 export const WILDS_TILE_SIZE = 12;
-const STREAM_RADIUS = WILDS_SCENERY_RADIUS;
-
-type Tile = WildsBiomeTile & { key: string; tileX: number; tileZ: number };
 type Placement = { x: number; z: number; scale: number; variant: number; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
 const EMPTY_TILES = Object.freeze([]) as unknown as Tile[];
 const EMPTY_PLACEMENTS = Object.freeze([]) as unknown as Placement[];
 const EMPTY_VALUES = Object.freeze([]) as readonly never[];
-
-function seededUnit(seed: number, salt: number) {
-  const value = Math.sin(seed * 0.0000137 + salt * 91.733) * 43758.5453123;
-  return value - Math.floor(value);
-}
-
-function placements(tiles: Tile[], kind: keyof Tile["ecology"], salt: number, density: number) {
-  return tiles.flatMap((tile) => {
-    const count = Math.max(1, Math.round(tile.ecology[kind] * density));
-    const phase = seededUnit(tile.seed, salt) * Math.PI * 2;
-    return Array.from({ length: count }, (_, slot): Placement => {
-      const angle = phase + slot * GOLDEN_ANGLE;
-      // The first plants keep their location across quality tiers. Let
-      // neighboring clusters reach through each other's tile boundaries.
-      const radius = WILDS_TILE_SIZE * INV_PHI * Math.sqrt(seededUnit(tile.seed, salt + 1 + slot * 3));
-      return {
-        x: tile.tileX * WILDS_TILE_SIZE + WILDS_TILE_SIZE / 2 + Math.cos(angle) * radius,
-        z: tile.tileZ * WILDS_TILE_SIZE + WILDS_TILE_SIZE / 2 + Math.sin(angle) * radius,
-        scale: 0.72 + seededUnit(tile.seed, salt + slot * 3 + 2) * 0.62,
-        variant: Math.floor(seededUnit(tile.seed, salt + slot * 5 + 4) * 3)
-      };
-    });
-  });
-}
 
 // Changing an R3F constructor argument destroys the old mesh, including
 // its GPU instance buffers. A small amount of spare capacity absorbs local
@@ -272,18 +246,10 @@ export function WildsEnvironment({
   const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(constructionTerrainPads,
     (centerX - 4) * WILDS_TILE_SIZE, (centerZ - 4) * WILDS_TILE_SIZE,
     (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [constructionTerrainPads, centerX, centerZ]);
-  const tiles = useMemo(() => {
-    if (!hasPatch) return EMPTY_TILES;
-    const projected: Tile[] = [];
-    for (let dz = -STREAM_RADIUS; dz <= STREAM_RADIUS; dz += 1) {
-      for (let dx = -STREAM_RADIUS; dx <= STREAM_RADIUS; dx += 1) {
-        const tileX = centerX + dx;
-        const tileZ = centerZ + dz;
-        projected.push({ key: `${tileX}:${tileZ}`, tileX, tileZ, ...projectWildsBiome(tileX, tileZ, missionProgress, worldMastery) });
-      }
-    }
-    return projected;
-  }, [centerX, centerZ, missionProgress, hasPatch, worldMastery]);
+  const projectTiles = useMemo(() => createWildsSceneryTiles(missionProgress, worldMastery, qualityProfile.foliage, projectWildsBiome),
+    [missionProgress, worldMastery, qualityProfile.foliage]);
+  const tiles = useMemo(() => hasPatch ? projectTiles(centerX, centerZ) : EMPTY_TILES,
+    [projectTiles, hasPatch, centerX, centerZ]);
 
   const readability = useWildsReadability();
   const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse,
@@ -296,8 +262,8 @@ export function WildsEnvironment({
   const resourcePulse = held?.ecology.kaiUPulse ?? kaiUPulse;
   const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, resourcePulse, activeWorkSource),
     [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, resourcePulse, activeWorkSource]);
-  const bushes = useMemo(() => hasPatch ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [hasPatch, qualityProfile.foliage, tiles,sceneryClearance]);
-  const flowers = useMemo(() => hasPatch ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [hasPatch, qualityProfile.foliage, tiles,sceneryClearance]);
+  const bushes = useMemo(() => hasPatch ? tiles.flatMap(tile => tile.bushes).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [hasPatch, tiles,sceneryClearance]);
+  const flowers = useMemo(() => hasPatch ? tiles.flatMap(tile => tile.flowers).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [hasPatch, tiles,sceneryClearance]);
 
   const patch = outer ? {
     ground: {centerX,centerZ,rootShade,foliageBreeze,sceneryClearance,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads},

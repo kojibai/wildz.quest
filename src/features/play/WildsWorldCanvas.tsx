@@ -829,7 +829,6 @@ function WildsScene({
   // urgent step where the previous terrain ring remains on screen.
   const center = useMemo(() => ({ x: terrainTileX, z: terrainTileZ, origin: state.player.origin }),
     [terrainTileX, terrainTileZ, state.player.origin]);
-  const sceneryCenter = visibleTerrainCenter(center, useDeferredValue(center));
   const terrainObstacleNeighborhood = useMemo(
     () => {
       if(siteSpace.spaceId!=="wildz.space.outer.v1")return EMPTY_AERIAL_OBSTACLE_NEIGHBORHOOD;
@@ -948,6 +947,7 @@ function WildsScene({
         reducedMotion: qualityProfile.reducedMotion,
         starCount: wildsStarCountForTier(qualityProfile.tier)
       }} qualityProfile={qualityProfile} siteRuntime={siteRuntime} state={state} /> : null}
+      <SceneryWindow center={center}>
       <WorldFrame>
         {destination && outdoor && !suspended && !state.battle && !sleepPose &&
           <WildsWalkingLights player={state.player} target={destination} floor={activeFloorY}
@@ -958,7 +958,7 @@ function WildsScene({
         <WildsGroundContactEffects boot={animatedSteps ? boot : undefined} landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
           floorY={activeFloorY} spaceId={siteSpace.spaceId} siteRuntime={siteRuntime} profile={qualityProfile} suspended={suspended} />
         {equipmentControlsRef?<WildsEquipmentEffects controls={equipmentControlsRef} player={state.player} floorY={activeFloorY}/>:null}
-        <SearchableTerrain sceneryCenter={sceneryCenter}
+        <SceneryCenter.Consumer>{sceneryCenter => <SearchableTerrain sceneryCenter={sceneryCenter}
           constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState}
           activeWorkSource={activeWorkSource}
           kaiUPulse={kaiMoment.uPulse}
@@ -975,7 +975,7 @@ function WildsScene({
           siteRuntime={siteRuntime}
           siteSpace={siteSpace}
           onSitePortal={onSitePortal}
-        />
+        />}</SceneryCenter.Consumer>
         {burrowPreview && <WildsBurrowGhost preview={burrowPreview} player={state.player} elevation={activeFloorY} />}
         <WildsAmbientLife enabled={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player} qualityProfile={qualityProfile} siteRuntime={siteRuntime} terrainElevation={activeFloorY} compactBirds={hasAdmittedCreations} />
         <WildsEcologyEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} worldMode={worldMode} siteRuntime={siteRuntime} />
@@ -1002,7 +1002,7 @@ function WildsScene({
           terrainElevation={activeFloorY}
         />
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={playerTapEnabled ? onCollectClearance : undefined}/>:null}
-        {nourishment ? <WildsNourishmentEnvironment {...nourishment} sceneryCenter={sceneryCenter} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
+        {nourishment ? <SceneryCenter.Consumer>{sceneryCenter => <WildsNourishmentEnvironment {...nourishment} sceneryCenter={sceneryCenter} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} />}</SceneryCenter.Consumer> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
         <EncounterSequence clueEnabled={searchEnabled && playerTapEnabled} motion={battleMotion?.capsuleMotion} battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}
@@ -1014,6 +1014,7 @@ function WildsScene({
             : null
         ))}
       </WorldFrame>
+      </SceneryWindow>
       {/* Three counts only visible lights. Hiding a light inside the walking
           party would relink the world's lit materials when a duel begins. */}
       <pointLight ref={companionLight} castShadow={false} decay={1.8} distance={6} intensity={0} />
@@ -1325,6 +1326,15 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
     }
   }, -2);
   return <group ref={group}>{children}</group>;
+}
+
+// A deferred tile crossing changes only the terrain and its matching plants.
+// The rest of the scene already committed the accepted player pose. Keeping
+// the same children here avoids another actor, camera and effects render.
+const SceneryCenter = createContext<WildsSceneryCenter>({ x: 0, z: 0 });
+function SceneryWindow({ center, children }: { center: WildsSceneryCenter; children: ReactNode }) {
+  const visible = visibleTerrainCenter(center, useDeferredValue(center));
+  return <SceneryCenter.Provider value={visible}>{children}</SceneryCenter.Provider>;
 }
 
 function WorldFrame({ children }: { children: ReactNode }) {

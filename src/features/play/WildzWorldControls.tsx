@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import { newestTrailAddition } from "./trail-card-index";
 import { Flame, Mountain } from "lucide-react";
 import { TrailTalkShortcut } from "./TrailTalkShortcut";
 import shortcuts from "./WildsTrailShortcuts.module.css";
@@ -60,6 +61,27 @@ function useMemberProjector(
   })[0], [activeAssetId, cardConditions, companionProgress, newAssetId]);
 }
 
+// Badge creation and expiry should never schedule another world render.
+function useRosterArrival(cards: readonly PortableCardAsset[], clear?: MutableRefObject<(() => void) | null>) {
+  const prior = useRef(cards);
+  const [arrival, setArrival] = useState<string | null>(null);
+  useImperativeHandle(clear, () => () => setArrival(null), []);
+  useEffect(() => {
+    if (prior.current === cards) return;
+    const newest = newestTrailAddition(prior.current, cards);
+    prior.current = cards;
+    if (newest) setArrival(newest.id);
+  }, [cards]);
+  useEffect(() => {
+    if (!arrival) return;
+    const timeout = window.setTimeout(() => {
+      setArrival(current => current === arrival ? null : current);
+    }, 6_000);
+    return () => window.clearTimeout(timeout);
+  }, [arrival]);
+  return arrival;
+}
+
 export function WildzWorldControls({
   capabilityControls: suppliedCapabilityControls,
   onBeginConstruction,
@@ -90,6 +112,7 @@ export function WildzWorldControls({
   overlayState: overlay,
   overlayDispatch,
   gestureCancelSignal,
+  clearRosterArrival,
   newRosterAssetId,
   commandOrigin,
   onCardOrderChange,
@@ -141,7 +164,8 @@ export function WildzWorldControls({
   overlayState: WorldOverlayState | WorldOverlayStage;
   overlayDispatch: (event: WorldOverlayEvent) => void;
   gestureCancelSignal: number;
-  newRosterAssetId: string | null;
+  clearRosterArrival?: MutableRefObject<(() => void) | null>;
+  newRosterAssetId?: string | null;
   commandOrigin?: MutableRefObject<HTMLElement | null>;
   onCardOrderChange: (order: WildzCardSort) => void;
   onInput: (input: WildsInput, immediate?: boolean) => void;
@@ -295,7 +319,8 @@ export function WildzWorldControls({
   const { members, carousel } = useMemo(() => indexVaultCompanions(nearbyCards, cardConditions), [nearbyCards, cardConditions]);
   const activeId = activeCard?.id ?? null;
   const selection = useMemo(() => carousel(activeId), [carousel, activeId]);
-  const projectMember = useMemberProjector(activeId, newRosterAssetId, companionProgress, cardConditions);
+  const arrival = useRosterArrival(nearbyCards, clearRosterArrival);
+  const projectMember = useMemberProjector(activeId, newRosterAssetId === undefined ? arrival : newRosterAssetId, companionProgress, cardConditions);
   const companionRoster = useMemo(() => {
     const selected = selection.activeId === activeId && members[selection.position - 1];
     const entry = selected && projectMember(selected);

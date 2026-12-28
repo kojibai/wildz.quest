@@ -2,7 +2,7 @@ import type { WildsEcologyFamilyId } from "./wilds-ecology";
 import type { WildsBossFamilyId } from "./wilds-boss-ecology";
 import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
 import { WILDS_AUDIO_BY_ID } from "./wilds-audio-catalog";
-import { selectWildsAudioProgram, type WildsAudioMemory } from "./wilds-audio-director";
+import { selectWildsAudioProgram, type WildsAudioMemory, type WildsAudioProgram } from "./wilds-audio-director";
 import type { WildsAudioScene } from "./wilds-audio-scene";
 import type { WildsEmbodiedSound } from "./wilds-embodied-audio";
 
@@ -361,6 +361,7 @@ export function createWildsAudioRuntime(
   const buffers = new Map<string, unknown>();
   const loading = new Map<string, Promise<void>>();
   const unavailableOffline = new Set<string>();
+  const retryAt = new Map<string, number>();
   // A stalled output device can delay ended events indefinitely. Bound only
   // transient effects. Speech, music and environmental loops are independent.
   type EffectSource = AudioBufferSourceLike | OscillatorLike;
@@ -422,6 +423,8 @@ export function createWildsAudioRuntime(
       // missing optional recording every scene update. Reconnect permits retry.
       if (offline && unavailableOffline.has(assetId)) return;
       if (!offline) unavailableOffline.delete(assetId);
+      if ((retryAt.get(assetId) ?? 0) > performance.now()) return;
+      retryAt.delete(assetId);
       const existing = loading.get(assetId);
       if (existing) return existing;
       const asset = WILDS_AUDIO_BY_ID.get(assetId);
@@ -439,6 +442,7 @@ export function createWildsAudioRuntime(
           // A reload can close the context while fetch/decode is in flight.
           if(destroyed||context!==decodingContext)return;
           if (typeof navigator !== "undefined" && navigator.onLine === false) unavailableOffline.add(assetId);
+          else retryAt.set(assetId, performance.now() + 4000);
           throw error;
         }
       })().finally(() => loading.delete(assetId));
@@ -656,13 +660,28 @@ export function createWildsAudioRuntime(
     adjust(outdoor.gain.gain,next ? .42 : 1);
   }
 
-  const setScene = async (scene: WildsAudioScene) => {
-    if (!context || !unlocked || destroyed || settings.muted) return programMemory.activeProgramId;
+  // A walk can publish many positions while the same music is decoding.
+  // Keep one continuation for the exact requested program and its layers.
+  let loadingProgram: { program: WildsAudioProgram; request: number; result: Promise<string | null> } | undefined;
+  const setScene = (scene: WildsAudioScene) => {
+    if (!context || !unlocked || destroyed || settings.muted) return Promise.resolve(programMemory.activeProgramId);
     setSheltered(!!scene.underRoof || !!scene.underground, context.currentTime);
-    const request = ++sceneRequest;
     const nowMs = Date.now();
     const next = selectWildsAudioProgram(scene, programMemory, nowMs);
-    if (next.id === programMemory.activeProgramId) return next.id;
+    const pending = loadingProgram;
+    if (pending && pending.request === sceneRequest && pending.program.id === next.id &&
+        pending.program.layers.length === next.layers.length &&
+        next.layers.every((id, index) => pending.program.layers[index] === id)) return pending.result;
+    const request = ++sceneRequest;
+    if (next.id === programMemory.activeProgramId) return Promise.resolve(next.id);
+    const result = startProgram(next, request, nowMs).finally(() => {
+      if (loadingProgram?.request === request) loadingProgram = undefined;
+    });
+    loadingProgram = { program: next, request, result };
+    return result;
+  };
+
+  const startProgram = async (next: WildsAudioProgram, request: number, nowMs: number) => {
     const assetIds = next.layers.filter((id) => WILDS_AUDIO_BY_ID.has(id));
     try { await preload(assetIds); } catch { return programMemory.activeProgramId; }
     // Keep existing decoded/synthesized ambience when optional files are absent.
@@ -817,6 +836,8 @@ export function createWildsAudioRuntime(
       outdoor = undefined;
       buffers.clear();
       unavailableOffline.clear();
+      retryAt.clear();
+      loadingProgram = undefined;
       const activeContext = context;
       context = null;
       if (activeContext) await activeContext.close();

@@ -26,6 +26,13 @@ describe("creature work capability meters", () => {
     assert.equal(selectNearestWildsWorkSource(candidates, "gather", { x: 0, z: 0 })?.sourceId, "hay:4");
     assert.equal(selectNearestWildsWorkSource(candidates, "gather", { x: 0, z: 0 }, 3), null);
   });
+  it("hand gathering never searches or credits the creature roster", () => {
+    const assets = new Proxy([card("mintcub-1")], {
+      get() { throw Error("Hand gathering read a card"); }
+    });
+    assert.equal(selectWildsResourceWorkPartner(assets, {}, "gather"), null);
+  });
+
   it("projects timber and quarry capability from the same creature authority used by harvesting", () => {
     assert.deepEqual(projectWildsWorkCapabilityMeters(card("mintcub-1")).map((item) => item.family), ["lumber"]);
     assert.deepEqual(projectWildsWorkCapabilityMeters(card("titanseal-1")).map((item) => item.family), ["quarry"]);
@@ -91,6 +98,11 @@ describe("creature work capability meters", () => {
     const readyFar = source("tree:far", "timber", 4, 0);
     const readyNear = source("tree:near", "timber", 2, 0);
     const stone = source("stone:near", "stone", 1, 0);
+    const boundary = ["tree:z", "tree:a"].map(id => ({
+      source: source(id, "timber", 0, 5.5), availableCapacity: 1
+    }));
+    assert.equal(selectNearestWildsWorkSource(boundary, "lumber", {x:0,z:0})?.sourceId, "tree:a");
+    assert.equal(selectNearestWildsWorkSource(boundary.reverse(), "lumber", {x:0,z:0})?.sourceId, "tree:a");
 
     assert.equal(selectNearestWildsWorkSource([
       { source: recovering, availableCapacity: 0 },

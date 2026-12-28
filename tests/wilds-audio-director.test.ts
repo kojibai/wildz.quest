@@ -319,3 +319,41 @@ it("dream effects use the existing gesture, bounded effect budget and mute even 
   assert.equal(starts,before);
   await runtime.destroy();
 });
+
+it("walking shares a stalled music load and an online failure cannot retry on every step", async t => {
+  let now = 10, requests = 0, working = false, started = 0;
+  t.mock.method(performance, "now", () => now);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  const runtime = createWildsAudioRuntime(() => ({
+    currentTime: 0, destination: {}, resume: async () => {}, close: async () => {},
+    createOscillator: () => ({type:"sine",frequency:param,connect(){},disconnect(){},start(){},stop(){}}),
+    createGain: () => ({gain:param,connect(){},disconnect(){}}),
+    decodeAudioData: async () => ({}),
+    createBufferSource: () => ({buffer:null,connect(){},disconnect(){},start(){started++;},stop(){}})
+  }), async () => {
+    requests++;
+    await gate;
+    if (!working) throw Error("503");
+    return {ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};
+  });
+  await runtime.unlock();
+  const move = (x: number) => runtime.setScene(projectWildsAudioScene({position:{x,z:80}}));
+  const pending = move(80);
+  const first = requests;
+  assert.ok(first > 0);
+  for (let i=0;i<100;i++) assert.equal(move(i), pending);
+  assert.equal(requests, first);
+  release();
+  assert.equal(await pending, null);
+  for (let i=0;i<100;i++) await move(i);
+  assert.equal(requests, first);
+  assert.equal(started, 0);
+  now += 4001;
+  working = true;
+  assert.equal(await move(80), "biome-heartwood");
+  assert.equal(requests, first*2);
+  assert.equal(started, first);
+  await runtime.destroy();
+});

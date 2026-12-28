@@ -105,16 +105,58 @@ diff --git a/build/three.module.js b/build/three.module.js
 @@ -4577 +4648 @@
 -		instancedMesh.removeEventListener( 'dispose', onInstancedMeshDispose );
 +		info.unlistenForDispose( instancedMesh, onInstancedMeshDispose );
-@@ -11012 +11083 @@
+@@ -6251,18 +6322,23 @@
+-function replaceLightNums( string, parameters ) {
+-
+-	const numSpotLightCoords = parameters.numSpotLightShadows + parameters.numSpotLightMaps - parameters.numSpotLightShadowsWithMaps;
+-
+-	return string
+-		.replace( /NUM_DIR_LIGHTS/g, parameters.numDirLights )
+-		.replace( /NUM_SPOT_LIGHTS/g, parameters.numSpotLights )
+-		.replace( /NUM_SPOT_LIGHT_MAPS/g, parameters.numSpotLightMaps )
+-		.replace( /NUM_SPOT_LIGHT_COORDS/g, numSpotLightCoords )
+-		.replace( /NUM_RECT_AREA_LIGHTS/g, parameters.numRectAreaLights )
+-		.replace( /NUM_POINT_LIGHTS/g, parameters.numPointLights )
+-		.replace( /NUM_HEMI_LIGHTS/g, parameters.numHemiLights )
+-		.replace( /NUM_DIR_LIGHT_SHADOWS/g, parameters.numDirLightShadows )
+-		.replace( /NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS/g, parameters.numSpotLightShadowsWithMaps )
+-		.replace( /NUM_SPOT_LIGHT_SHADOWS/g, parameters.numSpotLightShadows )
+-		.replace( /NUM_POINT_LIGHT_SHADOWS/g, parameters.numPointLightShadows );
+-
+-}
++const lightCounts = /NUM_DIR_LIGHTS|NUM_SPOT_LIGHTS|NUM_SPOT_LIGHT_MAPS|NUM_SPOT_LIGHT_COORDS|NUM_RECT_AREA_LIGHTS|NUM_POINT_LIGHTS|NUM_HEMI_LIGHTS|NUM_DIR_LIGHT_SHADOWS|NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS|NUM_SPOT_LIGHT_SHADOWS|NUM_POINT_LIGHT_SHADOWS/g;
++
++function replaceLightNums( string, parameters ) {
++
++	const numSpotLightCoords = parameters.numSpotLightShadows + parameters.numSpotLightMaps - parameters.numSpotLightShadowsWithMaps;
++
++	const counts = {
++		NUM_DIR_LIGHTS: parameters.numDirLights,
++		NUM_SPOT_LIGHTS: parameters.numSpotLights,
++		NUM_SPOT_LIGHT_MAPS: parameters.numSpotLightMaps,
++		NUM_SPOT_LIGHT_COORDS: numSpotLightCoords,
++		NUM_RECT_AREA_LIGHTS: parameters.numRectAreaLights,
++		NUM_POINT_LIGHTS: parameters.numPointLights,
++		NUM_HEMI_LIGHTS: parameters.numHemiLights,
++		NUM_DIR_LIGHT_SHADOWS: parameters.numDirLightShadows,
++		NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS: parameters.numSpotLightShadowsWithMaps,
++		NUM_SPOT_LIGHT_SHADOWS: parameters.numSpotLightShadows,
++		NUM_POINT_LIGHT_SHADOWS: parameters.numPointLightShadows
++	};
++
++	return string.replace( lightCounts, token => counts[ token ] );
++
++}
+@@ -11012 +11088 @@
 -		texture.removeEventListener( 'dispose', onTextureDispose );
 +		info.unlistenForDispose( texture, onTextureDispose );
-@@ -11385 +11456 @@
+@@ -11385 +11461 @@
 -			texture.addEventListener( 'dispose', onTextureDispose );
 +			info.listenForDispose( texture, onTextureDispose );
-@@ -12380 +12451 @@
+@@ -12380 +12456 @@
 -				renderTarget.depthTexture.addEventListener( 'dispose', onTextureDispose );
 +				info.listenForDispose( renderTarget.depthTexture, onTextureDispose );
-@@ -15878,1 +15949,10 @@
+@@ -15878,1 +15954,10 @@
 -		let _gl = context;
 +		let _gl = context;
 +		let initialized = false;
@@ -126,7 +168,7 @@ diff --git a/build/three.module.js b/build/three.module.js
 +			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
 +
 +		}
-@@ -15915,9 +15995,6 @@
+@@ -15915,9 +16000,6 @@
 -					if ( getContext( contextName ) ) {
 -
 -						throw new Error( 'Error creating WebGL context with your selected attributes.' );
@@ -142,11 +184,11 @@ diff --git a/build/three.module.js b/build/three.module.js
 +					const failure = new Error( 'Error creating WebGL context.' );
 +					failure.name = 'WebGLContextCreationError';
 +					throw failure;
-@@ -15931,1 +16008,2 @@
+@@ -15931,1 +16013,2 @@
 -			error( 'WebGLRenderer: ' + e.message );
 +			detachContextListeners();
 +			if ( e.name !== 'WebGLContextCreationError' ) error( 'WebGLRenderer: ' + e.message );
-@@ -16062,1 +16140,29 @@
+@@ -16062,1 +16145,29 @@
 -		initGLContext();
 +		// A driver reset can interrupt the constructor before info or shadowMap
 +		// exists. A failed instance must never handle a later restore.
@@ -177,26 +219,26 @@ diff --git a/build/three.module.js b/build/three.module.js
 +			return failure;
 +
 +		}
-@@ -16570,3 +16676,1 @@
+@@ -16570,3 +16681,1 @@
 -			canvas.removeEventListener( 'webglcontextlost', onContextLost, false );
 -			canvas.removeEventListener( 'webglcontextrestored', onContextRestore, false );
 -			canvas.removeEventListener( 'webglcontextcreationerror', onContextCreationError, false );
 +			detachContextListeners();
-@@ -16590,1 +16694,2 @@
+@@ -16590,1 +16699,2 @@
 -			animation.stop();
 +			animation.stop();
 +			info.releaseDisposeListeners();
-@@ -16602,1 +16707,2 @@
+@@ -16602,1 +16712,2 @@
 -			_isContextLost = true;
 +			_isContextLost = true;
 +			if ( initialized ) info.releaseDisposeListeners();
-@@ -16612,1 +16718,2 @@
+@@ -16612,1 +16723,2 @@
 -			_isContextLost = false;
 +			_isContextLost = false;
 +			if ( ! initialized ) return;
-@@ -16638 +16745 @@
+@@ -16638 +16750 @@
 -			material.removeEventListener( 'dispose', onMaterialDispose );
 +			info.unlistenForDispose( material, onMaterialDispose );
-@@ -17667 +17774 @@
+@@ -17667 +17779 @@
 -				material.addEventListener( 'dispose', onMaterialDispose );
 +				info.listenForDispose( material, onMaterialDispose );

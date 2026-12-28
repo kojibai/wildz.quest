@@ -151,13 +151,21 @@ export function createCreatureTraffic() {
     }
     const goalY = supportedFloor(goal,goal.y);
     let slopeX=0, slopeZ=0;
-    function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false) {
+    function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false,preview=false) {
       if (sleeper && ty<sleeper.y+.55 && ty+height>sleeper.y &&
           crossesDisk(sx,sz,tx-sx,tz-sz,sleeper.x,sleeper.z,radius+.88)) return false;
       if (onRock) {
         const top=wildsMountainFootprintTop(runtime,space,tx,tz,radius);
         if (Number.isFinite(top)) {
           b.constrained=true;
+          // The preview reaches several strides beyond the shoulder. Compare
+          // rock clearance there with the local floor, not today's shoulder
+          // height. Actual landings still use the full step and sweep tests.
+          if (preview && top > ty + radius * .4) {
+            const floor = wildsSiteRuntimeGroundY(runtime, space, tx, tz, ty);
+            if (floor - ty > Math.hypot(tx - goal.x, tz - goal.z) * .4) return false;
+            ty = floor;
+          }
           if (top>ty+radius*.4 || (!placing && ty-y>1.2)) return false;
         }
       }
@@ -208,6 +216,9 @@ export function createCreatureTraffic() {
       for (let i=0; i<others.length; ++i) {
         const other = others[i]!;
         if (other===b || now-other.at>500 || other.y>=high || other.y+other.height<=low) continue;
+        // A pack mate is also advancing. Do not steer around its old
+        // position in the lookahead. Sweep every body on the actual step.
+        if (preview && other.walk) continue;
         if (crossesDisk(sx,sz,dx,dz,other.x,other.z,radius+other.radius+.035)) return false;
       }
       return true;
@@ -238,7 +249,7 @@ export function createCreatureTraffic() {
       const gx=goal.x, gz=goal.z;
       const ahead=2.15+radius;
       const trail=walk.passing ? Math.max(0,(gx-x)*ux+(gz-z)*uz) : 0;
-      const blocked=!clear(gx-ux*trail,gz-uz*trail,gx+ux*ahead,gz+uz*ahead,goalY);
+      const blocked=!clear(gx-ux*trail,gz-uz*trail,gx+ux*ahead,gz+uz*ahead,goalY,false,true);
       if (!blocked && !walk.passing) return false;
       const nx=-uz, nz=ux;
       const shoulder=(gx-leader.x)*nx+(gz-leader.z)*nz;
@@ -248,7 +259,7 @@ export function createCreatureTraffic() {
         for (let i=1;i<=5;i++) {
           const shift=i*.36*direction;
           const ax=gx+nx*shift, az=gz+nz*shift;
-          if (clear(ax-ux*trail,az-uz*trail,ax+ux*ahead,az+uz*ahead,goalY)) {
+          if (clear(ax-ux*trail,az-uz*trail,ax+ux*ahead,az+uz*ahead,goalY,false,true)) {
             offset=shift;
             break;
           }

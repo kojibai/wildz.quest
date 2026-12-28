@@ -505,3 +505,37 @@ test("a companion beside a vertical mountain skirt chooses the same side of the 
     }
   }
 });
+
+test("a walkable uphill grade ahead of the shoulder is not a wall", async () => {
+  const { createCreatureTraffic } = await import("../src/features/play/wilds-creature-traffic");
+  const spaceId = "wildz.space.outer.v1" as const;
+  const ground = (x: number, z: number) => ({ x, y: 18 + z * .12, z });
+  const hill = { id: "incline", siteKey: "incline", spaceId, center: { x: 0, y: 18, z: 0 },
+    halfExtents: { x: 6, y: 18, z: 30 }, columns: 2, rows: 2,
+    nodes: [-30, 30].flatMap(z => [-6, 6].map(x => ({ x, z, baseY: 0, topY: ground(x, z).y }))) };
+  const uphill = prepareWildsSiteRuntime({ ...runtime.physical, mountainFields: [hill] });
+  const traffic = createCreatureTraffic();
+  for (let tick = 0; tick < 96; tick++) {
+    const z = -12 + tick * .25;
+    const goal = ground(-1.08, z + .42);
+    const pose = traffic.move("companion", goal, .58 * .82, 1.62 * .82, tick * 45, uphill, spaceId, undefined, ground(0, z));
+    assert.ok(pose);
+    assert.ok(Math.hypot(pose.x - goal.x, pose.y - goal.y, pose.z - goal.z) < 1e-6);
+  }
+});
+
+test("the other moving shoulder is not a stationary obstruction several steps ahead", async () => {
+  const { createCreatureTraffic } = await import("../src/features/play/wilds-creature-traffic");
+  const ground = (x: number, z: number) => ({ x, y: wildsTerrainElevation(x, z), z });
+  const traffic = createCreatureTraffic();
+  for (let tick = 0; tick < 80; tick++) {
+    const leader = ground(tick * .25, 0);
+    for (const [id, x, z, scale] of [["lead", -1.08, .42, .82], ["support", 1.05, .72, .62]] as const) {
+      const goal = ground(leader.x + x, z);
+      const pose = traffic.move(id, goal, .58 * scale, 1.62 * scale, tick * 45, runtime, "wildz.space.outer.v1", undefined, leader);
+      assert.ok(pose);
+      assert.equal(pose.x, goal.x);
+      assert.equal(pose.z, goal.z);
+    }
+  }
+});

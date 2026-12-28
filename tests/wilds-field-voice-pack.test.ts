@@ -455,3 +455,37 @@ test("pagehide releases a pending public voice transfer and a reopened page can 
   globalThis.fetch=async url=>new Response(readFileSync("public"+String(url)));
   assert.ok((await packedCallAudio(voice,"gentle",line))?.samples.length);
 });
+
+test("five opening clips share one tempo worker and a worker error preserves every sample", async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  const input = Float32Array.from({length: 27000}, (_, i) => Math.sin(i/52));
+  let created = 0, closed = 0;
+  class Tempo {
+    constructor() { created++; }
+    onmessage!: (event: {data: unknown}) => void;
+    onmessageerror!: () => void;
+    postMessage({id, samples, rate}: {id: number; samples: Float32Array<ArrayBuffer>; rate: number}) {
+      queueMicrotask(() => {
+        if (rate > 1) this.onmessageerror();
+        else this.onmessage({data:{id,output:fitFieldTempo(samples,rate)}});
+      });
+    }
+    terminate() { closed++; }
+  }
+  Object.defineProperty(globalThis,"Worker",{configurable:true,value:Tempo});
+  try {
+    const rates = [.98,.95,.96,.97,.99];
+    const clips = await Promise.all(rates.map(rate => fitFieldTempoDuringPlay(input,rate)));
+    for (const [i, rate] of rates.entries()) assert.deepEqual(clips[i], fitFieldTempo(input,rate));
+    assert.equal(created,1);
+    const failed = await Promise.all([1.02,1.04].map(rate=>fitFieldTempoDuringPlay(input,rate)));
+    assert.deepEqual(failed[0],fitFieldTempo(input,1.02));
+    assert.deepEqual(failed[1],fitFieldTempo(input,1.04));
+    assert.equal(closed,1);
+    assert.deepEqual(await fitFieldTempoDuringPlay(input,.96),fitFieldTempo(input,.96));
+    assert.equal(created,1);
+  } finally {
+    if (prior) Object.defineProperty(globalThis,"Worker",prior);
+    else Reflect.deleteProperty(globalThis,"Worker");
+  }
+});

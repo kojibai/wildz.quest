@@ -49,7 +49,10 @@ function rosterSource(asset: PortableCardAsset, conditions: VaultCompanionRoster
 export function indexVaultCompanions(inventory: VaultCompanionRosterInput["inventory"], conditions: VaultCompanionRosterInput["cardConditions"]) {
   const members: PortableCardAsset[] = [];
   const carousel = indexCompanionCarousel(inventory, asset => {
-    if (rosterSource(asset, conditions).retired) return false;
+    // A legacy card without a condition has no retirement record. Its
+    // default condition and arrays are only needed for a displayed entry.
+    if ((isLivingCardAsset(asset) || conditions[asset.id] || !asset.id.trim()) &&
+        rosterSource(asset, conditions).retired) return false;
     members.push(asset);
     return true;
   });

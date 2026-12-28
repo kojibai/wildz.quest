@@ -119,3 +119,30 @@ test("hovering hands scull, reduced motion keeps a steady pose and the stroke re
   for(let i=0;i<60;i++)writeWildsExplorerSwimPose(pose,undefined,0,Infinity,0,1,1/60);
   assert.equal(pose.blend,0);
 });
+
+test("the same swim start, cruise and coast keep the same stroke across display rates", () => {
+  const swims = [30, 60, 120].map(fps => {
+    const pose = createWildsExplorerSwimPose();
+    const frames: number[][] = [];
+    for (let frame = 1; frame <= 3 * fps; frame++) {
+      writeWildsExplorerSwimPose(pose, -3, frame <= 2*fps ? .22 : 0, 0, 0, 1, 1/fps);
+      if (frame % (fps/30) === 0) frames.push([pose.phase, pose.scull, pose.leftArm.elbow, pose.right.knee]);
+    }
+    return frames;
+  });
+  for (const frames of swims.slice(1)) frames.forEach((frame,i) => frame.forEach((value,j) => {
+    assert.ok(Math.abs(value - swims[0]![i]![j]!) < 1e-10);
+  }));
+});
+
+test("elbows and knees unload smoothly at reversal without an abrupt change of velocity", () => {
+  for (const offset of [-.0001, .0001]) {
+    const pose = createWildsExplorerSwimPose();
+    pose.thrust = 1;
+    pose.phase = .78 + offset;
+    pose.scull = Math.PI + offset;
+    writeWildsExplorerSwimPose(pose, -3, .22, 0, 0, 1, 0);
+    assert.ok(Math.abs(pose.leftArm.elbow - .19) < .000001);
+    assert.ok(Math.abs(pose.left.knee + .11) < .000001);
+  }
+});

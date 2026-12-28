@@ -62,3 +62,15 @@ export function trailPartyPositions(cards: Cards, ids: readonly string[]) {
   for (let i = 0; i < cards.length; i++) if (wanted.has(cards[i]!.id)) result.push(i);
   return result;
 }
+
+/** A capture normally appends one card. Skip unchanged slots and consult the
+ * existing selection index for insertions, trades, duplicates and reorders. */
+export function newestTrailAddition(previous: Cards, cards: Cards) {
+  let newest: PortableCardAsset | undefined;
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i]!;
+    if (card === previous[i] || positions(previous).first.has(card.id)) continue;
+    if (!newest || Date.parse(card.manifest.capturedAt) > Date.parse(newest.manifest.capturedAt)) newest = card;
+  }
+  return newest;
+}

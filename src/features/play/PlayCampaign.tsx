@@ -1097,32 +1097,14 @@ export function PlayCampaign({
   const [showcasePanelId, setShowcasePanelId] = useState<string | null>(null);
   const [showcaseStarterPrompt, setShowcaseStarterPrompt] = useState<string>();
   const deckCards = state.inventory;
-  const priorVaultIdsRef = useRef<Set<string> | null>(null);
-  const [newRosterAssetId, setNewRosterAssetId] = useState<string | null>(null);
+  const heldRoster = useRef(deckCards);
   const [initialVaultAdmission] = useState<WildzVaultCardAdmission>(() => vaultAdmission ?? deriveWildzVaultCardAdmission({
     cards: initialState.inventory,
     playerHandle: ownerReceizId
   }));
   const currentVaultAdmission = vaultAdmission ?? initialVaultAdmission;
-  useEffect(() => {
-    const prior = priorVaultIdsRef.current;
-    const ids = new Set<string>();
-    let newest: PortableCardAsset | undefined;
-    for (const asset of state.inventory) {
-      ids.add(asset.id);
-      if (prior && !prior.has(asset.id) && (!newest || Date.parse(asset.manifest.capturedAt) > Date.parse(newest.manifest.capturedAt))) newest = asset;
-    }
-    priorVaultIdsRef.current = ids;
-    if (!newest) return;
-    setNewRosterAssetId(newest?.id ?? null);
-  }, [state.inventory]);
-  useEffect(() => {
-    if (!newRosterAssetId) return;
-    const timeout = window.setTimeout(() => {
-      setNewRosterAssetId((current) => current === newRosterAssetId ? null : current);
-    }, 6_000);
-    return () => window.clearTimeout(timeout);
-  }, [newRosterAssetId]);
+  const clearRosterArrival = useRef<(() => void) | null>(null);
+  useEffect(() => { heldRoster.current = deckCards; }, [deckCards]);
   const landmarkUnlocks = state.achievements;
   const activeProgress = activeAsset ? exactCompanionProgress(state, activeAsset) : { level: 1, xp: 0, bond: 0 };
   const { discoveredByFamily, discoveredKaiLineages, guideFamilies } = useMemo(() => {
@@ -1271,7 +1253,7 @@ export function PlayCampaign({
         // outgoing offers whose creatures are still in this Explorer's Vault.
         if (!active || navigator.onLine === false) return;
         const offers = transfers.filter(({context}) => context?.kind === "card-offer"
-          && priorVaultIdsRef.current?.has(context.offer?.card?.id));
+          && trailCard(heldRoster.current, context.offer?.card?.id ?? ""));
         if (offers.length) {
           const project = await resolveCardTransfers(walletObservationDatabase, ownerReceizId, offers, () => active);
           if (active) setState(project);
@@ -3590,12 +3572,13 @@ export function PlayCampaign({
       const mandate = partner && partnerCondition
         ? createHarvestMandate(source, partner, partnerCondition, exactCompanionProgress(state, partner).bond, kaiUPulse, multiplayer.remotePlayers.length > 0)
         : undefined;
-      let partnerAdmission: WildzVaultCardMembershipProof | null = null;
-      try {
-        if (!partner) throw new Error("solo_harvest");
-        partnerAdmission = createWildzVaultCardMembershipProof(currentVaultAdmission, partner);
-      } catch {
-        partnerAdmission = null;
+      let partnerAdmission = partner === activeAsset ? cardAdmission : null;
+      if (partner && partner !== activeAsset) {
+        try {
+          partnerAdmission = createWildzVaultCardMembershipProof(currentVaultAdmission, partner);
+        } catch {
+          partnerAdmission = null;
+        }
       }
       workReply.clear();
       const workStartedAtMs = performance.now();
@@ -3611,7 +3594,7 @@ export function PlayCampaign({
         kind: workKind, position: source.position,
         startedAtMs: workStartedAtMs, settledAtMs: null, onContact: presentation.playContact,
         onComplete: () => setActiveWorkSource(active => active?.startedAtMs === workStartedAtMs ? null : active) } : null);
-      const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
+      const priorAwards = livingWorld.snapshot?.stewardPhiAwards;
       markPlaytest("harvest", "start");
       harvestPendingRef.current = true;
       const projection = await livingWorld.harvestMaterial(source, current.head, state.player, mandate, partner ? { card: partner, cardAdmission: partnerAdmission } : null);
@@ -3623,12 +3606,17 @@ export function PlayCampaign({
       // the physical approach, work gesture and return without holding admission.
       const settledAtMs = performance.now();
       setActiveWorkSource((active) => active?.startedAtMs === workStartedAtMs ? { ...active, settledAtMs } : active);
-      const award = Object.values(projection.stewardPhiAwards).find((candidate) => !priorAwards.has(candidate.awardId));
+      const award = priorAwards === projection.stewardPhiAwards ? undefined
+        : Object.values(projection.stewardPhiAwards).find(candidate => !priorAwards || !Object.hasOwn(priorAwards, candidate.awardId));
       const awardMessage = award ? `+Φ${formatWildsPhiExact(award.amountPhiMicro)} earned · ` : "";
-      const satchelCount = Object.values(projection.materialLots).filter((lot) => lot.kind === source.kind
-        && sameWildzPlayerCoordinate(wildsMaterialCustodian(projection, lot), ownerReceizId)
-        && !projection.consumedMaterialLots[lot.lotId] && !projection.storedMaterialLots[lot.lotId]
-        && !projection.reservedMaterialLots[lot.lotId]).length;
+      let satchelCount = 0;
+      for (const id in projection.materialLots) {
+        if (!Object.hasOwn(projection.materialLots, id)) continue;
+        const lot = projection.materialLots[id]!;
+        if (lot.kind === source.kind && !projection.consumedMaterialLots[lot.lotId]
+          && !projection.storedMaterialLots[lot.lotId] && !projection.reservedMaterialLots[lot.lotId]
+          && sameWildzPlayerCoordinate(wildsMaterialCustodian(projection, lot), ownerReceizId)) satchelCount++;
+      }
       showWorldFeedback(`${awardMessage}+1 ${source.kind} · Satchel ${satchelCount}. ${partner ? `${partner.manifest.name} helped and spent 3% capacity.` : ""}`);
     } catch (error) {
       markPlaytest("harvest", "failure");
@@ -3665,16 +3653,19 @@ export function PlayCampaign({
       return hay;
     })() : constructionSourcesNear(state.player, projectWildsResourceRegion);
     for (const source of sources) {
-      if(retiredClearanceSources.has(source.sourceId)||wildsResourceCleared(source,sitePhysical.sceneryClearance))continue;
+      if (source.requirements.creature !== family || retiredClearanceSources.has(source.sourceId)
+        || wildsResourceCleared(source, sitePhysical.sceneryClearance)) continue;
       const harvested = livingWorld.snapshot?.harvestedSources[source.sourceId];
-      const availability = projectWildsResourceAvailability(source, {
-        admittedHarvestedCapacity: harvested?.harvestedCapacity ?? 0,
-        lastHarvestKaiPulse: harvested?.lastHarvestKaiPulse ?? "0",
+      const availableCapacity = harvested ? projectWildsResourceAvailability(source, {
+        admittedHarvestedCapacity: harvested.harvestedCapacity,
+        lastHarvestKaiPulse: harvested.lastHarvestKaiPulse,
         currentKaiPulse: String(kaiUPulse)
-      });
-      candidates.push({ source, availableCapacity: availability.availableCapacity });
+      }).availableCapacity : source.capacity;
+      candidates.push({ source, availableCapacity });
     }
-    const source = selectNearestWildsWorkSource(candidates, family, state.player, 5.5);
+    const destination = selectNearestWildsWorkSource(candidates, family, state.player, 1000);
+    const source = destination && Math.hypot(destination.position.x - state.player.x, destination.position.z - state.player.z) <= 5.5
+      ? destination : null;
     // The left-side lumber/quarry controls mean “work the nearby living source.”
     // A retained clearance is a separate, location-bound action. Let a nearby
     // natural source win first so an old pickup cannot hijack the shortcut.
@@ -3688,13 +3679,9 @@ export function PlayCampaign({
       try{const controller=await openClearanceController();if(await controller.pending()){setClearancePending(true);showWorldFeedback('Recovering your saved clearance…');const result=await controller.resume();showWorldFeedback(result?.status==='admitted'?'Your saved resources are ready.':result?.status==='rejected'?'The pile changed. Gather again to collect what remains.':'Your saved resources are still pending. Make room in the food pack and try again here.');setClearancePending(false);return;}}
       catch(error){setClearancePending(false);showWorldFeedback(error instanceof Error?error.message:'Your saved resources are pending.');return;}
     }
-    if (!source) {
-      const destination = selectNearestWildsWorkSource(candidates, family, state.player, 1000);
-      const material = family === "lumber" ? "timber" : family === "gather" ? "hay" : "stone";
-      if (destination) setTrackedDestination({ label: `Gather ${material}`, x: destination.position.x, z: destination.position.z, ...(family === "gather" ? { resourceKind: "hay" as const } : {}) });
-      showWorldFeedback(destination ? "Follow the marked resource, then gather inside its ring." : `No available ${material} nearby. Explore farther to find some.`);
-      return;
-    }
+    const material = family === "lumber" ? "timber" : family === "gather" ? "hay" : "stone";
+    if (destination) setTrackedDestination({ label: `Gather ${material}`, x: destination.position.x, z: destination.position.z, ...(family === "gather" ? { resourceKind: "hay" as const } : {}) });
+    showWorldFeedback(destination ? "Follow the marked resource, then gather inside its ring." : `No available ${material} nearby. Explore farther to find some.`);
   };
 
   const placeTrailShelter = async (position: { x: number; z: number }) => {
@@ -3759,12 +3746,13 @@ export function PlayCampaign({
   const workNearbyConstructionSite = async (site: WildsConstructionSiteV1) => {
     beginWorldActionFeedback();
     try {
-      const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
+      const priorAwards = livingWorld.snapshot?.stewardPhiAwards;
       markPlaytest("placement", "start");
       const projection = await livingWorld.workConstructionSite(site.siteId, site.head, state.player);
       markPlaytest("placement", "success");
       rememberJourney({ kind: "built", subjectId: site.siteId, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Finished a ${site.blueprint === "trail-shelter" ? "trail shelter" : "bridge"}`, position: site.position });
-      const award = Object.values(projection.stewardPhiAwards).find((candidate) => !priorAwards.has(candidate.awardId));
+      const award = priorAwards === projection.stewardPhiAwards ? undefined
+        : Object.values(projection.stewardPhiAwards).find(candidate => !priorAwards || !Object.hasOwn(priorAwards, candidate.awardId));
       showWorldFeedback(`${site.blueprint === "trail-shelter" ? "The Trail Shelter now stands. Choose a building piece below to add walls, stairs or a roof. A workbench is only needed to craft an axe or pick" : "The Trail Bridge now joins both banks"}.${award ? ` Φ${formatWildsPhiExact(award.amountPhiMicro)} settled from the useful work.` : ""}`);
     } catch (error) { markPlaytest("placement", "failure"); handleStoryCommandError(error, "This build could not finish yet. Your placed materials are preserved. Try Finish again."); }
   };
@@ -3779,13 +3767,14 @@ export function PlayCampaign({
       const timber = availableMaterialLots.filter((lot) => lot.kind === "timber").slice(0, definition.timber);
       const stone = availableMaterialLots.filter((lot) => lot.kind === "stone").slice(0, definition.stone);
       if (timber.length !== definition.timber || stone.length !== definition.stone) throw new Error(`Gather ${definition.timber} timber and ${definition.stone} stone first.`);
-      const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
+      const priorAwards = livingWorld.snapshot?.stewardPhiAwards;
       markPlaytest("placement", "start");
       const projection = await definition.build(state.player.origin ? { ...position, origin:state.player.origin } : position, state.player, 0, [...timber, ...stone].map((lot) => lot.lotId));
       markPlaytest("placement", "success");
       const built = Object.values(projection.structures).find(item => item.blueprint === blueprint && sameOrigin(item.position.origin, state.player.origin) && item.position.x === position.x && item.position.z === position.z && sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId));
       if (built) rememberJourney({ kind: "built", subjectId: built.structureId, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Built a ${definition.label}`, position: built.position });
-      const award = Object.values(projection.stewardPhiAwards).find((candidate) => !priorAwards.has(candidate.awardId));
+      const award = priorAwards === projection.stewardPhiAwards ? undefined
+        : Object.values(projection.stewardPhiAwards).find(candidate => !priorAwards || !Object.hasOwn(priorAwards, candidate.awardId));
       setStewardPlacementMode(null);
       setStewardPlacementPreview(null);
       showWorldFeedback(`Your ${definition.label} now persists in the shared Wilds.${award ? ` Φ${formatWildsPhiExact(award.amountPhiMicro)} settled from the work.` : ""}`);
@@ -3997,7 +3986,7 @@ export function PlayCampaign({
     lastGameplayInputRef.current = performance.now();
     if (input.type === "select-asset") {
       bondResponse.clear();
-      setNewRosterAssetId(null);
+      clearRosterArrival.current?.();
     }
     if (input.type === "train") {
       const id = input.assetId ?? state.selectedAssetId;
@@ -6211,10 +6200,10 @@ export function PlayCampaign({
               dismissSignal={commandDismissSignal}
               exclusiveOwner={exclusiveOwner}
               gestureCancelSignal={gestureCancelSignal}
-              newRosterAssetId={newRosterAssetId}
               movementMode={movementMode}
               onAerialToggle={toggleAerialTraversal}
               nearbyCards={state.inventory}
+              clearRosterArrival={clearRosterArrival}
               overlayDispatch={dispatchStageOverlay}
               overlayState={worldOverlayState}
               onAudioCue={presentation.playCue}

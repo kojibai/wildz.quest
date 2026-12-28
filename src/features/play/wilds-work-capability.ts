@@ -64,6 +64,8 @@ export function selectWildsResourceWorkPartner(
   family: WildsResourceWorkFamily,
   activeAssetId?: string | null
 ): PortableCardAsset | null {
+  // Hay is hand gathered. Its optional companion animation contributes no work.
+  if (family === "gather") return null;
   let first: PortableCardAsset | null = null;
   for (const asset of assets) {
     if (first && asset.id !== activeAssetId) continue;
@@ -85,14 +87,18 @@ export function selectNearestWildsWorkSource(
   if (!Number.isFinite(actorPosition.x) || !Number.isFinite(actorPosition.z) || !Number.isFinite(maxDistance) || maxDistance < 0) {
     throw new Error("wilds_work_source_selection_invalid");
   }
-  return candidates
-    .filter(({ source, availableCapacity }) => source.requirements.creature === family
-      && (family !== "gather" || source.kind === "hay")
-      && availableCapacity > 0
-      && Math.hypot(source.position.x - actorPosition.x, source.position.z - actorPosition.z) <= maxDistance)
-    .sort((left, right) => Math.hypot(left.source.position.x - actorPosition.x, left.source.position.z - actorPosition.z)
-      - Math.hypot(right.source.position.x - actorPosition.x, right.source.position.z - actorPosition.z)
-      || left.source.sourceId.localeCompare(right.source.sourceId))[0]?.source ?? null;
+  let nearest: WildsResourceSource | null = null;
+  let best = maxDistance;
+  for (const { source, availableCapacity } of candidates) {
+    if (source.requirements.creature !== family || (family === "gather" && source.kind !== "hay")
+      || !(availableCapacity > 0)) continue;
+    const distance = Math.hypot(source.position.x - actorPosition.x, source.position.z - actorPosition.z);
+    if (distance < best || (distance === best && (!nearest || source.sourceId.localeCompare(nearest.sourceId) < 0))) {
+      best = distance;
+      nearest = source;
+    }
+  }
+  return nearest;
 }
 
 export function wildsWorkCapabilityDescription(family: WildsVisibleWorkFamily) {

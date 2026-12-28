@@ -20,19 +20,22 @@ function isInteractiveKeyboardTarget(target: WorldKeyboardEvent["target"]) {
   return !!(target as { closest?: (selector: string) => unknown } | null)?.closest?.(INTERACTIVE_KEYBOARD_TARGET);
 }
 
+// A quick field action may take button focus while the player is walking.
+// Keep WASD on the trail, leaving activation and dialog navigation alone.
+function acceptsTrailMovement(target: EventTarget | null) {
+  const element = target as Element | null;
+  return element?.matches?.("button.wildz-crew-control:enabled, button.wilds-capability-control:enabled, button.wilds-companion-command:enabled")
+    && !element.closest("[role='dialog'], [inert]");
+}
+
 export function worldInputForKeyboardEvent(
   event: WorldKeyboardEvent,
   occurredAt: () => string = () => new Date().toISOString()
 ): WildsInput | null {
   if (event.defaultPrevented) return null;
   const key = event.key.toLowerCase();
-  // The Crew sheet restores focus to its opener. Resume walking from that
-  // button without stealing arrows, activation keys or input inside a panel.
-  if (isInteractiveKeyboardTarget(event.target)) {
-    const target = event.target as Element | null;
-    if (!/^[wasd]$/.test(key) || !target?.matches?.("button.wildz-crew-control:enabled")
-      || target.closest("[role='dialog'], [inert]")) return null;
-  }
+  if (isInteractiveKeyboardTarget(event.target)
+    && (!/^[wasd]$/.test(key) || !acceptsTrailMovement(event.target))) return null;
   return key === "arrowup" || key === "w" ? { type: "move", direction: "north" }
     : key === "arrowdown" || key === "s" ? { type: "move", direction: "south" }
       : key === "arrowleft" || key === "a" ? { type: "move", direction: "west" }
@@ -93,7 +96,7 @@ export function installWildsWorldKeyboardInput(
     if (!held.size) stop();
   };
   const onFocus = (event: FocusEvent) => {
-    if (isInteractiveKeyboardTarget(event.target)) stop();
+    if (isInteractiveKeyboardTarget(event.target) && !acceptsTrailMovement(event.target)) stop();
   };
   host.addEventListener("keydown", onKeyDown);
   host.addEventListener("keyup", onKeyUp);

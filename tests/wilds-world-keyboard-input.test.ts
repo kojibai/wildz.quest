@@ -81,3 +81,40 @@ test("WASD resumes from the Crew opener while panels and other controls retain k
   assert.equal(route("ArrowDown",true,false),null);
   assert.equal(route("t",true,false),null);
 });
+
+test("gathering preserves held movement and the restored Bond opener accepts WASD", async () => {
+  const { worldInputForKeyboardEvent } = await import("../src/features/play/world-keyboard-routing");
+  const events = new EventTarget();
+  let frame: FrameRequestCallback | undefined;
+  let steps = 0;
+  const detach = installWildsWorldKeyboardInput({
+    addEventListener: events.addEventListener.bind(events) as Window["addEventListener"],
+    removeEventListener: events.removeEventListener.bind(events) as Window["removeEventListener"],
+    requestAnimationFrame(callback) { frame = callback; return 1; },
+    cancelAnimationFrame() { frame = undefined; },
+    performance: { now: () => 0 } as Performance
+  }, () => steps++, () => 0, () => "walk");
+  const button = (name: string, dialog = false) => ({
+    matches: (selector: string) => selector.includes("button." + name + ":enabled"),
+    closest: (selector: string) => selector.includes("button") || dialog ? {} : null
+  } as unknown as EventTarget);
+  const focus = (target: EventTarget) => {
+    const event = new Event("focusin");
+    Object.defineProperty(event, "target", { value: target });
+    events.dispatchEvent(event);
+  };
+  events.dispatchEvent(Object.assign(new Event("keydown"), { key: "w" }));
+  for (const name of ["wilds-capability-control", "wilds-companion-command"]) {
+    const target = button(name);
+    focus(target);
+    frame?.(steps * 50);
+    const route = (key: string) => worldInputForKeyboardEvent({ key, defaultPrevented: false, target });
+    assert.deepEqual(route("a"), { type: "move", direction: "west" });
+    assert.equal(route("ArrowLeft"), null);
+    assert.equal(route("Enter"), null);
+  }
+  assert.equal(steps, 3);
+  focus(button("wilds-companion-command", true));
+  assert.equal(frame, undefined);
+  detach();
+});
