@@ -174,3 +174,37 @@ export function wildsSeamTilt(left: number, right: number, grade: number, bank: 
   // At most four degrees of hip adduction. The feet stay separated.
   return side * Math.min(.07, (-deep - .008) * 3.4) * planted * level;
 }
+
+/** A stance is local to one displayed site. Keep the support ankle on its
+ * contact point until toe-off, a turn or a step past its usable reach.
+ * Accelerated travel can cross a whole leg span in one accepted move. */
+export function createWildsStance() {
+  return { side: 0, x: 0, z: 0, heading: 0, floor: 0, left: 0, right: 0 };
+}
+
+export function writeWildsStance(stance: ReturnType<typeof createWildsStance>,
+  x: number, z: number, floor: number, heading: number, scale: number,
+  reach: number, sway: number, enabled: boolean) {
+  stance.left = -reach;
+  stance.right = reach;
+  const side = enabled && Math.abs(sway) > .12 ? (sway > 0 ? -1 : 1) : 0;
+  if (!side) { stance.side = 0; return; }
+  const sin = Math.sin(heading), cos = Math.cos(heading);
+  const dx = stance.x - x, dz = stance.z - z;
+  const forward = -(dx * sin + dz * cos) / scale;
+  const drift = forward - side * reach;
+  const across = side * WILDS_EXPLORER_HIP_HALF_WIDTH;
+  if (stance.side !== side || Math.abs(drift) > .105 || Math.abs(forward) > .30 ||
+    Math.abs((dx * cos - dz * sin) / scale - across) > .024 ||
+    Math.abs(floor - stance.floor) > .055 || Math.abs(heading - stance.heading) > .12) {
+    stance.side = side;
+    stance.x = x + scale * (across*cos - side*reach*sin);
+    stance.z = z - scale * (across*sin + side*reach*cos);
+    stance.heading = heading;
+    stance.floor = floor;
+    return;
+  }
+  const lock = Math.min(1, (Math.abs(sway) - .12) * 4, (.105 - Math.abs(drift)) * 25);
+  if (side < 0) stance.left += drift * lock;
+  else stance.right += drift * lock;
+}

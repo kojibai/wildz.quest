@@ -11,9 +11,13 @@ export function writeWildsCrewFollowPresentation(state: WildsCrewFollowPresentat
   const dt = Math.max(0, Math.min(.1, delta));
   if (dt === 0) return;
   const blend = 1 - Math.exp(-18 * dt);
-  state.x += (local.x - state.x) * blend;
-  state.y += (local.y - state.y) * blend;
-  state.z += (local.z - state.z) * blend;
+  // The relative shoulder can catch up faster than the stride clock.
+  // Keep the old smoothing on large corrections and irregular packets.
+  const response = Math.abs(local.x - state.x) + Math.abs(local.z - state.z) < .18
+    ? 1 - Math.exp(-32 * dt) : blend;
+  state.x += (local.x - state.x) * response;
+  state.y += (local.y - state.y) * response;
+  state.z += (local.z - state.z) * response;
   state.travelled += moved;
   const previousDistance = state.distance;
   state.distance += (state.travelled - state.distance) * blend;

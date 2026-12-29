@@ -182,7 +182,7 @@ import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/p
 import { WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
-import { wildsVisibleFootSupport, summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
+import { createWildsFootSupport, summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
 import { projectWildsInteractionSurfacePoint, type WildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
 import { playWildsWorkContact, completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
@@ -790,15 +790,16 @@ function WildsScene({
     const bed = resolveWildsConstructionFunction(livingWorld, marker.componentId, "bed");
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
+  const footSupport = useMemo(() => createWildsFootSupport(siteRuntime, siteSpace.spaceId), [siteRuntime, siteSpace.spaceId]);
   const outdoorSurfaceAt = useCallback((x: number, z: number, visibleLoam?: (x: number, z: number) => number, floor?: number) => {
     // Only boot placement supplies the displayed triangles. Collision and
     // camera callers retain the exact admitted terrain height.
     const terrainY = visibleLoam ? visibleLoam(x, z) : frameHeight(x, z, state.player.origin);
     const ground = visibleLoam
-      ? wildsVisibleFootSupport(siteRuntime, siteSpace.spaceId, x, z, terrainY, floor)
+      ? footSupport(x, z, terrainY, floor)
       : Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
     return arenaFloorY(siteSpace.spaceId, x, z, ground);
-  }, [siteRuntime, siteSpace.spaceId, state.player.origin]);
+  }, [siteRuntime, siteSpace.spaceId, state.player.origin, footSupport]);
   const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
   const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,
     [outdoor, outdoorSurfaceAt, state.player.x, state.player.z, siteSpace.position.y]);
@@ -1440,7 +1441,7 @@ function useCrewFollower(input: {
     const ref = <T,>(current: T) => ({ current });
     const target = ref({ ...origin });
     return {
-      gait: ref({ x: 0, y: 0, z: 0, distance: 0, speed: 0, travelled: 0 }),
+      gait: ref({ x: 0, y: 0, z: 0, distance: 0, speed: 0, travelled: 0, pawHeight: undefined as ((x:number, z:number) => number) | undefined }),
       resetPresentation: ref(true),
       facingMotion: ref({ x: 0, z: 0 }),
       localPresentation: ref({ x: 0, y: 0, z: 0 }),
@@ -1596,9 +1597,23 @@ function useCrewFollower(input: {
     const timer = window.setInterval(update, 300);
     return () => { window.clearInterval(timer); };
   }, [directState, fallbackTarget, path, position, returningFromWork, stepState, target]);
-  useFrame(({scene}, delta) => {
+  const paw = useMemo(() => {
+    const support = createWildsFootSupport(input.siteRuntime, spaceId);
+    const patch = { loam: undefined as ((x: number, z: number) => number) | undefined,
+      x: 0, z: 0, y: 0, cos: 0, sin: 0, scale: 1 };
+    function height(across: number, forward: number) {
+      const x = patch.x + patch.cos * across + patch.sin * forward;
+      const z = patch.z - patch.sin * across + patch.cos * forward;
+      const y = arenaFloorY(spaceId, x, z, support(x, z, patch.loam!(x,z), patch.y));
+      const difference = (y - patch.y) / patch.scale;
+      return Math.abs(difference) <= .16 ? THREE.MathUtils.clamp(difference, -.075, .095) : 0;
+    }
+    return { patch, height };
+  }, [input.siteRuntime, spaceId]);
+  useFrame(({ scene }, delta) => {
     if (!group.current || latest.current.suspended) return;
     const current = latest.current, p = position.current;
+    gait.current.pawHeight = undefined;
     const activeTrip = current.crewTravelRuntime?.current.get(current.assetId);
     // A suspended map delegates travel to the timer. Resume at its admitted anchor,
     // including a trip completed and removed while the visual writer was asleep.
@@ -1671,6 +1686,21 @@ function useCrewFollower(input: {
         gait.current.x=local.x; gait.current.y=local.y; gait.current.z=local.z;
       }
       group.current.position.set(gait.current.x, gait.current.y, gait.current.z);
+      // The companion's body already follows the accepted floor. Adjust
+      // only its paws on the current visible outdoor patch, never a perch.
+      if (grounded && !targetFloor.current.perch && spaceId === "wildz.space.outer.v1") {
+        const patch = paw.patch;
+        patch.loam = wildsFieldForScene(scene)?.visibleLoam;
+        if (patch.loam) {
+          patch.x = current.player.x + gait.current.x;
+          patch.z = current.player.z + gait.current.z;
+          patch.y = current.terrainElevation + gait.current.y;
+          patch.scale = current.bodyScale;
+          patch.cos = Math.cos(group.current.rotation.y) * patch.scale;
+          patch.sin = Math.sin(group.current.rotation.y) * patch.scale;
+          gait.current.pawHeight = paw.height;
+        }
+      }
       follow.initialized = true;
       resetPresentation.current = true;
       return;
@@ -2287,7 +2317,7 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
 }) {
   const group = useRef<THREE.Group>(null);
   const initialPosition = useRef(actorPosition);
-  const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false, origin: player.origin });
+  const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false, phase: 0, origin: player.origin });
   // Local motion rebases the parent group every frame. Only rebuild the
   // remote rig when its own inputs change. Its frame hooks still read travel.
   const identityKey = player.handle || player.playerId;
@@ -2309,8 +2339,11 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   useFrame((_, delta) => {
     if (!group.current) return;
     const step = travel.current;
-    step.moving = displayedWorld.current.distanceToSquared(target.current) > .00001;
+    const dx = displayedWorld.current.x, dz = displayedWorld.current.z;
     displayedWorld.current.lerp(target.current, peerTravelFraction(step, player.lastSeenAt, delta));
+    const distance = Math.hypot(displayedWorld.current.x - dx, displayedWorld.current.z - dz);
+    step.moving = distance > .0001 && distance <= 2.2;
+    if (step.moving) step.phase = (step.phase + Math.min(distance * 5.3, 15 * delta)) % (2 * Math.PI);
     // Rebase once; React must not overwrite the interpolated pose on each packet.
     group.current.position.set(displayedWorld.current.x - localPlayer.x,
       displayedWorld.current.y - terrainElevation, displayedWorld.current.z - localPlayer.z);

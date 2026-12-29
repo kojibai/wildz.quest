@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Sparkles } from "@react-three/drei";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
+import { writeWildsActorTravel } from "../wilds-companion-gait";
 import { WildsCreatureActor } from "../WildsCreatureActor";
 import type { PortableCardAsset } from "../portable-card";
 import type { HearttreeExpeditionDefinition } from "./expedition-director";
@@ -37,6 +38,14 @@ for(let i=0;i<55;i++) glow.toArray(chamberColor,3*i);
 function HearttreeWorld({ cards, definition, reducedMotion, runtime }: { cards: readonly PortableCardAsset[]; definition: HearttreeExpeditionDefinition; reducedMotion: boolean; runtime: HearttreeRuntimeState }) {
   const activeCard = cards.find((card) => card.id === runtime.activeAssetId) ?? cards[0]!;
   const actor = runtime.cards[runtime.activeAssetId]!;
+  const facing = useRef<THREE.Group>(null);
+  const gait = useMemo(() => ({ current: { x: NaN, z: NaN, speed: 0, distance: 0, id: activeCard.id } }), [activeCard.id]);
+  useFrame((_, delta) => {
+    const travel = gait.current;
+    const dx = actor.position.x - travel.x, dz = actor.position.z - travel.z;
+    writeWildsActorTravel(travel, actor.position.x, actor.position.z, delta);
+    if (facing.current && travel.speed > 0) facing.current.rotation.y = Math.atan2(dx, dz);
+  }, -.2);
   const appearance = useMemo(() => projectCardKaiAppearance(activeCard), [activeCard]);
   return <>
     <color attach="background" args={["#0b241c"]} />
@@ -52,8 +61,8 @@ function HearttreeWorld({ cards, definition, reducedMotion, runtime }: { cards: 
     <Hazards runtime={runtime} />
     <Objective runtime={runtime} />
     {runtime.phase === "master" ? <RootMaster health={runtime.boss.health / runtime.boss.maxHealth} reducedMotion={reducedMotion} /> : null}
-    <group position={[actor.position.x, 0, actor.position.z]} rotation={[0, Math.PI, 0]}>
-      <WildsCreatureActor
+    <group key={activeCard.id} ref={facing} position={[actor.position.x, 0, actor.position.z]} rotation={[0, Math.PI, 0]}>
+      <WildsCreatureActor gait={gait} reducedMotion={reducedMotion}
         accent={appearance.palette.accent}
         anatomy={appearance.anatomy}
         cadenceMs={appearance.cadenceMs} face={appearance.face}

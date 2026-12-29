@@ -9,7 +9,10 @@ import { mountFrameComponent } from '../.test-build/tests/support/frame-componen
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from '../.test-build/src/features/play/wilds-flight-camera.js';
 import { writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged } from '../.test-build/src/features/play/wilds-underwater-camera.js';
 import { writeWildsEquipmentCameraOffset } from '../.test-build/src/features/play/wilds-equipment-camera.js';
-import { writeWildsMountainCameraPosition } from '../.test-build/src/features/play/wilds-site-runtime.js';
+import { writeWildsActorTravel } from '../.test-build/src/features/play/wilds-companion-gait.js';
+import { stepWeight } from '../.test-build/src/features/play/timed-footwork.js';
+import { admitWildsDiscoveryPhysicalNeighborhood } from '../.test-build/src/features/play/wilds-discovery-sites.js';
+import { prepareWildsSiteRuntime, writeWildsMountainCameraPosition } from '../.test-build/src/features/play/wilds-site-runtime.js';
 
 const reference = process.argv[2] ?? 'HEAD';
 const baselineCommit = execFileSync('git', ['rev-parse', reference], { encoding: 'utf8' }).trim();
@@ -52,11 +55,11 @@ function measure(baseline) {
   const tree = rig.render({ terrainElevation: 0, actualCameraSubmergedRef: { current: false },
     verticalTraversalRef: { current: { layer: 'air', offset: 3 } },
     aquaticPresentation: { mode: 'land', terrainElevation: 0, waterSurfaceY: 0, cameraSubmersionAllowed: false },
-    onCameraHeadingChange() {}, vistaHeading: null, siteRuntime: { physical: { mountainFields: [] } }, siteSpace: { spaceId: 'wildz.space.outer.v1' }, player: { x: 0, z: 0 } });
+    onCameraHeadingChange() {}, vistaHeading: null, siteRuntime: prepareWildsSiteRuntime({ ...admitWildsDiscoveryPhysicalNeighborhood(0, 0), mountainFields: [] }), siteSpace: { spaceId: 'wildz.space.outer.v1' }, player: { x: 0, z: 0 } });
   tree.props.ref.current = controls; rig.flushEffects();
   const flightCamera = response(rig, () => Math.abs(3.9 - controls.target.y), 3);
 
-  const arena = mountFrameComponent(source('src/features/games/mortal-arena/MortalArenaScene.tsx', baseline), ['ArenaFighter'], { projectCardKaiAppearance: () => ({ palette: {} }), WildsCreatureActor: 'creature' });
+  const arena = mountFrameComponent(source('src/features/games/mortal-arena/MortalArenaScene.tsx', baseline), ['ArenaFighter'], { stepWeight, writeWildsActorTravel, projectCardKaiAppearance: () => ({ palette: {} }), WildsCreatureActor: 'creature' });
   const fighterTree = arena.render({ card: { id: 'card', manifest: { familyId: 'mintcub', formId: 'mintcub-1', variant: { traits: { palette: {} } } } }, fighter: { position: { x: 1000, y: 0, z: 0 }, facing: 1, vitality: 100, maxVitality: 100, recoveryTicks: 0 }, side: 'player' });
   const fighter = new THREE.Group(); fighterTree.props.ref.current = fighter;
   const arenaMovement = response(arena, () => Math.abs(1 - fighter.position.x), 1);

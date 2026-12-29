@@ -131,11 +131,15 @@ function makeCast(far: boolean) {
       float elapsed = max(0.,walkTime-motion.w);
       float progress = min(1.,elapsed/gait.x);
       float walking = gait.y * (1.-smoothstep(gait.x,gait.x+.11,elapsed));
-      float phase = walkTime * 10. + gait.z;
-      float swing = joint.x * walking * sin(phase) * .5;
+      float phase = gait.z + progress * min(length(motion.xz) * 5.3, gait.x * 15.);
+      float lateralLoad = walking * cos(phase);
+      float drive = walking * sin(phase);
+      transformed.x += .018 * lateralLoad * smoothstep(.2, .9, position.y);
+      transformed.z += .10 * drive * position.x * smoothstep(.7, 1.1, position.y);
+      float swing = joint.x * drive * .5;
       transformed.yz = mat2(cos(swing), sin(swing), -sin(swing), cos(swing))
           * (transformed.yz-vec2(joint.y,0.)) + vec2(joint.y,0.);
-      transformed.y += walking * .036 * abs(sin(phase)) + .006 * sin(walkTime*2.+gait.z);
+      transformed.y += .036 * abs(drive) + .006 * sin(walkTime*2.+gait.z);
       transformed += motion.xyz * (1.-progress);
     `);
   };
@@ -148,7 +152,7 @@ function makeCast(far: boolean) {
 }
 
 type Pose = {x:number;y:number;z:number;stamp:number;angle:number;start:number;duration:number;
-  dx:number;dy:number;dz:number};
+  dx:number;dy:number;dz:number;phase:number};
 type Point = {x:number;z:number};
 
 type CrowdProps = {
@@ -224,7 +228,8 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
         const dz=old ? old.z-z+remaining*old.dz : 0;
         const dy=old ? old.y-y+remaining*old.dy : 0;
         const angle=dx*dx+dz*dz>.0001 ? Math.atan2(-dx,-dz) : old?.angle ?? 0;
-        pose={x,y,z,stamp,start:now,angle,dx,dy,dz,duration:old ? Math.min(.72,Math.max(.1,(stamp-old.stamp)/1000+.055)) : .1};
+        const phase = old ? (old.phase + (1-remaining) * Math.min(Math.hypot(old.dx,old.dz)*5.3,old.duration*15)) % (2*Math.PI) : id.charCodeAt(id.length-1);
+        pose={x,y,z,phase,stamp,start:now,angle,dx,dy,dz,duration:old ? Math.min(.72,Math.max(.1,(stamp-old.stamp)/1000+.055)) : .1};
       }
       // A stationary heartbeat updates the lease, not the animation clock.
       // Reuse the floor sample while its terrain and coordinates are unchanged.
@@ -237,7 +242,7 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
       cast.water.setX(index,waterDepth(y));
       const c=Math.cos(angle),s=Math.sin(angle);
       cast.motion.setXYZW(index,c*dx-s*dz,dy,s*dx+c*dz,start);
-      cast.gait.setXYZW(index,duration,Math.min(1,Math.hypot(dx,dz)/duration),id.charCodeAt(id.length-1),female);
+      cast.gait.setXYZW(index,duration,Math.min(1,Math.hypot(dx,dz)/duration),pose.phase,female);
       index++;
     }
     poses.current=next;

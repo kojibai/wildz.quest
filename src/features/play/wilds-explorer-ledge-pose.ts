@@ -61,6 +61,15 @@ export function writeWildsExplorerLedgePose(pose: LedgePose, ledge: WildsLedgeTr
   pose.leftReach = (.28 + .13 * tuck) * (1 - recovery);
   pose.rightDrop = MathUtils.lerp(.52 - .18 * crest, STANDING_ANKLE_DROP, recovery);
   pose.rightReach = (.21 + .085 * crest) * (1 - recovery);
+  // Brace the opposite boot while each hand changes holds. Fade to
+  // the existing mantle targets as soon as the pull begins.
+  if (pose.shimmyLift && ledge.phase === "hang") {
+    const phase = Math.sin(ledge.shimmy * Math.PI * 2 / .24) * pose.shimmyLift;
+    pose.leftDrop -= .072 * Math.max(0, phase);
+    pose.rightDrop -= .072 * Math.max(0, -phase);
+    pose.leftReach -= .045 * Math.max(0, phase);
+    pose.rightReach -= .045 * Math.max(0, -phase);
+  }
   if (stage > .62 && stage < .98) {
     const out = (ledge.actorX - ledge.x) * Math.sin(ledge.heading) + (ledge.actorZ - ledge.z) * Math.cos(ledge.heading);
     const plantDrop = pose.hipY - .06 - WILDS_EXPLORER_BOOT_SOLE + (ledge.worldY - ledge.y) / scale;

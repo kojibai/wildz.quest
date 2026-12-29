@@ -200,11 +200,35 @@ function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
 /** Visual contact only. Grading is baked into the soil mesh, and the
  * mountain renderer omits whole cells with no added relief. */
 export function wildsVisibleFootSupport(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, soil: number, floor = Infinity) {
-  const crossing = crossingFloorAt(runtime, spaceId, x, z);
+  const index = indexFor(runtime);
+  return visibleSupport(x, z, soil, floor, crossingFloorAt(runtime, spaceId, x, z, at(index.surfaces, spaceId, x, z)),
+    at(index.mountains, spaceId, x, z));
+}
+
+/** Cache only the immutable spatial buckets for the current site. Each
+ * vertex still samples the actual triangle, ledge and reachable floor. */
+export function createWildsFootSupport(runtime: WildsSiteRuntimeProjection, spaceId: string) {
+  const index = indexFor(runtime);
+  let cellX = NaN, cellZ = NaN;
+  let surfaces: readonly WildsSiteSurface[] = EMPTY, fields: readonly WildsMountainField[] = EMPTY;
+  return (x: number, z: number, soil: number, floor = Infinity) => {
+    const ix = Math.floor(x / CELL), iz = Math.floor(z / CELL);
+    if (ix !== cellX || iz !== cellZ) {
+      cellX = ix;
+      cellZ = iz;
+      surfaces = at(index.surfaces, spaceId, x, z);
+      fields = at(index.mountains, spaceId, x, z);
+    }
+    if (!surfaces.length && !fields.length) return soil;
+    return visibleSupport(x, z, soil, floor, crossingFloorAt(runtime, spaceId, x, z, surfaces), fields);
+  };
+}
+
+function visibleSupport(x: number, z: number, soil: number, floor: number,
+  crossing: WildsSiteSurface | undefined, fields: readonly WildsMountainField[]) {
   // Adjacent vaults and handholds above a reachable step are walls
   // for the grounded rig. Climbing owns the transition onto that shelf.
   let height = crossing && crossing.center.y <= floor + .4 ? Math.max(soil, crossing.center.y) : soil;
-  const fields = at(indexFor(runtime).mountains, spaceId, x, z);
   for (let i=0; i<fields.length; ++i) {
     const field = fields[i]!;
     if (field.id.startsWith("construction-terrain:")) continue;

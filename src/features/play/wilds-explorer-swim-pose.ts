@@ -66,7 +66,7 @@ export function writeWildsExplorerSwimPose(
   pose.blend = motion ? damp(pose.blend, Number(swimming), 30, dt) : Number(swimming);
   if (!swimming && pose.blend < .002) pose.blend = 0;
   const initial = pose.thrust;
-  const rate = effort > initial ? 10 : 4.5;
+  const rate = effort > initial ? 18 : 4.5;
   pose.thrust = damp(initial, effort, rate, dt);
   // Integrate the damped thrust across the frame. Accelerating and coasting
   // now advance both phases equally at 30, 60 and 120 Hz.

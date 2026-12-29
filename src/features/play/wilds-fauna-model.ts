@@ -21,7 +21,7 @@ function point(out: Joint, x: number, y: number, z: number) {
 export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving: boolean, grazing: boolean, draw: WildsFaunaDraw, life?: WildsFaunaLifePose, joints = createFaunaJoints()) {
   const goat = species === 'meadow-goat', bird = species === 'ground-bird';
   const activity = life?.locomotion ?? (moving ? 1 : 0), pace = Math.sin(gait) * activity;
-  const hop = !goat && !bird ? Math.max(0, Math.sin(gait)) * .07 * activity : 0;
+  const hop = !goat && !bird ? Math.max(0, pace) * .07 : 0;
   const size = life?.size ?? 1, variant = Math.min(2, Math.floor((life?.variant ?? 0) * 3));
   const coat = (goat ? goatCoats : bird ? birdCoats : hareCoats)[variant]!;
   const part: WildsFaunaDraw = (shape, x, y, z, sx, sy, sz, tone, tilt=0, roll=0, yaw=0) => draw(shape,x*size,y*size,z*size,sx*size,sy*size,sz*size,tone,tilt,roll,yaw);
@@ -31,7 +31,7 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
   // or changing habitat coordinates. A hare pushes off with both rear legs.
   const weight = bird ? pace * .011 : goat ? pace * .008 : 0;
   const torso = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tone=coat) =>
-    body(x + weight, y + (life?.breath ?? 0) * sy * .018, z, sx*expansion, sy*(1+(life?.breath??0)*.012), sz, tone, 0, -weight * 2);
+    body(x + weight, y + (life?.breath ?? 0) * sy * .018, z, sx*expansion, sy*(1+(life?.breath??0)*.012), sz, tone, -hop * .64, -weight * 2, weight * 3);
   const headDrop = life ? life.forage * (goat ? .3 : bird ? .25 : .12) : grazing ? (goat ? .27 : .13) : 0;
   const headYaw = life?.headYaw ?? 0, headPitch = (life?.headPitch ?? 0) + (life?.forage ?? 0) * (goat ? .65 : .25);
   const pivotY = (goat ? .81 : bird ? .45 : .28) - headDrop, pivotZ = goat ? .28 : bird ? .14 : .13;
@@ -63,7 +63,7 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
   const link = (shape: 'limb' | 'tip', a: [number, number, number], b: [number, number, number], width: number, tone: string) => {
     const dy = b[1] - a[1], dz = b[2] - a[2], dx = b[0] - a[0];
     part(shape, (a[0]+b[0])/2, (a[1]+b[1])/2+hop, (a[2]+b[2])/2,
-      width, Math.hypot(dx,dy,dz), width, tone, Math.atan2(dz,dy), -Math.atan2(dx,Math.hypot(dy,dz)));
+      width, Math.sqrt(dx*dx + dy*dy + dz*dz), width, tone, Math.atan2(dz,dy), -Math.atan2(dx,Math.sqrt(dy*dy + dz*dz)));
   };
   if (goat) {
     torso(0,.67,0,.23,.27,.46); // rib cage, shoulder, rump, belly

@@ -1,5 +1,6 @@
 "use client";
 
+import { createCombatPose, writeCombatPose, type CombatContact } from "./wilds-combat-pose";
 import { gestureForCue,sampleCreatureCue } from "./wilds-creature-cue";
 import {callMotion,type CallPose} from "./call-pose";
 import { CallHandset } from "./CallHandset";
@@ -307,6 +308,7 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
   anatomy,
   face,
   cadenceMs,
+  contact, attackDrive, reducedMotion,
   pose = "idle",
   locomotion = "ground",
   gait,
@@ -327,6 +329,9 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
   anatomy?: CardKaiAppearance["anatomy"];
   face?: CardKaiAppearance["face"];
   cadenceMs?: number;
+  contact?: CombatContact;
+  attackDrive?: number;
+  reducedMotion?: boolean;
   pose?: WildsCreaturePose;
   poseRef?: RefObject<WildsCreaturePose | null>;
   battleAnchors?: { strike: RefObject<THREE.Group | null>; target: RefObject<THREE.Group | null>; attack: RefObject<WildsBattleAttackPose | null> };
@@ -481,6 +486,7 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
   const acceptedPose = useRef<{ pose: WildsCreaturePose; locomotion: WildsCreatureLocomotion; grounded: boolean; height: number } | null>(null);
   const groundFlightActive = useRef(false);
   const walking = useRef({ distance: 0, sourceDistance: 0, weight: 0 });
+  const combat = useMemo(() => ({ ...createCombatPose(), identityToken, leaderId }), [identityToken, leaderId]);
   const swimPhase = useRef(0);
   const swimTrim = useRef(0);
   const fins = useRef<THREE.Group>(null);
@@ -492,6 +498,7 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
   const headY = upright ? .49 + (standing.headToBody - 1) * .09 : plush ? .35 : .31;
   const headZ = upright ? .156 : body === "long" ? .365 : .27;
   const footStep = useRef({ z: 0, lift: 0 });
+  const viewPoint = useMemo(() => new THREE.Vector3(), []);
   useLayoutEffect(() => {
     if (leaderId === undefined) return;
     acceptedPose.current = null;
@@ -499,8 +506,20 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
     walking.current = { distance: 0, sourceDistance: 0, weight: 0 };
     swimPhase.current = swimTrim.current = hold.current = 0;
   }, [leaderId]);
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     if (!root.current) return;
+    // Only background walkers may skip bone writes. Keep navigation,
+    // voice, pose requests, combat anchors and the active card live.
+    if (grounded && gait && camera && !battleAnchors && !fieldExpression && !poseRef && !viewer && !onCall) {
+      root.current.getWorldPosition(viewPoint);
+      if (viewPoint.distanceToSquared(camera.position) > 144) {
+        viewPoint.project(camera);
+        if (Math.abs(viewPoint.x) > 1.65 || Math.abs(viewPoint.y) > 1.65 || viewPoint.z > 1.05) {
+          writeWildsCompanionAnimation(walking.current, gait.current, delta);
+          return;
+        }
+      }
+    }
     const framePose = poseRef?.current ?? pose;
     const strike = battleAnchors?.attack.current;
     writeWildsCompanionAnimation(walking.current, gait?.current ?? null, delta);
@@ -525,11 +544,15 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
     // Pose refs are authoritative during active work/battle, without React updates.
     if (faceMesh.current) faceMesh.current.scale.y = framePose === "weakened" ? .86 : framePose === "attack" ? .94 : 1;
     const cadence = cadenceMs ? Math.max(0.7, Math.min(3.4, 3_000 / cadenceMs)) : 2.1;
-    const motion = readability.motionScale;
+    const motion = reducedMotion ? 0 : readability.motionScale;
     const cycle = time * cadence + identity.marking * 4;
     const inhale = Math.sin(cycle);
     const breath = inhale * .025 * motion * (expression?.breath ?? 1);
     const attack = framePose === "attack";
+    const drive = attackDrive ?? (attack ? strike ? Math.max(-1, Math.min(1, -strike.head * 3 + strike.tuck)) : .66 : 0);
+    if (drive || contact || combat.active || combat.hit || combat.last || framePose === "impact") {
+      writeCombatPose(combat, delta, drive, framePose === "impact", contact, motion);
+    }
     const work = framePose === "work";
     // Snapshot-driven stop/start must not flip a winged creature between air and ground every frame.
     const movingWeight = walking.current.weight;
@@ -602,9 +625,14 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
     root.current.rotation.z += (frame.rootRoll - root.current.rotation.z) * blend;
     if (changed) acceptedPose.current = { pose: framePose, locomotion: motionMode, grounded, height: identity.height };
     root.current.scale.setScalar(framePose === "capture" ? 0.9 + Math.sin(time * 5) * 0.035 * motion : 1);
-    const groundedGait = grounded && motionMode === "ground" && gait ? movingWeight * motion : 0;
+    const groundedGait = motionMode === "ground" && gait ? movingWeight * motion : 0;
     const stepPhase = walking.current.distance * Math.PI * 2 / .65;
+    // Evaluate one diagonal pair once per frame. Paws and their pads
+    // share the same step. The opposite diagonal is half a cycle away.
     const stepSide = groundedGait && legged ? Math.sin(stepPhase) * groundedGait : 0;
+    const stride = groundedGait && legged
+      ? companionFootStep(walking.current.distance, 1, 1, true, footStep.current).z * groundedGait
+        * (.88 + .22 * movingWeight) * (expression?.stride ?? 1) : 0;
     const support = groundedGait && legged ? Math.cos(stepPhase * 2) * groundedGait : 0;
     if (bodyMotion.current) {
       const wave = !legged && groundedGait ? Math.sin(walking.current.distance * 7) * .10 * groundedGait : 0;
@@ -614,6 +642,9 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07) + (flourish==="spin" ? .68*accentMotion : 0);
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067 + resting * inhale * (expression?.sway ?? 0);
+      bodyMotion.current.rotation.x += combat.chest.angle;
+      bodyMotion.current.rotation.y += combat.twist + stepSide * (standing ? .104 : .046);
+      bodyMotion.current.rotation.z += combat.bank.angle;
       bodyMotion.current.scale.set(1 + trim * .025, 1 - trim * .12, 1 + trim * .14);
       if (weather) bodyMotion.current.rotation.z += weather.lean - weather.shake * .35;
       if (strike) {
@@ -625,11 +656,11 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
       const previousYaw=head.current.rotation.y;
       head.current.rotation.x = attack ? strike ? strike.head * motion : -.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
         : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
-      head.current.rotation.x -= frame.rootPitch * trim * .64;
+      head.current.rotation.x += combat.head.angle - frame.rootPitch * trim * .64;
       head.current.rotation.x += .16*nod - .18*recognition + warmth*(.11+.027*inhale);
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
-      head.current.rotation.z = resting * (expression?.tilt ?? 0) + .21*recognition + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
+      head.current.rotation.z = combat.bank.angle * .59 + resting * (expression?.tilt ?? 0) + .21*recognition + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
       if (weather) {
         head.current.rotation.x += weather.pitch;
         head.current.rotation.y += weather.shake;
@@ -674,15 +705,21 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
       head.current.position.z = headZ + .11 * trim;
     }
     if (limbs.current) {
+      limbs.current.rotation.y = -combat.twist * .65;
       limbs.current.rotation.x = strike ? -.55 * strike.tuck * motion : grounded && motionMode === "ground" ? 0 : frame.limbPitch;
-      if (grounded && (motionMode === "ground" || swimming)) for (const limb of limbs.current.children) {
+      limbs.current.rotation.x += combat.limbs.angle;
+      const pawHeight = motionMode === "ground" && !strike && !onCall && (framePose === "idle" || framePose === "curious")
+        ? gait?.current?.pawHeight : undefined;
+      if ((grounded || gait) && (motionMode === "ground" || swimming)) for (const limb of limbs.current.children) {
         if (!limb.userData.walkFoot) continue;
         const {side, front, pad} = limb.userData;
-        const step = companionFootStep(walking.current.distance, side, front, groundedGait > 0, footStep.current);
+        const diagonal = side * front;
+        const lift = Math.max(0, stepSide * diagonal) * .075;
         const wave = gesture === "paw-wave" && side === 1 && front === 1 ? accentMotion : 0;
-        limb.position.z = front * (pad ? .2 : stanceZ) + wave * .12 + step.z * groundedGait * (expression?.stride ?? 1) - trim * .06 + paddle * side * front * .075;
-        limb.position.y = (pad ? -.43 : -.3) * identity.height + wave * .19 + step.lift * groundedGait + trim * .075;
-        limb.rotation.x = (pad ? 0 : front * .14 * groundedGait) - wave * 1.6 - step.lift * groundedGait * 2.4 + paddle * .52 * side * front;
+        limb.position.z = front * (pad ? .2 : stanceZ) + wave * .12 + stride * diagonal - trim * .06 + paddle * side * front * .075;
+        limb.position.y = (pad ? -.43 : -.3) * identity.height + wave * .19 + lift + trim * .075;
+        if (pawHeight) limb.position.y += pawHeight(limb.position.x, limb.position.z);
+        limb.rotation.x = (pad ? 0 : front * .14 * groundedGait) - wave * 1.6 - lift * 2.4 + paddle * .52 * side * front;
         limb.rotation.z = pad ? 0 : side * (-.05 - trim * .26);
         if (!forepaw && hold.current && front===1 && side===1) {
           const t=hold.current;
@@ -701,13 +738,16 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
       tail.current.position.z = (tailGeometry ? -.21 : -.33) - trim * .13;
       // Counterbalance the hips with a slight phase lag on each step.
       const balance = groundedGait ? Math.sin(stepPhase - .55) * groundedGait : 0;
-      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, (tailGeometry ? .32 : -.68) + trim * .44 + balance * .12 + (gesture === "tail-heart" ? accentMotion * .72 : 0));
+      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28 - combat.twist * .76, (tailGeometry ? .32 : -.68) + trim * .44 + balance * .12 + (gesture === "tail-heart" ? accentMotion * .72 : 0));
     }
     if (wings.current) {
       const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"
         ? .12 + Math.sin(time * 1.35 + identity.marking) * .07 * motion
         : frame.wingAngle;
       const angle = lift + (flourish==="flutter" ? Math.sin(time*19)*accentMotion*.28 : 0) + (strike?.wings ?? 0) * motion + (gesture === "wing-bow" ? accentMotion * .38 : 0);
+      const sweep = motionMode === "air" ? movingWeight * .21 * motion : 0;
+      wings.current.children[0]!.rotation.y = -sweep;
+      wings.current.children[1]!.rotation.y = sweep;
       wings.current.children[0]!.rotation.z = -.55 + angle;
       wings.current.children[1]!.rotation.z = .55 - angle;
     }

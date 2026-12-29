@@ -2,6 +2,7 @@ import { projectWildsExplorerHair } from "../src/features/play/wilds-explorer-ha
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { createCombatPose, writeCombatPose } from '../src/features/play/wilds-combat-pose';
 import { stepWeight } from '../src/features/play/timed-footwork';
 import { mountFrameComponent } from './support/frame-component-harness';
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from '../src/features/play/wilds-flight-camera';
@@ -23,8 +24,8 @@ import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/featu
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
-import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
-import { writeWildsExplorerFoot, writeWildsStopPose } from '../src/features/play/wilds-explorer-footing';
+import { wildsStrideResponse, createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
+import { createWildsStance, writeWildsExplorerFoot, writeWildsStopPose } from '../src/features/play/wilds-explorer-footing';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
@@ -70,13 +71,13 @@ import { admitWildsDiscoveryPhysicalNeighborhood } from '../src/features/play/wi
 import { creatureForm } from '../src/features/play/creature-catalog';
 import { createWildsCreatureBody } from '../src/features/play/wilds-creature-coat';
 import * as creatureMotion from '../src/features/play/WildsCreatureActor';
-import { companionFootRows, companionFootStep, writeWildsCompanionAnimation } from '../src/features/play/wilds-companion-gait';
+import { writeWildsActorTravel, companionFootRows, companionFootStep, writeWildsCompanionAnimation } from '../src/features/play/wilds-companion-gait';
 import { threeCreatureColor } from '../src/features/play/card-kai-appearance';
 import { readFileSync } from 'node:fs';
 
 function mountCreatureActor() {
   return mountFrameComponent('src/features/play/WildsCreatureActor.tsx', ['WildsCreatureActor'], {
-    ...creatureMotion, createWildsCreatureBody, creatureForm, companionFootRows, companionFootStep, writeWildsCompanionAnimation, threeCreatureColor,
+    ...creatureMotion, createCombatPose, writeCombatPose, createWildsCreatureBody, creatureForm, companionFootRows, companionFootStep, writeWildsCompanionAnimation, threeCreatureColor,
     createWildsCreatureFace, fallbackWildsCreatureFace, createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsReadability: () => ({ motionScale: 1, actorEmissive: .1 }),
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
@@ -358,7 +359,7 @@ test('underwater height and ceiling clearance apply on the same display frame', 
 
 test('arena fighters display their accepted combat positions on the first frame', () => {
   const actor = mountFrameComponent('src/features/games/mortal-arena/MortalArenaScene.tsx', ['ArenaFighter'], {
-    stepWeight,
+    stepWeight, writeWildsActorTravel,
     projectCardKaiAppearance: () => ({ palette: { primary: '#000', accent: '#fff', secondary: '#888', glow: '#fff' } }),
     WildsCreatureActor: 'creature', Sparkles: 'sparkles'
   });
@@ -402,7 +403,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
-    createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, writeWildsStopPose, createWildsSleepingRigPlacement,
+    createWildsStance, wildsStrideResponse, createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, writeWildsStopPose, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => now }
   }, ['defaultAerialPalette']);
   const props = { presenceMotion: { steeringRef: { current: true }, flightStickStep: true }, style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },

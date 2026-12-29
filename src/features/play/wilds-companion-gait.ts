@@ -1,4 +1,4 @@
-export type WildsCompanionGait = { distance: number; speed: number };
+export type WildsCompanionGait = { distance: number; speed: number; pawHeight?: (x: number, z: number) => number };
 /** Distance-driven strides stop when travel stops, independent of frame rate. */
 export function companionFootStep(distance: number, side: number, front: number, moving: boolean, output = { z: 0, lift: 0 }) {
   const phase = distance * Math.PI * 2 / .65 + (side * front > 0 ? 0 : Math.PI);
@@ -24,6 +24,21 @@ export function writeWildsCompanionAnimation(state: WildsCompanionAnimation, gai
   state.sourceDistance = source;
   state.distance += Math.min(moved, .65 * 2 * dt);
   const target = Math.min(1, Math.max(0, (gait?.speed ?? 0) / .8));
-  state.weight += (target - state.weight) * (1 - Math.exp(-(target >= state.weight ? 20 : 14) * dt));
+  state.weight += (target - state.weight) * (1 - Math.exp(-(target >= state.weight ? 42 : 14) * dt));
   if (target === 0 && state.weight < .001) state.weight = 0;
+}
+
+/** The active card in a chamber or arena receives positions, not a crew
+ * navigation stream. Sample only accepted travel and ignore swaps/warps. */
+export function writeWildsActorTravel(state: WildsCompanionGait & { x:number; z:number },
+  x: number, z: number, delta: number) {
+  const moved = Math.hypot(x - state.x, z - state.z);
+  state.x = x;
+  state.z = z;
+  if (!(moved > 0 && moved <= 1.5) || delta <= 0) {
+    state.speed = 0;
+    return;
+  }
+  state.distance += moved;
+  state.speed = moved / delta;
 }

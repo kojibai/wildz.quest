@@ -13,6 +13,7 @@ import type { MortalArenaState } from "./types";
 import { battleElement } from "../../play/battle-engine";
 import { createBattleEffects } from "../../play/wilds-battle-effects";
 import { projectWildsBattleGesture } from "../../play/wilds-battle-motion";
+import { writeWildsActorTravel } from "../../play/wilds-companion-gait";
 import { arenaRivalAppearance, mortalArenaCameraDistance, mortalArenaRivalCreature, type ArenaImpact } from "./presentation";
 import { projectCardKaiAppearance } from "../../play/card-kai-appearance";
 
@@ -89,8 +90,8 @@ function ArenaWorld({ state, roster, trainerFormId, opponent, impactTick, hits, 
       <pointLight color="#ffcf62" intensity={14} distance={11} position={[5, 2.5, 3]} />
       <ArenaCamera state={state} impactTick={reducedMotion ? 0 : impactTick} />
       <ArenaArchitecture boss={opponent.kind === "boss"} particleScale={particleScale} />
-      <ArenaFighter tick={state.tick} reducedMotion={reducedMotion} card={activeCard} fighter={player} side="player" />
-      <ArenaFighter rivalCreature={rivalForm} card={activeCard} fighter={rival} opponent={opponent} side="rival" />
+      <ArenaFighter key={`player-${player.creatureId}`} hits={hits} tick={state.tick} reducedMotion={reducedMotion} card={activeCard} fighter={player} side="player" />
+      <ArenaFighter key={`rival-${rival.creatureId}`} hits={hits} tick={state.tick} reducedMotion={reducedMotion} rivalCreature={rivalForm} card={activeCard} fighter={rival} opponent={opponent} side="rival" />
       <ArenaImpactVfx rivalFormId={rivalForm.formId} key={state.matchId} hits={hits} roster={roster} reducedMotion={reducedMotion} />
       <Sparkles count={Math.round(38 * particleScale)} color={opponent.kind === "boss" ? "#ff7045" : "#ffd970"} scale={[18, 4, 18]} size={2.4} speed={.35} />
       <ArenaDiagnostics state={state} />
@@ -142,7 +143,8 @@ function ArenaCamera({ state, impactTick }: { state: MortalArenaState; impactTic
   return null;
 }
 
-function ArenaFighter({ card, fighter, opponent, side, rivalCreature, tick = 0, reducedMotion }: {
+function ArenaFighter({ card, fighter, opponent, side, rivalCreature, tick = 0, reducedMotion, hits }: {
+  hits?: ArenaImpact[];
   tick?: number;
   reducedMotion?: boolean;
   rivalCreature?: ReturnType<typeof mortalArenaRivalCreature>;
@@ -153,9 +155,19 @@ function ArenaFighter({ card, fighter, opponent, side, rivalCreature, tick = 0, 
 }) {
   const group = useRef<THREE.Group>(null);
   const target = useMemo(() => new THREE.Vector3(), []);
-  useFrame(() => {
+  const gait = useRef({ x: NaN, z: NaN, distance: 0, speed: 0 });
+  const hit = hits?.find(h => h.receiving === (side === "player" ? 0 : 1) && h.defender.creatureId === fighter.creatureId);
+  const contact = useMemo(() => {
+    if (!hit) return;
+    const dx = hit.defender.position.x - hit.attacker.position.x;
+    const dz = hit.defender.position.z - hit.attacker.position.z;
+    return { damage: hit.damage / Math.max(1, hit.defender.maxVitality),
+      lateral: hit.defender.facing * dz / Math.max(1, Math.hypot(dx, dz)) };
+  }, [hit]);
+  useFrame((_, delta) => {
     target.set(fighter.position.x / 1_000, fighter.position.y / 1_000 + .46, fighter.position.z / 1_000);
     if (!group.current) return;
+    writeWildsActorTravel(gait.current, target.x, target.z, delta);
     const step = fighter.footwork;
     const weight = reducedMotion ? 0 : stepWeight(step, tick);
     const drive = step?.direction === "up" ? weight : step?.direction === "back" ? -weight : 0;
@@ -171,10 +183,15 @@ function ArenaFighter({ card, fighter, opponent, side, rivalCreature, tick = 0, 
   const formId = rivalCreature?.formId ?? card.manifest.formId;
   const appearance = useMemo(() => side === "player" ? projectCardKaiAppearance(card)
     : arenaRivalAppearance(formId,fighter.definitionDigest), [side,card,formId,fighter.definitionDigest]);
-  const pose = fighter.vitality <= fighter.maxVitality * .15 ? "weakened" : fighter.guarding ? "brace" : fighter.recoveryTicks > 10 ? "attack" : "idle";
+  const action = fighter.action;
+  const striking = action && (action.kind === "heavy" || action.kind === "light" || action.kind === "ability");
+  const drive = striking ? (tick < action.activeFrom ? -.44 : tick <= action.activeUntil ? 1 :
+    Math.max(0, (action.recoverUntil - tick) / Math.max(1, action.recoverUntil - action.activeUntil))) : undefined;
+  const pose = fighter.vitality <= fighter.maxVitality * .15 ? "weakened" : fighter.guarding ? "brace" : (action ? striking && tick <= action.recoverUntil : fighter.recoveryTicks > 10) ? "attack" : "idle";
   return (
     <group ref={group} name={`mortal-arena-${side}`} scale={opponent?.kind === "boss" ? 1.28 : 1}>
       <WildsCreatureActor
+        contact={contact} attackDrive={drive} reducedMotion={reducedMotion} gait={gait}
         injuryCount={Math.floor((1-fighter.vitality/fighter.maxVitality)*4)}
         accent={appearance?.palette.accent ?? accent}
         anatomy={appearance?.anatomy}

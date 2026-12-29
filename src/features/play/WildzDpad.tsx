@@ -32,7 +32,7 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
   const emitMovement = useCallback((next = vector.current, sampledAt = performance.now(), turning = false) => {
     if (Math.hypot(next.x, next.z) < 0.08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
-    const immediate = dragging.current && (nextEmissionRef.current === null || turning);
+    const immediate = !dragging.current || nextEmissionRef.current === null || turning;
     if (dragging.current) {
       nextEmissionRef.current = nextWildsMovementDeadline(nextEmissionRef.current, sampledAt);
       lastDriven.current = next;

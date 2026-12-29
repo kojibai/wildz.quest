@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createCombatPose, writeCombatPose } from "../src/features/play/wilds-combat-pose";
+import { createWildsStance, writeWildsStance } from "../src/features/play/wilds-explorer-footing";
+import { createWildsExplorerGait, recordWildsExplorerStep, wildsStrideReach, writeWildsExplorerGait } from "../src/features/play/wilds-explorer-gait";
+import { writeWildsActorTravel } from "../src/features/play/wilds-companion-gait";
+import { prepareWildsSiteRuntime, createWildsFootSupport, wildsVisibleFootSupport } from "../src/features/play/wilds-site-runtime";
+import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
+
+test("the first accepted stride loads immediately without borrowing from the next step", () => {
+  const gait = createWildsExplorerGait();
+  const sample = { stride: 0, sway: 0, footPlant: 0, weight: 0, moving: false };
+  recordWildsExplorerStep(gait, .525, 0, true);
+  writeWildsExplorerGait(sample, gait, 0);
+  assert.ok(sample.stride > .10);
+  const initial = sample.stride;
+  recordWildsExplorerStep(gait, .525, 0, true);
+  writeWildsExplorerGait(sample, gait, 0);
+  assert.ok(Math.abs(initial - sample.stride) < 1e-12);
+  assert.ok(Math.abs(gait.phase + gait.pending - 1.05 / 5.2) < 1e-12);
+  assert.ok(wildsStrideReach(.525, true) > wildsStrideReach(.3, true));
+  assert.equal(wildsStrideReach(.525, true), wildsStrideReach(15, true));
+  recordWildsExplorerStep(gait, 20, 1);
+  writeWildsExplorerGait(sample, gait, 1);
+  assert.equal(sample.moving, false);
+});
+
+test("the loaded ankle holds its forward point across small steps and releases on a warp or turn", () => {
+  for (const side of [-1, 1]) for (const heading of [0, .62, Math.PI, -1.22]) {
+    const pose = createWildsStance();
+    const scale = .82;
+    writeWildsStance(pose, 0, 0, 1, heading, scale, .06, -side, true);
+    writeWildsStance(pose, -.018 * Math.sin(heading), -.018 * Math.cos(heading), 1, heading, scale, .052, -side, true);
+    const loaded = side < 0 ? pose.left : pose.right;
+    assert.ok(Math.abs(.018 + loaded * scale - side * .06 * scale) < 1e-12);
+    assert.equal(side < 0 ? pose.right : pose.left, -side * .052);
+    writeWildsStance(pose, 120, 350, 7, heading, scale, .13, -side, true);
+    assert.equal(pose.left, -.13);
+    writeWildsStance(pose, 120, 350, 7, heading + 2, scale, .17, -side, true);
+    assert.equal(pose.right, .17);
+    writeWildsStance(pose, 120, 350, 7, heading, scale, .01, -side, false);
+    assert.equal(pose.side, 0);
+  }
+});
+
+test("cached site buckets preserve each floor, triangle and cell crossing at negative and positive boundaries", () => {
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0);
+  const spaceId = "wildz.space.outer.v1";
+  for (const y of [.31, .53]) {
+    const runtime = prepareWildsSiteRuntime({...physical, surfaces: [...physical.surfaces, {
+      id: "bridge", kind: "crossing-floor", siteKey: "bank", spaceId, flooded: false,
+      center: {x:-16, y, z:16}, halfExtents: {x:.24, y:.05, z:.33}
+    }]});
+    const cached = createWildsFootSupport(runtime, spaceId);
+    for (let i=0; i<500; i++) {
+      const x = -16 + Math.sin(i) * .38, z = 16 + Math.cos(i) * .4;
+      const soil = i % 9 === 0 ? NaN : Math.sin(i * .13) * .44;
+      const floor = i % 3 === 0 ? 0 : .2;
+      assert.equal(cached(x,z,soil,floor), wildsVisibleFootSupport(runtime,spaceId,x,z,soil,floor));
+    }
+  }
+});
+
+test("articulated recoil consumes each contact once and remains bounded through reversal, pause and recovery", () => {
+  for (const hz of [30,60,120]) {
+    const pose = createCombatPose();
+    const hit = Object.freeze({damage:.45,lateral:-.7});
+    writeCombatPose(pose, 1/hz, 0, false, hit, 1);
+    assert.ok(pose.chest.angle < 0 && pose.bank.angle < 0);
+    const before = pose.chest.angle;
+    writeCombatPose(pose, 0, 1, false, hit, 1);
+    assert.equal(pose.chest.angle, before);
+    for (let i=0; i<2*hz; i++) {
+      writeCombatPose(pose, i===3 ? 2 : 1/hz, i<5 ? 1 : 0, false, hit, 1);
+      for (const part of [pose.chest,pose.head,pose.limbs,pose.bank]) assert.ok(Math.abs(part.angle) <= .52);
+    }
+    assert.equal(pose.active, false);
+    writeCombatPose(pose, 1/hz, 0, true, undefined, 1);
+    assert.ok(pose.active);
+    writeCombatPose(pose, 1/hz, 1, true, hit, 0);
+    assert.equal(pose.head.angle, 0);
+    assert.equal(pose.chest.velocity, 0);
+  }
+});
+
+test("a chamber or arena swap cannot kick the gait into a false sprint", () => {
+  const gait = {x:NaN,z:NaN,distance:0,speed:0};
+  writeWildsActorTravel(gait,3,7,1/60);
+  assert.equal(gait.distance,0);
+  writeWildsActorTravel(gait,3.125,7,1/60);
+  assert.equal(gait.distance,.125);
+  writeWildsActorTravel(gait,65,32,1/60);
+  assert.equal(gait.distance,.125);
+  assert.equal(gait.speed,0);
+});
