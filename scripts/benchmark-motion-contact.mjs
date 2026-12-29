@@ -17,6 +17,8 @@ async function prepare(directory, x, z) {
   const { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } = await load('wilds-explorer-swim-pose');
   const { writeWildsCrewFollowPresentation } = await load('wilds-crew-follow-motion');
   const { writeWildsCompanionAnimation } = await load('wilds-companion-gait');
+  // Compare one full running input in each build, preserving its actual distance.
+  const runStep = (await load('wilds-movement')).WILDS_FOOT_PACE?.run.step ?? .525;
   const { visibleLoam } = createWildsTerrainPatchStream()(Math.floor(x/12),Math.floor(z/12),2,8,[]);
   const site = sites.prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(x/128),Math.floor(z/128)));
   const space = 'wildz.space.outer.v1', floor = frameHeight(x,z);
@@ -29,7 +31,7 @@ async function prepare(directory, x, z) {
   const gaps = transforms.map(m => wildsSoleGap(m,x,z,floor,surface,visibleLoam));
   assert.ok(gaps.every(Number.isFinite));
   const pose = {}, state = createWildsExplorerGait();
-  recordWildsExplorerStep(state,.525,0,true);
+  recordWildsExplorerStep(state,runStep,0,true);
   writeWildsExplorerGait(pose,state,1000/60);
   const mate = {distance:0,sourceDistance:0,weight:0};
   writeWildsCompanionAnimation(mate,{distance:.02,speed:1.2},1/60);
@@ -41,7 +43,7 @@ async function prepare(directory, x, z) {
     const frames={hz};
     const out={};
     let leg=0;
-    recordWildsExplorerStep(step,.525,0,true);
+    recordWildsExplorerStep(step,runStep,0,true);
     for(let n=1;n<=hz;n++){
       writeWildsExplorerGait(out,step,n*1000/hz);
       leg=MathUtils.damp(leg,out.stride,wildsStrideResponse?.(out.moving) ?? (out.moving?54:24),1/hz);

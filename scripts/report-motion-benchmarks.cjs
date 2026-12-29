@@ -31,11 +31,19 @@ for (const [key, port] of [["before",3272],["after",3271]]) {
     traversal[mode] = {frameMs:stats(frames), over50:frames.filter(f=>f>50).length,
       rounds:runs.map(run=>stats(run.frames))};
   }
-  const launches = read("playwright/first-move/motion-reopen"+(port===3272?"-base":""));
+  const label = process.argv[2] ?? "motion-reopen";
+  assert.match(label,/^[a-zA-Z0-9_-]+$/);
+  const launches = read("playwright/first-move/"+label+(port===3272?"-base":""));
   for (const mode of ["new","cold","offline"]) {
     const runs = launches.filter(run=>run.mode===mode);
     assert.ok(runs.every(run=>run.before!==run.after && (mode==="new" || run.hasThousand)));
-    opening[mode] = {movementMs:stats(runs.map(({t})=>t.redraw)), touchMs:stats(runs.map(({t})=>t.redraw-t.touch))};
+    opening[mode] = {
+      controlsMs:stats(runs.map(({t})=>t.world)),
+      movementMs:stats(runs.map(({t})=>t.redraw)),
+      touchMs:stats(runs.map(({t})=>t.redraw-t.touch)),
+      rounds:runs.map(({t})=>({context:t.context, firstLink:t.link, draw:t.draw,
+        world:t.world, touch:t.touch, position:t.position, redraw:t.redraw}))
+    };
   }
   const cold = launches.filter(run=>run.mode==="cold");
   assert.ok(launches.filter(run=>run.mode==="offline").every((run,i)=>run.worker && run.before===cold[i].after));

@@ -83,7 +83,7 @@ import { worldMasteryAward, type WorldMasteryVerb } from "./world-progression";
 import { addWildsTrailResourceUnits, isWildsTrailResourceBalance, restoreWildsTrailResourceBalance, WILDS_EXPEDITION_SPARK_REWARD } from "./wilds-trail-resources";
 import {createWildsExplorerProgress,restoreWildsExplorerProgress,projectWildsExplorerProgress,type WildsExplorerProgress} from "./wilds-explorer-progression";
 import { validateRiftGrant, type RiftTravelGrant } from "./wilds-rift-travel";
-import { movementScale, type WildsMovementMode } from "./wilds-movement";
+import { movementScale, WILDS_FOOT_PACE, type WildsMovementMode } from "./wilds-movement";
 import { resolveWildsLedgeLanding, type WildsLedgeLandingInput } from './wilds-ledge-landing';
 import { resolveWildsGroundMovement, type WildsAdditionalGroundSupport, type WildsGroundElevationAt } from "./wilds-grounded-movement";
 import type { WildsBuildSceneryFootprint } from './wilds-build-scenery';
@@ -149,7 +149,7 @@ export type GameAction = "explore" | "train" | "mission";
 export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
   | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; onFoot?: boolean; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
   | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection; verticalWorldY?: number }
   | ({ type: 'climb-ledge' } & WildsLedgeLandingInput)
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
@@ -2874,7 +2874,7 @@ function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type
   const movement = currentSpace.spaceId === "wildz.space.outer.v1"
     ? input.type === "move"
       ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
-      : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
+      : movePlayerVector(state.player, input.x, input.z, vectorStep(input), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
     : movePlayerInsideSite(state.player, input);
   const siteMovement = input.siteRuntime ? writeWildsSiteRuntimeMovement(
     input.siteMovementOutput ?? { x: movement.position.x, z: movement.position.z, floorY: movement.elevation, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false },
@@ -3067,11 +3067,18 @@ function movePlayer(
   return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight,faunaObstacles });
 }
 
+// The input dead zone and diagonal clamp operate on the original stick.
+// Only the requested distance changes. Collision still determines travel.
+function vectorStep(input: Extract<WildsInput, {type: "move-vector"}>) {
+  const mode = input.mode === "run" ? "run" : "walk";
+  return input.onFoot ? WILDS_FOOT_PACE[mode].step : worldBounds.analogStep * movementScale(mode);
+}
+
 function movePlayerVector(
   player: PlayState["player"],
   x: number,
   z: number,
-  movementMultiplier: number,
+  stepDistance: number,
   capabilities: readonly WildsTraversalCapability[],
   aerialMode?: "glide" | "flight",
   verticalClearance?: number,
@@ -3089,7 +3096,7 @@ function movePlayerVector(
   const safeZ = Number.isFinite(z) ? z : 0;
   const magnitude = Math.hypot(safeX, safeZ);
   if (magnitude < 0.08) return resolveWildsGroundMovement(player, player, { capabilities, aerialMode, obstacles: [], verticalClearance, verticalWorldY, structureSupports,additionalSupportAt,groundElevationAt });
-  const scale = worldBounds.analogStep * movementMultiplier / Math.max(1, magnitude);
+  const scale = stepDistance / Math.max(1, magnitude);
   const intended = {
     x: player.x + safeX * scale,
     z: player.z + safeZ * scale
@@ -3110,7 +3117,7 @@ function movePlayerInsideSite(player: PlayState["player"], input: Extract<WildsI
   } else {
     const safeX = Number.isFinite(input.x) ? input.x : 0, safeZ = Number.isFinite(input.z) ? input.z : 0;
     const magnitude = Math.hypot(safeX, safeZ);
-    if (magnitude >= .08) { const scale = worldBounds.analogStep * movementScale(input.mode ?? "walk") / Math.max(1, magnitude); dx = safeX * scale; dz = safeZ * scale; }
+    if (magnitude >= .08) { const scale = vectorStep(input) / Math.max(1, magnitude); dx = safeX * scale; dz = safeZ * scale; }
   }
   return {
     position: { x: clamp(player.x + dx, worldBounds.min, worldBounds.max), z: clamp(player.z + dz, worldBounds.min, worldBounds.max) },

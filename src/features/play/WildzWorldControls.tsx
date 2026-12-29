@@ -456,6 +456,7 @@ export function WildzWorldControls({
           ) : null}
         </div>
         <WildzDpad
+          worldKeys
           cameraHeadingRef={cameraHeadingRef}
           steeringRef={steeringRef}
           cancelSignal={gestureCancelSignal}

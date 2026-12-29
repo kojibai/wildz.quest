@@ -1,3 +1,4 @@
+import { WILDS_FOOT_PACE } from "../src/features/play/wilds-movement";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Color } from "three";
@@ -66,7 +67,7 @@ test("quicker footwork tracks accepted travel with no extra movement ticks", () 
     const pose = { stride: 0, weight: 0, footPlant: 0, moving: false, sway: 0 };
     let steps = 0, previous = 0;
     for (let i = 0; i < 100; i++) {
-      recordWildsExplorerStep(gait, running ? .525 : .42, i * 45, running);
+      recordWildsExplorerStep(gait, running ? WILDS_FOOT_PACE.run.step : WILDS_FOOT_PACE.walk.step, i * 45, running);
       writeWildsExplorerGait(pose, gait, i * 45 + 30);
       if (previous * pose.sway < 0) steps++;
       previous = pose.sway;

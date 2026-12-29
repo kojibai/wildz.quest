@@ -197,7 +197,7 @@ import { createWildzGameplayPublisher, type WildzGameplayPublisher } from "@/lib
 import { friendlyWildsGameplayError, isWildsTemporalContinuityError } from "@/features/play/wilds-temporal-errors";
 import { kaiTransition, projectKaiWorldExpression, type KaiWorldExpression } from "@/features/play/kai-moment-expression";
 import { WildzCommandInsight } from "@/features/play/WildzCommandInsight";
-import { cameraRelativeMovement, WILDS_MOVEMENT_REPEAT_MS, type WildsMovementMode } from "@/features/play/wilds-movement";
+import { cameraRelativeMovement, WILDS_FOOT_PACE, WILDS_MOVEMENT_REPEAT_MS, type WildsMovementMode } from "@/features/play/wilds-movement";
 import { wildsPlantCleared, createWildsNourishmentPlantPlacement, projectWildsNourishmentPick, wildsNourishmentApproach } from './wilds-nourishment-visuals';
 import { resolveWildsContextAction } from "@/features/play/wilds-context-action";
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "@/features/play/wilds-creature-mandate";
@@ -4098,6 +4098,8 @@ export function PlayCampaign({
       dispatch({
         ...input,
         ...movement,
+        ...(movement.type === "move-vector" && !airborne && !riding && !sliding && aquaticPresentation.mode !== "swim"
+          ? {onFoot:true} : {}),
         crouched: lowCollision,
         siteRuntime,
         siteMovementOutput: siteMovementOutputRef.current,
@@ -4196,7 +4198,7 @@ export function PlayCampaign({
     setNourishmentActionId(null);
     if (worldOverlayState.panelKey === 'satchel') dispatchStageOverlay({ type: 'panel', key: null });
     const now = performance.now();
-    foodApproach.current = { plant, pick, head: crop.head, owner: ownerReceizId, hand: hand ?? (heldCreationEquipment?.hand === 'right' ? 'left' : 'right'), next: now + WILDS_MOVEMENT_REPEAT_MS, deadline: now + 4500 };
+    foodApproach.current = { plant, pick, head: crop.head, owner: ownerReceizId, hand: hand ?? (heldCreationEquipment?.hand === 'right' ? 'left' : 'right'), next: now + WILDS_MOVEMENT_REPEAT_MS, deadline: now + 4500 + 8 * WILDS_MOVEMENT_REPEAT_MS / WILDS_FOOT_PACE.walk.step };
   };
   const advanceFoodApproach = () => {
     const attempt = foodApproach.current;
@@ -4220,7 +4222,7 @@ export function PlayCampaign({
       if (toStand > .12) {
         const next = wildsNourishmentApproach(state.player, plant.position, pick.stand, pick.clearance);
         const dx = next.x - state.player.x, dz = next.z - state.player.z;
-        const scale = 1 / Math.max(.42, Math.hypot(dx, dz));
+        const scale = 1 / Math.max(WILDS_FOOT_PACE.walk.step, Math.hypot(dx, dz));
         attempt.next = now + WILDS_MOVEMENT_REPEAT_MS;
         dispatchWorldInput({ type: 'move-vector', mode: 'walk', x: dx * scale, z: dz * scale }, true);
         return;

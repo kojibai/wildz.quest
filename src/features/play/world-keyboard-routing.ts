@@ -28,6 +28,14 @@ function acceptsTrailMovement(target: EventTarget | null) {
     && !element.closest("[role='dialog'], [inert]");
 }
 
+// Let the focused world pad use the same clock as WASD. Other pads (such
+// as placement) own their keys and never feed the walking controller.
+function worldPad(target: EventTarget | null) {
+  const element = target as Element | null;
+  return element?.matches?.("button.wildz-dpad[data-world-keys]:enabled")
+    && !element.closest("[role='dialog'], [inert]");
+}
+
 export function worldInputForKeyboardEvent(
   event: WorldKeyboardEvent,
   occurredAt: () => string = () => new Date().toISOString()
@@ -35,6 +43,7 @@ export function worldInputForKeyboardEvent(
   if (event.defaultPrevented) return null;
   const key = event.key.toLowerCase();
   if (isInteractiveKeyboardTarget(event.target)
+    && !(worldPad(event.target) && /^(arrow(up|down|left|right)|[wasd])$/.test(key))
     && (!/^[wasd]$/.test(key) || !acceptsTrailMovement(event.target))) return null;
   return key === "arrowup" || key === "w" ? { type: "move", direction: "north" }
     : key === "arrowdown" || key === "s" ? { type: "move", direction: "south" }
@@ -96,7 +105,7 @@ export function installWildsWorldKeyboardInput(
     if (!held.size) stop();
   };
   const onFocus = (event: FocusEvent) => {
-    if (isInteractiveKeyboardTarget(event.target) && !acceptsTrailMovement(event.target)) stop();
+    if (isInteractiveKeyboardTarget(event.target) && !worldPad(event.target) && !acceptsTrailMovement(event.target)) stop();
   };
   host.addEventListener("keydown", onKeyDown);
   host.addEventListener("keyup", onKeyUp);

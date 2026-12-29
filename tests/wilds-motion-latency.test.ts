@@ -1,3 +1,4 @@
+import { WILDS_FOOT_PACE } from "../src/features/play/wilds-movement";
 import { projectWildsExplorerHair } from "../src/features/play/wilds-explorer-hair";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -296,8 +297,8 @@ test('world orbit uses the entire gesture immediately without residual damping',
 test('explorer gait advances with traveled distance and plants during the next step window', () => {
   const walking = createWildsExplorerGait(), running = createWildsExplorerGait();
   const pose = { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 };
-  recordWildsExplorerStep(walking, .42, 100);
-  recordWildsExplorerStep(running, .525, 100);
+  recordWildsExplorerStep(walking, WILDS_FOOT_PACE.walk.step, 100);
+  recordWildsExplorerStep(running, WILDS_FOOT_PACE.run.step, 100);
   writeWildsExplorerGait(pose, walking, 145);
   const walkStride = pose.stride;
   writeWildsExplorerGait(pose, running, 145);
@@ -313,11 +314,11 @@ test('explorer gait advances with traveled distance and plants during the next s
 test('held walking keeps the legs active across alternating 30 Hz step gaps', () => {
   const walking = createWildsExplorerGait();
   const pose = { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 };
-  recordWildsExplorerStep(walking, .42, 0);
-  recordWildsExplorerStep(walking, .42, 33);
+  recordWildsExplorerStep(walking, WILDS_FOOT_PACE.walk.step, 0);
+  recordWildsExplorerStep(walking, WILDS_FOOT_PACE.walk.step, 33);
   writeWildsExplorerGait(pose, walking, 98);
   assert.equal(pose.moving, true);
-  recordWildsExplorerStep(walking, .42, 99);
+  recordWildsExplorerStep(walking, WILDS_FOOT_PACE.walk.step, 99);
   writeWildsExplorerGait(pose, walking, 164);
   assert.equal(pose.moving, true);
   writeWildsExplorerGait(pose, walking, 220);

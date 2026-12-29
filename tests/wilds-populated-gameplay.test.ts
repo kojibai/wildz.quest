@@ -1,3 +1,4 @@
+import { WILDS_FOOT_PACE } from "../src/features/play/wilds-movement";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createNearestWildsHome } from "../src/features/play/wilds-nearest-visible";
@@ -47,13 +48,13 @@ test("travel readiness is lazy, tied to the exact card and refreshed with the co
 test("walk and run preserve the exact pose across overlapping control ticks and phase wraps", () => {
   const gait = createWildsExplorerGait();
   const pose = {stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0};
-  recordWildsExplorerStep(gait, .42, 0);
+  recordWildsExplorerStep(gait, WILDS_FOOT_PACE.walk.step, 0);
   let now = 0;
   for (let i = 0; i < 200; i++) {
     now += i % 2 ? 66 : 33;
     writeWildsExplorerGait(pose, gait, now);
     const before = {...pose};
-    recordWildsExplorerStep(gait, i < 100 ? .42 : .525, now, i >= 100);
+    recordWildsExplorerStep(gait, i < 100 ? WILDS_FOOT_PACE.walk.step : WILDS_FOOT_PACE.run.step, now, i >= 100);
     writeWildsExplorerGait(pose, gait, now);
     assert.ok(Math.abs(pose.stride - before.stride) < 1e-12);
     assert.ok(Math.abs(pose.sway - before.sway) < 1e-12);

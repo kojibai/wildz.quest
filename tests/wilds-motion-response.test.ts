@@ -1,3 +1,4 @@
+import { WILDS_FOOT_PACE } from "../src/features/play/wilds-movement";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCombatPose, writeCombatPose } from "../src/features/play/wilds-combat-pose";
@@ -10,16 +11,16 @@ import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wi
 test("the first accepted stride loads immediately without borrowing from the next step", () => {
   const gait = createWildsExplorerGait();
   const sample = { stride: 0, sway: 0, footPlant: 0, weight: 0, moving: false };
-  recordWildsExplorerStep(gait, .525, 0, true);
+  recordWildsExplorerStep(gait, WILDS_FOOT_PACE.run.step, 0, true);
   writeWildsExplorerGait(sample, gait, 0);
   assert.ok(sample.stride > .10);
   const initial = sample.stride;
-  recordWildsExplorerStep(gait, .525, 0, true);
+  recordWildsExplorerStep(gait, WILDS_FOOT_PACE.run.step, 0, true);
   writeWildsExplorerGait(sample, gait, 0);
   assert.ok(Math.abs(initial - sample.stride) < 1e-12);
   assert.ok(Math.abs(gait.phase + gait.pending - 1.05 / 5.2) < 1e-12);
-  assert.ok(wildsStrideReach(.525, true) > wildsStrideReach(.3, true));
-  assert.equal(wildsStrideReach(.525, true), wildsStrideReach(15, true));
+  assert.ok(wildsStrideReach(WILDS_FOOT_PACE.run.step, true) > wildsStrideReach(.08, true));
+  assert.equal(wildsStrideReach(WILDS_FOOT_PACE.run.step, true), wildsStrideReach(15, true));
   recordWildsExplorerStep(gait, 20, 1);
   writeWildsExplorerGait(sample, gait, 1);
   assert.equal(sample.moving, false);

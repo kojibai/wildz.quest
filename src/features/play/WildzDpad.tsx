@@ -5,13 +5,14 @@ import type { WildsInput } from "./game-state";
 import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type MutableRefObject, type RefObject } from "react";
 
-export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label }: {
+export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label, worldKeys = false }: {
   cameraHeadingRef: RefObject<number>;
   steeringRef?: MutableRefObject<boolean>;
   movementMode: WildsMovementMode;
   onInput: (input: WildsInput, immediate?: boolean) => void;
   cancelSignal?: number;
   label?: string;
+  worldKeys?: boolean;
 }) {
   const vector = useRef({ x: 0, z: 0 });
   const dragging = useRef(false);
@@ -139,7 +140,17 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
   return (
     <button
       aria-label={label || `Movement trackpad. ${movementMode === "run" ? "Running" : "Walking"}. Hold and drag in any direction to travel.`}
-      onKeyDown={event=>{const directions:Record<string,{x:number;z:number}>={ArrowUp:{x:0,z:-1},ArrowDown:{x:0,z:1},ArrowLeft:{x:-1,z:0},ArrowRight:{x:1,z:0}};if(directions[event.key]){event.preventDefault();event.stopPropagation();emitMovement(directions[event.key]);}}}
+      data-world-keys={worldKeys || undefined}
+      onKeyDown={worldKeys ? undefined : event => {
+        const directions: Record<string,{x:number;z:number}> = {
+          ArrowUp:{x:0,z:-1}, ArrowDown:{x:0,z:1}, ArrowLeft:{x:-1,z:0}, ArrowRight:{x:1,z:0}
+        };
+        if (Object.hasOwn(directions, event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          emitMovement(directions[event.key]);
+        }
+      }}
       aria-pressed={false}
       className="wildz-dpad"
       onLostPointerCapture={release}

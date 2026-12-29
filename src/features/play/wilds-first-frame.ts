@@ -1,6 +1,19 @@
 import type { Scene } from "three";
 import type { RootState } from "@react-three/fiber";
 
+/** Present the first accepted input on this canvas at event time. In
+ * "always" mode Fiber reads getDelta() from its running Three clock, so the
+ * next RAF only consumes the remaining wall time. Never tick global effects,
+ * a paused world, a custom render pass or a second root. */
+export function presentWildsInputFrame(root: Pick<RootState, "frameloop" | "advance" | "gl" | "internal" | "clock">,
+  now: number, previous: number) {
+  if (now - previous < 40 || root.frameloop !== "always" || !root.internal.active ||
+      root.internal.priority !== 0 || !root.clock.running || root.gl.xr.isPresenting ||
+      root.gl.getRenderTarget() || root.gl.getContext().isContextLost()) return previous;
+  root.advance(now, false);
+  return now;
+}
+
 /** Use the shader completion frame for this canvas while its automatic
  * loop is stopped. Fiber still runs all local frame subscribers and the
  * real renderer. Opening spends no simulation time or global frame effects. */

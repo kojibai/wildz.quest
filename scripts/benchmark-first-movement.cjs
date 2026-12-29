@@ -145,7 +145,7 @@ function measureOpening(receipt) {
   }, true);
 }
 
-async function sample(context, origin, mode, screenshot) {
+async function sample(context, origin, mode, screenshot, fixedHold) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -171,8 +171,15 @@ async function sample(context, origin, mode, screenshot) {
   });
   await touch("touchStart", 31);
   await touch("touchMove", 36);
-  await page.waitForFunction(() => window.opening.t.next, null, { timeout: 3000 });
-  await page.waitForTimeout(450);
+  if (fixedHold) {
+    // Keep input duration independent of travel speed. A fractional step can
+    // move the drawn map long before the whole-metre label changes.
+    await page.waitForTimeout(1250);
+    assert.ok(await page.evaluate(() => window.opening.t.next));
+  } else {
+    await page.waitForFunction(() => window.opening.t.next, null, { timeout: 3000 });
+    await page.waitForTimeout(450);
+  }
   await touch("touchEnd");
   await page.waitForTimeout(650);
   const result = await page.evaluate(() => {
@@ -218,7 +225,7 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head","--fixed-hold"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   assert.ok(!(visitor && noHead));
@@ -254,7 +261,7 @@ async function main() {
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
       for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
-        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg");
+        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"));
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();

@@ -1,0 +1,1727 @@
+{
+  "transforms": {
+    "scenario": "One accepted position change, deterministic 60 Hz frames; 95% convergence includes the first display frame.",
+    "baselineCommit": "2848ce7011e148f3d299cf0e86b4eba1b26154af",
+    "before": {
+      "worldMovement": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "flightCamera": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "arenaMovement": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "hearttreeFollow": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      }
+    },
+    "after": {
+      "worldMovement": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "flightCamera": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "arenaMovement": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      },
+      "hearttreeFollow": {
+        "firstFrameResidualPercent": 0,
+        "framesTo95Percent": 1,
+        "simulatedMsTo95Percent": 16.67
+      }
+    }
+  },
+  "contact": [
+    {
+      "x": 3,
+      "z": 5,
+      "results": [
+        {
+          "dir": "output/response/before-js",
+          "response": [
+            {
+              "hz": 30,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 1,
+              "swim50": 2
+            },
+            {
+              "hz": 60,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 2,
+              "swim50": 3
+            },
+            {
+              "hz": 120,
+              "stride15": 2,
+              "paw50": 2,
+              "shoulder50": 3,
+              "swim50": 5
+            }
+          ],
+          "strideAt60Hz": 0.1940068561744535,
+          "companionWeightAt60Hz": 0.5034146962085905,
+          "medianUsPerPair": 6.376810791015624
+        },
+        {
+          "dir": ".test-build",
+          "response": [
+            {
+              "hz": 30,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 1,
+              "swim50": 2
+            },
+            {
+              "hz": 60,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 2,
+              "swim50": 3
+            },
+            {
+              "hz": 120,
+              "stride15": 2,
+              "paw50": 2,
+              "shoulder50": 3,
+              "swim50": 5
+            }
+          ],
+          "strideAt60Hz": 0.1940068561744535,
+          "companionWeightAt60Hz": 0.5034146962085905,
+          "medianUsPerPair": 6.120076660156237
+        }
+      ]
+    },
+    {
+      "x": 5814.25,
+      "z": -34218.5,
+      "results": [
+        {
+          "dir": "output/response/before-js",
+          "response": [
+            {
+              "hz": 30,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 1,
+              "swim50": 2
+            },
+            {
+              "hz": 60,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 2,
+              "swim50": 3
+            },
+            {
+              "hz": 120,
+              "stride15": 2,
+              "paw50": 2,
+              "shoulder50": 3,
+              "swim50": 5
+            }
+          ],
+          "strideAt60Hz": 0.1940068561744535,
+          "companionWeightAt60Hz": 0.5034146962085905,
+          "medianUsPerPair": 13.673370361328097
+        },
+        {
+          "dir": ".test-build",
+          "response": [
+            {
+              "hz": 30,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 1,
+              "swim50": 2
+            },
+            {
+              "hz": 60,
+              "stride15": 1,
+              "paw50": 1,
+              "shoulder50": 2,
+              "swim50": 3
+            },
+            {
+              "hz": 120,
+              "stride15": 2,
+              "paw50": 2,
+              "shoulder50": 3,
+              "swim50": 5
+            }
+          ],
+          "strideAt60Hz": 0.1940068561744535,
+          "companionWeightAt60Hz": 0.5034146962085905,
+          "medianUsPerPair": 13.587971923828102
+        }
+      ]
+    }
+  ],
+  "stance": [
+    {
+      "directory": "output/response/before-js",
+      "samples": 128,
+      "meanForwardDrift": 2.873135757086587e-17,
+      "maxForwardDrift": 7.632783294297951e-17
+    },
+    {
+      "directory": ".test-build",
+      "samples": 128,
+      "meanForwardDrift": 2.873135757086587e-17,
+      "maxForwardDrift": 7.632783294297951e-17
+    }
+  ],
+  "before": {
+    "controls": {
+      "mobile": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 4,
+          "mean": 2.208,
+          "max": 4
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 15,
+          "p95": 16,
+          "mean": 14.333,
+          "max": 16
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 15,
+          "p95": 17,
+          "mean": 15,
+          "max": 17
+        },
+        "frameMs": {
+          "n": 591,
+          "median": 17,
+          "p95": 17,
+          "mean": 16.892,
+          "max": 29
+        },
+        "over50": 0,
+        "warmRedrawMsByRound": [
+          [
+            15,
+            15,
+            16,
+            15,
+            15,
+            14,
+            5,
+            15,
+            14,
+            13,
+            12,
+            15
+          ],
+          [
+            16,
+            14,
+            16,
+            15,
+            16,
+            14,
+            15,
+            16,
+            13,
+            15,
+            15,
+            15
+          ]
+        ]
+      },
+      "desktop": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 5,
+          "mean": 2.25,
+          "max": 5
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 13.5,
+          "p95": 16,
+          "mean": 13.042,
+          "max": 16
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 13,
+          "p95": 14,
+          "mean": 13,
+          "max": 14
+        },
+        "frameMs": {
+          "n": 491,
+          "median": 17,
+          "p95": 18,
+          "mean": 16.784,
+          "max": 56
+        },
+        "over50": 1,
+        "warmRedrawMsByRound": [
+          [
+            12,
+            14,
+            15,
+            12,
+            16,
+            12,
+            15,
+            8,
+            10,
+            16,
+            10,
+            8
+          ],
+          [
+            12,
+            10,
+            13,
+            15,
+            15,
+            10,
+            12,
+            16,
+            15,
+            15,
+            16,
+            16
+          ]
+        ]
+      },
+      "keyboard": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 4,
+          "mean": 2.167,
+          "max": 4
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 8.5,
+          "p95": 14,
+          "mean": 9,
+          "max": 15
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 14.5,
+          "p95": 18,
+          "mean": 14.5,
+          "max": 18
+        },
+        "frameMs": {
+          "n": 472,
+          "median": 17,
+          "p95": 18,
+          "mean": 16.86,
+          "max": 48
+        },
+        "over50": 0,
+        "warmRedrawMsByRound": [
+          [
+            11,
+            8,
+            7,
+            9,
+            14,
+            5,
+            4,
+            5,
+            6,
+            15,
+            7,
+            4
+          ],
+          [
+            13,
+            6,
+            14,
+            6,
+            10,
+            12,
+            11,
+            11,
+            7,
+            8,
+            14,
+            9
+          ]
+        ]
+      }
+    },
+    "traversal": {
+      "flight": {
+        "frameMs": {
+          "n": 717,
+          "median": 16.655,
+          "p95": 18.735,
+          "mean": 17.468,
+          "max": 341.655
+        },
+        "over50": 4,
+        "rounds": [
+          {
+            "n": 369,
+            "median": 16.645,
+            "p95": 17.51,
+            "mean": 16.633,
+            "max": 34.355
+          },
+          {
+            "n": 348,
+            "median": 16.695,
+            "p95": 23.865,
+            "mean": 18.352,
+            "max": 341.655
+          }
+        ]
+      },
+      "swim": {
+        "frameMs": {
+          "n": 769,
+          "median": 16.685,
+          "p95": 18.7,
+          "mean": 16.701,
+          "max": 49.79
+        },
+        "over50": 0,
+        "rounds": [
+          {
+            "n": 385,
+            "median": 16.715,
+            "p95": 18.54,
+            "mean": 16.706,
+            "max": 40.975
+          },
+          {
+            "n": 384,
+            "median": 16.675,
+            "p95": 18.745,
+            "mean": 16.697,
+            "max": 49.79
+          }
+        ]
+      }
+    },
+    "opening": {
+      "new": {
+        "controlsMs": {
+          "n": 4,
+          "median": 880.5,
+          "p95": 1308,
+          "mean": 941.5,
+          "max": 1308
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 990.5,
+          "p95": 1462,
+          "mean": 1051.5,
+          "max": 1462
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 13.5,
+          "p95": 18,
+          "mean": 13.75,
+          "max": 18
+        },
+        "rounds": [
+          {
+            "context": 724,
+            "firstLink": 763,
+            "draw": 1029,
+            "world": 1051,
+            "touch": 1200,
+            "position": 1205,
+            "redraw": 1211
+          },
+          {
+            "context": 382,
+            "firstLink": 415,
+            "draw": 680,
+            "world": 697,
+            "touch": 747,
+            "position": 754,
+            "redraw": 763
+          },
+          {
+            "context": 390,
+            "firstLink": 424,
+            "draw": 693,
+            "world": 710,
+            "touch": 760,
+            "position": 766,
+            "redraw": 770
+          },
+          {
+            "context": 968,
+            "firstLink": 998,
+            "draw": 1282,
+            "world": 1308,
+            "touch": 1444,
+            "position": 1449,
+            "redraw": 1462
+          }
+        ],
+        "importMs": [
+          1266,
+          1243,
+          1178,
+          1941
+        ]
+      },
+      "cold": {
+        "controlsMs": {
+          "n": 4,
+          "median": 765.5,
+          "p95": 1271,
+          "mean": 888.5,
+          "max": 1271
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 846.5,
+          "p95": 1341,
+          "mean": 964.25,
+          "max": 1341
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 13,
+          "p95": 19,
+          "mean": 13.75,
+          "max": 19
+        },
+        "rounds": [
+          {
+            "context": 510,
+            "firstLink": 542,
+            "draw": 754,
+            "world": 769,
+            "touch": 831,
+            "position": 835,
+            "redraw": 841
+          },
+          {
+            "context": 498,
+            "firstLink": 529,
+            "draw": 747,
+            "world": 762,
+            "touch": 810,
+            "position": 816,
+            "redraw": 823
+          },
+          {
+            "context": 486,
+            "firstLink": 517,
+            "draw": 737,
+            "world": 752,
+            "touch": 839,
+            "position": 846,
+            "redraw": 852
+          },
+          {
+            "context": 966,
+            "firstLink": 1000,
+            "draw": 1254,
+            "world": 1271,
+            "touch": 1322,
+            "position": 1328,
+            "redraw": 1341
+          }
+        ]
+      },
+      "offline": {
+        "controlsMs": {
+          "n": 4,
+          "median": 557,
+          "p95": 578,
+          "mean": 554,
+          "max": 578
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 628,
+          "p95": 665,
+          "mean": 624.25,
+          "max": 665
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 9,
+          "p95": 12,
+          "mean": 9.25,
+          "max": 12
+        },
+        "rounds": [
+          {
+            "context": 304,
+            "firstLink": 334,
+            "draw": 523,
+            "world": 538,
+            "touch": 584,
+            "position": 588,
+            "redraw": 596
+          },
+          {
+            "context": 310,
+            "firstLink": 345,
+            "draw": 561,
+            "world": 576,
+            "touch": 653,
+            "position": 656,
+            "redraw": 660
+          },
+          {
+            "context": 303,
+            "firstLink": 331,
+            "draw": 509,
+            "world": 524,
+            "touch": 569,
+            "position": 571,
+            "redraw": 576
+          },
+          {
+            "context": 336,
+            "firstLink": 370,
+            "draw": 561,
+            "world": 578,
+            "touch": 654,
+            "position": 657,
+            "redraw": 665
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "controls": {
+      "mobile": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 3,
+          "mean": 2.083,
+          "max": 5
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 5,
+          "p95": 8,
+          "mean": 5.083,
+          "max": 9
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 8,
+          "p95": 8,
+          "mean": 8,
+          "max": 8
+        },
+        "frameMs": {
+          "n": 638,
+          "median": 17,
+          "p95": 18,
+          "mean": 16.984,
+          "max": 100
+        },
+        "over50": 1,
+        "warmRedrawMsByRound": [
+          [
+            5,
+            4,
+            5,
+            4,
+            4,
+            5,
+            4,
+            4,
+            4,
+            8,
+            5,
+            5
+          ],
+          [
+            9,
+            5,
+            5,
+            6,
+            4,
+            4,
+            6,
+            4,
+            7,
+            7,
+            4,
+            4
+          ]
+        ]
+      },
+      "desktop": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 4,
+          "mean": 2.083,
+          "max": 4
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 5,
+          "p95": 8,
+          "mean": 5.083,
+          "max": 8
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 10,
+          "p95": 11,
+          "mean": 10,
+          "max": 11
+        },
+        "frameMs": {
+          "n": 489,
+          "median": 17,
+          "p95": 17,
+          "mean": 16.816,
+          "max": 24
+        },
+        "over50": 0,
+        "warmRedrawMsByRound": [
+          [
+            5,
+            5,
+            4,
+            4,
+            4,
+            6,
+            5,
+            4,
+            5,
+            5,
+            4,
+            4
+          ],
+          [
+            8,
+            5,
+            5,
+            4,
+            5,
+            6,
+            5,
+            5,
+            5,
+            4,
+            8,
+            7
+          ]
+        ]
+      },
+      "keyboard": {
+        "positionMs": {
+          "n": 24,
+          "median": 2,
+          "p95": 3,
+          "mean": 2.125,
+          "max": 5
+        },
+        "redrawMs": {
+          "n": 24,
+          "median": 5,
+          "p95": 5,
+          "mean": 4.75,
+          "max": 10
+        },
+        "firstRedrawMs": {
+          "n": 2,
+          "median": 8,
+          "p95": 8,
+          "mean": 8,
+          "max": 8
+        },
+        "frameMs": {
+          "n": 447,
+          "median": 17,
+          "p95": 17,
+          "mean": 16.877,
+          "max": 23
+        },
+        "over50": 0,
+        "warmRedrawMsByRound": [
+          [
+            5,
+            4,
+            5,
+            5,
+            4,
+            4,
+            4,
+            4,
+            5,
+            5,
+            5,
+            4
+          ],
+          [
+            5,
+            10,
+            4,
+            5,
+            5,
+            5,
+            5,
+            4,
+            4,
+            4,
+            5,
+            4
+          ]
+        ]
+      }
+    },
+    "traversal": {
+      "flight": {
+        "frameMs": {
+          "n": 739,
+          "median": 16.66,
+          "p95": 17.44,
+          "mean": 16.683,
+          "max": 54.08
+        },
+        "over50": 1,
+        "rounds": [
+          {
+            "n": 369,
+            "median": 16.65,
+            "p95": 17.635,
+            "mean": 16.738,
+            "max": 54.08
+          },
+          {
+            "n": 370,
+            "median": 16.677,
+            "p95": 17.37,
+            "mean": 16.629,
+            "max": 34.99
+          }
+        ]
+      },
+      "swim": {
+        "frameMs": {
+          "n": 755,
+          "median": 16.66,
+          "p95": 18.21,
+          "mean": 16.702,
+          "max": 52.675
+        },
+        "over50": 1,
+        "rounds": [
+          {
+            "n": 378,
+            "median": 16.64,
+            "p95": 18.145,
+            "mean": 16.696,
+            "max": 52.675
+          },
+          {
+            "n": 377,
+            "median": 16.69,
+            "p95": 18.305,
+            "mean": 16.708,
+            "max": 36.365
+          }
+        ]
+      }
+    },
+    "opening": {
+      "new": {
+        "controlsMs": {
+          "n": 4,
+          "median": 728.5,
+          "p95": 880,
+          "mean": 755.75,
+          "max": 880
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 788,
+          "p95": 976,
+          "mean": 824.5,
+          "max": 976
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 10,
+          "p95": 12,
+          "mean": 10,
+          "max": 12
+        },
+        "rounds": [
+          {
+            "context": 515,
+            "firstLink": 538,
+            "draw": 862,
+            "world": 880,
+            "touch": 965,
+            "position": 971,
+            "redraw": 976
+          },
+          {
+            "context": 391,
+            "firstLink": 407,
+            "draw": 701,
+            "world": 719,
+            "touch": 767,
+            "position": 773,
+            "redraw": 779
+          },
+          {
+            "context": 408,
+            "firstLink": 425,
+            "draw": 721,
+            "world": 738,
+            "touch": 788,
+            "position": 793,
+            "redraw": 797
+          },
+          {
+            "context": 393,
+            "firstLink": 409,
+            "draw": 669,
+            "world": 686,
+            "touch": 738,
+            "position": 742,
+            "redraw": 746
+          }
+        ],
+        "importMs": [
+          1757,
+          1783,
+          1790,
+          1720
+        ]
+      },
+      "cold": {
+        "controlsMs": {
+          "n": 4,
+          "median": 759,
+          "p95": 799,
+          "mean": 763.25,
+          "max": 799
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 822.5,
+          "p95": 868,
+          "mean": 828.25,
+          "max": 868
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 11,
+          "p95": 13,
+          "mean": 11.25,
+          "max": 13
+        },
+        "rounds": [
+          {
+            "context": 497,
+            "firstLink": 513,
+            "draw": 783,
+            "world": 799,
+            "touch": 858,
+            "position": 863,
+            "redraw": 868
+          },
+          {
+            "context": 480,
+            "firstLink": 496,
+            "draw": 742,
+            "world": 758,
+            "touch": 811,
+            "position": 818,
+            "redraw": 823
+          },
+          {
+            "context": 490,
+            "firstLink": 509,
+            "draw": 745,
+            "world": 760,
+            "touch": 809,
+            "position": 817,
+            "redraw": 822
+          },
+          {
+            "context": 481,
+            "firstLink": 497,
+            "draw": 720,
+            "world": 736,
+            "touch": 790,
+            "position": 795,
+            "redraw": 800
+          }
+        ]
+      },
+      "offline": {
+        "controlsMs": {
+          "n": 4,
+          "median": 536,
+          "p95": 762,
+          "mean": 588.5,
+          "max": 762
+        },
+        "movementMs": {
+          "n": 4,
+          "median": 586.5,
+          "p95": 831,
+          "mean": 644,
+          "max": 831
+        },
+        "touchMs": {
+          "n": 4,
+          "median": 8.5,
+          "p95": 9,
+          "mean": 8.25,
+          "max": 9
+        },
+        "rounds": [
+          {
+            "context": 300,
+            "firstLink": 318,
+            "draw": 505,
+            "world": 520,
+            "touch": 564,
+            "position": 567,
+            "redraw": 572
+          },
+          {
+            "context": 298,
+            "firstLink": 317,
+            "draw": 509,
+            "world": 523,
+            "touch": 567,
+            "position": 571,
+            "redraw": 576
+          },
+          {
+            "context": 302,
+            "firstLink": 321,
+            "draw": 533,
+            "world": 549,
+            "touch": 590,
+            "position": 593,
+            "redraw": 597
+          },
+          {
+            "context": 475,
+            "firstLink": 496,
+            "draw": 746,
+            "world": 762,
+            "touch": 822,
+            "position": 826,
+            "redraw": 831
+          }
+        ]
+      }
+    }
+  },
+  "tests": [
+    {
+      "mode": "walk",
+      "samples": 2100,
+      "maxError": 0,
+      "oldSpeed": 9.333333333333332,
+      "speed": 1.3517241379310345,
+      "metresPerFootfall": 0.42,
+      "footfallsPerSecond": 3.218390804597701,
+      "jump": {
+        "frames": 53,
+        "apex": 1.328889,
+        "ticks": 19,
+        "metres": 1.1557241379310346
+      },
+      "approach": [
+        {
+          "hz": 30,
+          "ms": 8666.666666666666,
+          "x": 7.90764
+        },
+        {
+          "hz": 60,
+          "ms": 6500,
+          "x": 7.90764
+        },
+        {
+          "hz": 120,
+          "ms": 6500,
+          "x": 7.90764
+        }
+      ]
+    },
+    {
+      "mode": "run",
+      "samples": 2100,
+      "maxError": 0,
+      "oldSpeed": 11.666666666666666,
+      "speed": 3.58974358974359,
+      "metresPerFootfall": 0.8,
+      "footfallsPerSecond": 4.487179487179487,
+      "jump": {
+        "frames": 53,
+        "apex": 1.328889,
+        "ticks": 19,
+        "metres": 3.0692307692307694
+      }
+    }
+  ],
+  "supplementary": [
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "new",
+      "context": 637,
+      "owner": 540,
+      "firstLink": 671,
+      "draw": 974,
+      "controls": 999,
+      "redraw": 1157,
+      "render": 362,
+      "input": 15,
+      "importMs": 1510
+    },
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "cold",
+      "context": 847,
+      "owner": 578,
+      "firstLink": 894,
+      "draw": 1261,
+      "controls": 1460,
+      "redraw": 1560,
+      "render": 613,
+      "input": 16
+    },
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "offline",
+      "context": 389,
+      "owner": 181,
+      "firstLink": 429,
+      "draw": 661,
+      "controls": 680,
+      "redraw": 822,
+      "render": 291,
+      "input": 13
+    },
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "new",
+      "context": 549,
+      "owner": 453,
+      "firstLink": 585,
+      "draw": 885,
+      "controls": 909,
+      "redraw": 968,
+      "render": 360,
+      "input": 14,
+      "importMs": 1580
+    },
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "cold",
+      "context": 645,
+      "owner": 387,
+      "firstLink": 680,
+      "draw": 975,
+      "controls": 991,
+      "redraw": 1078,
+      "render": 346,
+      "input": 16
+    },
+    {
+      "label": "foot-equal",
+      "name": "before",
+      "mode": "offline",
+      "context": 642,
+      "owner": 413,
+      "firstLink": 676,
+      "draw": 887,
+      "controls": 903,
+      "redraw": 983,
+      "render": 261,
+      "input": 10
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "new",
+      "context": 708,
+      "owner": 593,
+      "firstLink": 729,
+      "draw": 1101,
+      "controls": 1123,
+      "redraw": 1206,
+      "render": 415,
+      "input": 8,
+      "importMs": 2143
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "cold",
+      "context": 1423,
+      "owner": 1026,
+      "firstLink": 1448,
+      "draw": 1779,
+      "controls": 1798,
+      "redraw": 1894,
+      "render": 375,
+      "input": 13
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "offline",
+      "context": 653,
+      "owner": 327,
+      "firstLink": 685,
+      "draw": 950,
+      "controls": 970,
+      "redraw": 1034,
+      "render": 317,
+      "input": 9
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "new",
+      "context": 773,
+      "owner": 593,
+      "firstLink": 792,
+      "draw": 1121,
+      "controls": 1151,
+      "redraw": 1235,
+      "render": 378,
+      "input": 12,
+      "importMs": 1572
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "cold",
+      "context": 934,
+      "owner": 621,
+      "firstLink": 960,
+      "draw": 1274,
+      "controls": 1291,
+      "redraw": 1395,
+      "render": 357,
+      "input": 12
+    },
+    {
+      "label": "foot-equal",
+      "name": "after",
+      "mode": "offline",
+      "context": 441,
+      "owner": 218,
+      "firstLink": 467,
+      "draw": 705,
+      "controls": 720,
+      "redraw": 774,
+      "render": 279,
+      "input": 12
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "new",
+      "context": 915,
+      "owner": 806,
+      "firstLink": 954,
+      "draw": 1244,
+      "controls": 1276,
+      "redraw": 1435,
+      "render": 361,
+      "input": 98,
+      "importMs": 1379
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "cold",
+      "context": 668,
+      "owner": 434,
+      "firstLink": 713,
+      "draw": 1038,
+      "controls": 1055,
+      "redraw": 1146,
+      "render": 387,
+      "input": 16
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "offline",
+      "context": 394,
+      "owner": 206,
+      "firstLink": 429,
+      "draw": 680,
+      "controls": 700,
+      "redraw": 787,
+      "render": 306,
+      "input": 10
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "new",
+      "context": 470,
+      "owner": 375,
+      "firstLink": 499,
+      "draw": 783,
+      "controls": 802,
+      "redraw": 864,
+      "render": 332,
+      "input": 16,
+      "importMs": 1336
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "cold",
+      "context": 580,
+      "owner": 346,
+      "firstLink": 624,
+      "draw": 1007,
+      "controls": 1026,
+      "redraw": 1118,
+      "render": 446,
+      "input": 17
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "offline",
+      "context": 312,
+      "owner": 130,
+      "firstLink": 343,
+      "draw": 580,
+      "controls": 595,
+      "redraw": 687,
+      "render": 283,
+      "input": 12
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "new",
+      "context": 554,
+      "owner": 450,
+      "firstLink": 590,
+      "draw": 907,
+      "controls": 924,
+      "redraw": 1013,
+      "render": 370,
+      "input": 22,
+      "importMs": 1248
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "cold",
+      "context": 847,
+      "owner": 621,
+      "firstLink": 882,
+      "draw": 1120,
+      "controls": 1135,
+      "redraw": 1260,
+      "render": 288,
+      "input": 22
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "offline",
+      "context": 326,
+      "owner": 145,
+      "firstLink": 357,
+      "draw": 550,
+      "controls": 565,
+      "redraw": 625,
+      "render": 239,
+      "input": 9
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "new",
+      "context": 372,
+      "owner": 290,
+      "firstLink": 403,
+      "draw": 645,
+      "controls": 663,
+      "redraw": 722,
+      "render": 291,
+      "input": 10,
+      "importMs": 1193
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "cold",
+      "context": 479,
+      "owner": 281,
+      "firstLink": 511,
+      "draw": 726,
+      "controls": 741,
+      "redraw": 814,
+      "render": 262,
+      "input": 20
+    },
+    {
+      "label": "foot-repeat",
+      "name": "before",
+      "mode": "offline",
+      "context": 300,
+      "owner": 130,
+      "firstLink": 329,
+      "draw": 531,
+      "controls": 545,
+      "redraw": 621,
+      "render": 245,
+      "input": 10
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "new",
+      "context": 529,
+      "owner": 417,
+      "firstLink": 549,
+      "draw": 911,
+      "controls": 941,
+      "redraw": 1001,
+      "render": 412,
+      "input": 9,
+      "importMs": 1846
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "cold",
+      "context": 526,
+      "owner": 305,
+      "firstLink": 548,
+      "draw": 836,
+      "controls": 855,
+      "redraw": 997,
+      "render": 329,
+      "input": 23
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "offline",
+      "context": 352,
+      "owner": 143,
+      "firstLink": 374,
+      "draw": 651,
+      "controls": 671,
+      "redraw": 794,
+      "render": 319,
+      "input": 7
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "new",
+      "context": 420,
+      "owner": 334,
+      "firstLink": 436,
+      "draw": 748,
+      "controls": 767,
+      "redraw": 824,
+      "render": 347,
+      "input": 10,
+      "importMs": 1821
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "cold",
+      "context": 495,
+      "owner": 288,
+      "firstLink": 512,
+      "draw": 755,
+      "controls": 779,
+      "redraw": 833,
+      "render": 284,
+      "input": 11
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "offline",
+      "context": 354,
+      "owner": 156,
+      "firstLink": 372,
+      "draw": 652,
+      "controls": 671,
+      "redraw": 741,
+      "render": 317,
+      "input": 10
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "new",
+      "context": 412,
+      "owner": 326,
+      "firstLink": 429,
+      "draw": 707,
+      "controls": 726,
+      "redraw": 787,
+      "render": 314,
+      "input": 8,
+      "importMs": 1782
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "cold",
+      "context": 490,
+      "owner": 290,
+      "firstLink": 506,
+      "draw": 751,
+      "controls": 766,
+      "redraw": 832,
+      "render": 276,
+      "input": 11
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "offline",
+      "context": 291,
+      "owner": 126,
+      "firstLink": 309,
+      "draw": 494,
+      "controls": 509,
+      "redraw": 560,
+      "render": 218,
+      "input": 7
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "new",
+      "context": 395,
+      "owner": 311,
+      "firstLink": 412,
+      "draw": 693,
+      "controls": 711,
+      "redraw": 768,
+      "render": 316,
+      "input": 8,
+      "importMs": 1776
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "cold",
+      "context": 472,
+      "owner": 279,
+      "firstLink": 488,
+      "draw": 726,
+      "controls": 740,
+      "redraw": 792,
+      "render": 268,
+      "input": 11
+    },
+    {
+      "label": "foot-repeat",
+      "name": "after",
+      "mode": "offline",
+      "context": 289,
+      "owner": 124,
+      "firstLink": 307,
+      "draw": 486,
+      "controls": 501,
+      "redraw": 550,
+      "render": 212,
+      "input": 8
+    }
+  ],
+  "samePosition": [
+    {
+      "port": 3272,
+      "importMs": 1885,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6185, Z -34866",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 496,
+      "world": 768,
+      "redraw": 984,
+      "touch": 25,
+      "position": 4
+    },
+    {
+      "port": 3271,
+      "importMs": 1826,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6177, Z -34861",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 308,
+      "world": 546,
+      "redraw": 651,
+      "touch": 10,
+      "position": 4
+    },
+    {
+      "port": 3271,
+      "importMs": 1459,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6177, Z -34861",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 340,
+      "world": 559,
+      "redraw": 734,
+      "touch": 10,
+      "position": 3
+    },
+    {
+      "port": 3272,
+      "importMs": 1933,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6184, Z -34865",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 341,
+      "world": 629,
+      "redraw": 722,
+      "touch": 17,
+      "position": 3
+    },
+    {
+      "port": 3272,
+      "importMs": 1952,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6184, Z -34865",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 310,
+      "world": 531,
+      "redraw": 641,
+      "touch": 16,
+      "position": 3
+    },
+    {
+      "port": 3271,
+      "importMs": 1849,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6177, Z -34861",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 310,
+      "world": 567,
+      "redraw": 733,
+      "touch": 11,
+      "position": 5
+    },
+    {
+      "port": 3271,
+      "importMs": 1327,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6177, Z -34861",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 317,
+      "world": 560,
+      "redraw": 648,
+      "touch": 9,
+      "position": 3
+    },
+    {
+      "port": 3272,
+      "importMs": 1885,
+      "worker": true,
+      "inventory": true,
+      "before": "Current position X 6176, Z -34860",
+      "after": "Current position X 6184, Z -34865",
+      "lost": false,
+      "contexts": 1,
+      "draws": 102,
+      "triangles": 139746,
+      "context": 312,
+      "world": 528,
+      "redraw": 613,
+      "touch": 9,
+      "position": 3
+    }
+  ]
+}

@@ -137,11 +137,20 @@ export function prepareWildsFirstDraw(
       } catch { finish(); }
     };
     const submitted = new WeakSet<Object3D>();
+    let shadowPassSubmitted = false;
     const submit = () => {
       cancelScheduled = undefined;
       if (cancelled) return;
       try {
         if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
+        // Depth programs are independent of the display materials. Queue
+        // them before the sliced traversal so they can link during those
+        // yields. Hold their references through the first real shadow pass.
+        if (!shadowPassSubmitted) {
+          shadowPassSubmitted = true;
+          releaseShadows = prepareWildsShadowPrograms(renderer, scene, camera);
+          if (releaseShadows) context.flush?.();
+        }
         // Start linking in the commit microtask. Bound this first slice so
         // mounting meshes and compiling every program cannot monopolize the
         // same frame. Revisit the live scene, never detached mesh references.
@@ -169,7 +178,6 @@ export function prepareWildsFirstDraw(
           renderer.compile(scene, camera);
         }
         releaseOpeningPrograms(renderer);
-        releaseShadows = prepareWildsShadowPrograms(renderer, scene, camera);
         for (const owner of renderer.info.programs ?? []) {
           if (owner.program) pending.push({ owner, handle: owner.program as WebGLProgram });
         }

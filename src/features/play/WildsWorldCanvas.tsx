@@ -34,7 +34,7 @@ import { createWildsLandingContact, recordWildsLandingContact, wildsQuarryContac
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 import {writeWildsEquipmentCameraOffset} from './wilds-equipment-camera';
 import type {WildsHandActionState} from "./wilds-player-actions";
-import { observeWildsWorldVisibility } from "./wilds-first-frame";
+import { observeWildsWorldVisibility, presentWildsInputFrame } from "./wilds-first-frame";
 import {WildsGraphicsLifecycle} from '../pwa/WildsGraphicsLifecycle';
 import { WildsNourishmentEnvironment, type WildsNourishmentEnvironmentProps } from './WildsNourishmentEnvironment';
 import { WildsEmbodiedAudioContext, useWildsEmbodiedSource } from './WildsEmbodiedAudioContext';
@@ -398,13 +398,18 @@ export function WildsWorldCanvas({
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
+  const rendererState = useRef<import("@react-three/fiber").RootState["get"] | null>(null);
+  const lastInputDraw = useRef(-Infinity);
   const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
     if (!pageVisible || !presentJoystickMovement || !startupPrepared || suspended) return;
-    // The input handler calls this after the gameplay root commits its accepted
-    // move. Commit that same scene before the next draw without running another
-    // simulation step or advancing past the normal collision result.
-    const present = () => flushCanvas(() => expedited.publish(scene));
+    // Only an accepted press or reversal arrives here. Held repeats keep
+    // using the regular loop. Never extrapolate beyond the collision result.
+    const present = () => {
+      flushCanvas(() => expedited.publish(scene));
+      const root = rendererState.current?.();
+      if (root && !graphicsLost) lastInputDraw.current = presentWildsInputFrame(root, performance.now(), lastInputDraw.current);
+    };
     presentJoystickMovement.current = present;
     return () => { presentJoystickMovement.current = null; };
   });
@@ -428,7 +433,8 @@ export function WildsWorldCanvas({
         resize={{ debounce: 0, scroll: false }}
         frameloop={!pageVisible || suspended || graphicsLost || !startupPrepared ? "never" : "always"}
         gl={createWorldRenderer}
-        onCreated={({ gl, size }) => {
+        onCreated={({ gl, size, get }) => {
+          rendererState.current = get;
           // Shader log reads synchronize the GPU on first use. Keep diagnostic
           // checks in development rather than stalling production exploration.
           gl.debug.checkShaderErrors = WILDS_DIAGNOSTICS_ENABLED;

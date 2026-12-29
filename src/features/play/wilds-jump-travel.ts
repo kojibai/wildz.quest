@@ -2,7 +2,8 @@ import type { WildsInput } from "./game-state";
 
 export type WildsJumpMovement = Extract<WildsInput, {type: "move" | "move-vector"}>;
 export type WildsJumpTravel = {input: WildsJumpMovement; elapsedMs: number};
-export const WILDS_MOVEMENT_REPEAT_MS = 45;
+import { WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
+export { WILDS_MOVEMENT_REPEAT_MS };
 
 export function captureWildsJumpTravel(last: {input: WildsJumpMovement; at: number} | null, now: number): WildsJumpTravel | null {
   if (!last || now - last.at > 150 || now < last.at) return null;

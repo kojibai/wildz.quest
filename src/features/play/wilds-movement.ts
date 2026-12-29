@@ -7,6 +7,18 @@ export function normalizeWildsMovementMode(value: unknown): WildsMovementMode {
   return value === "run" ? "run" : "walk";
 }
 
+// Keep the authored ratio of travel per input to travel per full animation
+// cycle. A .82 rig reaching .255 forward and back covers .418 m per
+// walking footfall. Running also has a flight phase between contacts.
+function footPace(cycle: number, authoredStep: number, authoredCycle: number) {
+  const step = cycle * (authoredStep / authoredCycle);
+  return {cycle, step, fullWeight: step * (.23 / authoredStep)};
+}
+export const WILDS_FOOT_PACE = {
+  walk: footPace(.84, .42, 5.8),
+  run: footPace(1.6, .525, 5.2)
+} as const;
+
 export function movementScale(mode: WildsMovementMode) {
   return mode === "run" ? 1.25 : 1;
 }
