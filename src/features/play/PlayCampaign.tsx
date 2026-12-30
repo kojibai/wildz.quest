@@ -589,7 +589,21 @@ const FieldCue = memo(function FieldCue({ cards, message }: {
   </span>;
 });
 
-export function PlayCampaign({
+// Give React a component boundary between generating the opening terrain
+// and mounting the HUD. Prime only the existing region cache from the
+// admitted position. The live campaign still selects the current region,
+// applies construction and owns all movement and collision state.
+export function PlayCampaign(props: Parameters<typeof MountedCampaign>[0]) {
+  useState(() => {
+    if (!props.enabled || props.marketOnly) return;
+    const player = (props.initialState ?? initialPlayState).player;
+    const region = wildsDiscoverySiteRegionForPosition(player);
+    appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z, player.origin));
+  });
+  return <MountedCampaign {...props} />;
+}
+
+function MountedCampaign({
   campaignName = "Reward Challenge",
   creationController: suppliedCreationController,
   creationLibrary,

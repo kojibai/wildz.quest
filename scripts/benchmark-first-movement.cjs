@@ -42,7 +42,10 @@ function measureOpening(receipt) {
   if (receipt && !localStorage.getItem(key)) localStorage.setItem(key, receipt);
   const t = {}, frames = [], tasks = [], now = () => Math.round(performance.now());
   const stats = { draws: 0, triangles: 0, textures: 0, programs: 0, vaos: 0 };
-  window.opening = { t, frames, tasks, stats };
+  // Keep the browser's animation timeline separate from callback execution
+  // time. Late JS can run just before the next callback and obscure a miss.
+  const ticks = [];
+  window.opening = { t, frames, ticks, tasks, stats };
   stats.expeditionReads = 0;
   stats.expeditionRanges = 0;
   for (const method of ["get", "getAllKeys"]) {
@@ -60,8 +63,9 @@ function measureOpening(receipt) {
     for (const e of list.getEntries()) tasks.push([Math.round(e.startTime), Math.round(e.duration)]);
   }).observe({ type: "longtask", buffered: true });
   let last = 0;
-  function frame() {
+  function frame(stamp) {
     const at = performance.now();
+    ticks.push([at, stamp]);
     if (last) frames.push([Math.round(last), Math.round(at - last)]);
     last = at;
     requestAnimationFrame(frame);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, Group, Mesh, MeshBasicMaterial, Scene, type Object3D, type WebGLRenderer } from "three";
+import { Camera, DataTexture, Group, Mesh, MeshBasicMaterial, Scene, type Object3D, type WebGLRenderer } from "three";
 import * as preparation from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
@@ -45,7 +45,7 @@ function fixture(supported = true) {
     return (preparation.prepareWildsFirstDraw as Prepare)(renderer as unknown as WebGLRenderer,
       scene, camera, schedule, linked => { outcomes.push(linked); prepared++; });
   };
-  return { renderer, tasks, handles, ready, queries, start, runNext, outcomes,
+  return { scene, camera, renderer, tasks, handles, ready, queries, start, runNext, outcomes,
     counts: () => ({ submitted, prepared }), loseContext: () => { contextLost = true; } };
 }
 
@@ -310,4 +310,31 @@ test("an indefinitely pending GPU probe hands off once to the normal draw withou
   assert.deepEqual(f.outcomes, [false]);
   assert.equal(f.tasks.length, 0);
   stop();
+});
+
+test("pending shader frames upload shared live data maps once without delaying readiness", () => {
+  const f = fixture();
+  const map = new DataTexture(new Uint8Array(16), 2, 2);
+  map.needsUpdate = true;
+  const shared = new MeshBasicMaterial({map});
+  const detached = new Mesh(undefined, new MeshBasicMaterial({map: map.clone()}));
+  const hidden = new Mesh(undefined, new MeshBasicMaterial({map: map.clone()}));
+  hidden.visible = false;
+  f.scene.add(new Mesh(undefined, shared), new Mesh(undefined, shared), detached, hidden);
+  const uploaded: DataTexture[] = [];
+  const renderer = {...f.renderer, compile() {}, initTexture(t: DataTexture) { uploaded.push(t); }};
+  preparation.prepareWildsFirstDraw(renderer as unknown as WebGLRenderer, f.scene, f.camera, run => {
+    f.tasks.push({run, cancelled:false});
+    return () => {};
+  }, linked => f.outcomes.push(linked), () => 0);
+  f.runNext();
+  assert.equal(uploaded.length, 0);
+  f.scene.remove(detached);
+  f.runNext();
+  f.runNext();
+  assert.deepEqual(uploaded, [map]);
+  for (const handle of f.handles) f.ready.add(handle);
+  f.runNext();
+  assert.deepEqual(f.outcomes, [true]);
+  assert.equal(f.tasks.length, 0);
 });

@@ -1,21 +1,27 @@
 "use client";
 
-import { defaultContinuityDatabase } from "@/lib/receiz/wildz-active-identity";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { lazy } from "react";
-import { observeReceizKai, prepareReceizKai } from "@receiz/sdk";
 
 // Begin the SDK's own shared preparation before the game modules execute.
 // Never await a remote observation here. The shell retains its normal
 // visibility/reconnection watcher, including offline local traversal.
 async function loadShell() {
   if (typeof window !== "undefined") {
-    // Open the existing connection during module evaluation. Session selection
-    // and all source reads still belong to the normal bootstrap operation.
-    void defaultContinuityDatabase.prepare?.().catch(() => undefined);
-    const kai = observeReceizKai();
-    if (kai.status === "unavailable" && !kai.refreshing) void prepareReceizKai().catch(() => undefined);
+    // Keep entry-script evaluation and the SDK in separate frames.
+    // Both modules ship in the same offline shell.
     await yieldOpeningPaint();
+    let start = performance.now();
+    const { prepareWildzOpeningServices } = await import(/* webpackMode: "eager" */ "./wildz-opening-services");
+    prepareWildzOpeningServices();
+    if (performance.now() - start >= 10) {
+      await yieldOpeningPaint();
+      start = performance.now();
+    }
+    // The shell already imports this graph. Evaluate its static dependencies
+    // separately on a cold load. This performs no ownership read or admission.
+    await import(/* webpackMode: "eager" */ "../../lib/receiz/wildz-published-ownership");
+    if (performance.now() - start >= 10) await yieldOpeningPaint();
   }
   const { WildzApp } = await import(/* webpackMode: "eager" */ "./WildzApp");
   return { default: WildzApp };

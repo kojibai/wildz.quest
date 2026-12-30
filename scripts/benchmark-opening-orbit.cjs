@@ -71,11 +71,11 @@ async function sample(browser, port) {
     await send("touchEnd",[]);
     await page.waitForTimeout(150);
     const result = await page.evaluate(phase => {
-      const { t, draws, visible, lost } = window.opening;
+      const { t, draws, ticks, visible, lost } = window.opening;
       const start = phase === "open" ? t.world : visible.at(-1)[1];
       const frames = draws.filter(frame=>frame.at>=start);
       const gaps = frames.map(({at}, i) => at - (i ? frames[i-1].at : start)).sort((a,b)=>a-b);
-      return {phase, draws:frames.length, angles:new Set(frames.map(f=>f.angle)).size,
+      return {phase, ticks:ticks.filter(([at])=>at>=start), draws:frames.length, angles:new Set(frames.map(f=>f.angle)).size,
         first:Math.round(frames[0].at-start), p95:Math.round(gaps[Math.floor(.95*gaps.length)]),
         worst:Math.round(gaps.at(-1)), over50:gaps.filter(gap=>gap>50).length,
         over100:gaps.filter(gap=>gap>100).length, lost, visible,
@@ -98,7 +98,7 @@ async function sample(browser, port) {
   await page.waitForTimeout(350);
   const map = await page.evaluate(start => {
     const gaps = window.opening.frames.filter(([at,ms])=>at+ms>=start).map(([,ms])=>ms).sort((a,b)=>a-b);
-    return {phase:"map", p95:gaps[Math.floor(gaps.length*.95)], worst:gaps.at(-1),
+    return {phase:"map", ticks:window.opening.ticks.filter(([at])=>at>=start), p95:gaps[Math.floor(gaps.length*.95)], worst:gaps.at(-1),
       over50:gaps.filter(gap=>gap>50).length, over100:gaps.filter(gap=>gap>100).length,
       frames:gaps.length, lost:window.opening.lost};
   }, start);
@@ -116,10 +116,10 @@ async function sample(browser, port) {
     for (let i=0;i<Number(process.argv[2] ?? 3);i++) {
       const order = process.argv[3] ? [Number(process.argv[3])] : i%2 ? [3271,3272] : [3272,3271];
       for (const port of order) {
-        const pair = await sample(browser,port);
-        runs.push(...pair);
-        console.table(pair.map(({port,phase,first,p95,worst,over50,over100,angles,draws}) =>
-          ({port,phase,first,p95,worst,over50,over100,angles,draws})));
+        const results = await sample(browser,port);
+        runs.push(...results);
+        console.table(results.map(({port,phase,first,p95,worst,over50,over100,angles,draws,frames}) =>
+          ({port,phase,first:first ?? "-",p95,worst,over50,over100,angles:angles ?? "-",samples:draws ?? frames})));
       }
     }
     fs.mkdirSync("output/playwright", {recursive:true});

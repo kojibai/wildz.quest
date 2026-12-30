@@ -1,6 +1,6 @@
 import { primeWildsMesh } from "./wilds-prime-mesh";
 import { observeWildsFirstFrame } from "./wilds-first-frame";
-import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
 import { prepareWildsShadowPrograms } from "./wilds-shadow-programs";
 import { releaseOpeningPrograms } from "./wilds-opening-programs";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
@@ -97,7 +97,7 @@ function pollLinks(renderer: Pick<WebGLRenderer, "info">, context: WebGLRenderin
  * completion without reflecting uniforms or reading mutable material state.
  * The normal renderer still owns the first full draw and world readiness. */
 export function prepareWildsFirstDraw(
-  renderer: Pick<WebGLRenderer, "extensions" | "compile" | "getContext" | "info" | "shadowMap" | "getRenderTarget" | "setRenderTarget">,
+  renderer: Pick<WebGLRenderer, "extensions" | "compile" | "getContext" | "info" | "shadowMap" | "getRenderTarget" | "setRenderTarget"> & Partial<Pick<WebGLRenderer, "initTexture">>,
   scene: Scene,
   camera: Camera,
   schedule: (task: () => void) => () => void,
@@ -130,6 +130,28 @@ export function prepareWildsFirstDraw(
     // Bound only the optional probe, starting after the final submission.
     // The normal renderer must still draw before revealing any controls.
     let pollDeadline = Infinity;
+    // While shader links are outstanding, move small, already-generated
+    // maps off the first draw. Revisit live meshes after each paint so a
+    // removed object cannot upload a stale map. Never wait on texture work.
+    const warmed = new WeakSet<Texture>();
+    let canUpload = !!renderer.initTexture;
+    const upload = () => {
+      const deadline = now() + 2;
+      let more = false;
+      scene.traverseVisible(object => {
+        if (more || !object.layers.test(camera.layers)) return;
+        const material = (object as import("three").Mesh).material;
+        if (!material || Array.isArray(material) || !material.visible || !("map" in material)) return;
+        const map = material.map as import("three").DataTexture | null;
+        if (!map?.isDataTexture || warmed.has(map) || !map.image?.data ||
+            map.image.data.byteLength > 256 * 1024 || !map.version) return;
+        renderer.initTexture!(map);
+        warmed.add(map);
+        more = now() >= deadline;
+      });
+      canUpload = more;
+    };
+    let subsequent = false;
     const check = () => {
       cancelScheduled = undefined;
       if (cancelled || finished) return;
@@ -138,7 +160,13 @@ export function prepareWildsFirstDraw(
         if (!pollLinks(renderer, context, extension.COMPLETION_STATUS_KHR, pending)) { finish(); return; }
         if (pending.length === 0) finish(true);
         else if (now() >= pollDeadline) finish();
-        else cancelScheduled = schedule(check);
+        else {
+          if (subsequent && canUpload) {
+            try { upload(); } catch { canUpload = false; }
+          }
+          subsequent = true;
+          cancelScheduled = schedule(check);
+        }
       } catch { finish(); }
     };
     const submitted = new WeakSet<Object3D>();

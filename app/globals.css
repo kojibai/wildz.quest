@@ -354,6 +354,13 @@ body {
   to { transform: translateX(440%); opacity: 0; }
 }
 
+/* Keep the visible loading motion on compositor layers while the main
+   thread evaluates the shell and builds the first WebGL scene. */
+@media (prefers-reduced-motion: no-preference) {
+  .wildz-identity-loading img, .wildz-opening-progress-scan { will-change: opacity, transform; }
+  .wildz-opening-progress-fill { will-change: transform; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wildz-identity-loading img, .wildz-opening-progress-scan { animation: none; }
   .wildz-opening-progress-scan { display: none; }
