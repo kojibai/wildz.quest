@@ -981,7 +981,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   useEffect(() => {
     let active = true;
     const initialize = async () => {
-      void yieldWildzForeground().then(() => active ? campaign.load() : undefined).catch(() => {
+      // Start the bundled renderer in parallel with local restore. The loader
+      // already yields between renderer and campaign evaluation.
+      void campaign.load().catch(() => {
         // The mounted component retries through its own loader.
       });
       const searchParams = new URLSearchParams(window.location.search);

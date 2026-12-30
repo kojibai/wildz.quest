@@ -86,6 +86,9 @@ const nextConfig = {
       const dependencyDigest = createHash("sha256").update(readFileSync(new URL("./pnpm-lock.yaml", import.meta.url))).digest("hex");
       config.cache.version = `${config.cache.version ?? ""}|${dependencyDigest}`;
     }
+    config.plugins.push(new webpack.DefinePlugin({
+      "process.env.NEXT_PUBLIC_WILDZ_SHELL_ASSET_MANIFEST": JSON.stringify(`/_next/static/${buildId}/wildz-shell-assets.json`)
+    }));
     if (!isServer) {
       if (config.mode === "production") groupGameEntryModules(config.optimization?.splitChunks);
       isolateMarketValueWorker(config.optimization?.splitChunks);
@@ -94,9 +97,6 @@ const nextConfig = {
         enforce: "pre",
         loader: fileURLToPath(new URL("./scripts/phonemizer-stream-loader.mjs", import.meta.url))
       });
-      config.plugins.push(new webpack.DefinePlugin({
-        "process.env.NEXT_PUBLIC_WILDZ_SHELL_ASSET_MANIFEST": JSON.stringify(`/_next/static/${buildId}/wildz-shell-assets.json`)
-      }));
       config.plugins.push(workerDeploymentPlugin(webpack, nextOptions.deploymentId, buildId));
       // SDK v119 exposes its Node-only compilers through @receiz/sdk/compiler.
       // Keep those unused compiler built-ins outside client bundles until the

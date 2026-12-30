@@ -21,6 +21,7 @@ type ActivateWaitingUpdateOptions = {
   registration: UpdateRegistration;
   renderedWorker: UpdateWorker;
   message: unknown;
+  signal?: AbortSignal;
 };
 
 function canActivate(worker: UpdateWorker | null): worker is UpdateWorker {
@@ -46,7 +47,7 @@ export async function activateWaitingUpdate({
   serviceWorkers,
   registration,
   renderedWorker,
-  message
+  message, signal
 }: ActivateWaitingUpdateOptions): Promise<void> {
   let currentRegistration = await liveRegistration(serviceWorkers, registration);
   let worker = canActivate(currentRegistration.waiting)
@@ -65,6 +66,7 @@ export async function activateWaitingUpdate({
         : null;
   }
 
+  signal?.throwIfAborted();
   if (!worker) throw new Error("wildz_update_worker_unavailable");
   if (worker.state === "activated") return;
 
@@ -74,6 +76,7 @@ export async function activateWaitingUpdate({
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", cancel);
       worker.removeEventListener("statechange", handleStateChange);
       if (error) reject(error);
       else resolve();
@@ -95,6 +98,8 @@ export async function activateWaitingUpdate({
       }
     };
 
+    const cancel = () => finish(new Error("wildz_update_cancelled"));
+    signal?.addEventListener("abort", cancel, {once:true});
     worker.addEventListener("statechange", handleStateChange);
 
     if (worker.state === "installed") requestActivation();
@@ -102,4 +107,12 @@ export async function activateWaitingUpdate({
       finish();
     }
   });
+}
+
+export function wildzReleaseManifest(value: unknown): value is string {
+  return typeof value === "string" && /^\/_next\/static\/[A-Za-z0-9_-]+\/wildz-shell-assets\.json$/.test(value);
+}
+
+export function canRefreshWildzLaunch(url: URL, now: number, interacted: boolean) {
+  return !interacted && now < 5000 && url.pathname === "/" && !url.search && !url.hash;
 }

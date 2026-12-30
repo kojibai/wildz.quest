@@ -240,6 +240,12 @@ async function cacheLazyShellAssets(cache) {
 }
 
 async function activateCurrentCaches() {
+  // Installation already populated this release. Claim clients in parallel
+  // with old-cache removal. Activation still waits for both operations.
+  await Promise.all([self.clients.claim(), removeOldCaches()]);
+}
+
+async function removeOldCaches() {
   const keys = await caches.keys();
   await Promise.all(keys
     .filter((key) => (
@@ -247,7 +253,6 @@ async function activateCurrentCaches() {
       || key.startsWith("wildz-audio-") || key.startsWith("wildz-local-proof-voice-")
     ) && key !== SHELL_CACHE && key !== PUBLIC_CACHE && key !== AUDIO_CACHE && key !== LOCAL_VOICE_CACHE)
     .map((key) => caches.delete(key)));
-  await self.clients.claim();
 }
 
 async function offlineResponse() {
@@ -268,9 +273,13 @@ async function cacheShellBuildAssets(cache, html) {
   }));
 }
 
-async function refreshShellDocument(cache, cacheKey, request) {
+async function refreshShellDocument(cache, cacheKey, request, cached) {
   const response = await fetch(request);
   if (!isCacheableDocument(response)) return;
+  // A byte-identical document already has its complete build. Avoid racing
+  // startup script reads with another full shell scan and a cache write.
+  const tag = response.headers.get("etag");
+  if (tag && tag.startsWith('"') && tag === cached.headers.get("etag")) return;
   await cacheShellBuildAssets(cache, await response.clone().text());
   // Keep the last usable document until every referenced build asset is saved.
   await cache.put(cacheKey, response);
@@ -297,7 +306,7 @@ async function shellCacheFirst(request, url, event) {
     if (cached) {
       // Established PWAs must open without waiting for slow or missing network.
       // Updates are prepared for the next launch without reloading this game.
-      event.waitUntil(refreshShellDocument(cache, cacheKey, request).catch(() => undefined));
+      event.waitUntil(refreshShellDocument(cache, cacheKey, request, cached).catch(() => undefined));
       return cached;
     }
     try {

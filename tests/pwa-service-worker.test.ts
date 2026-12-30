@@ -496,3 +496,16 @@ test("card funding and Studio wallet checks go straight to the network and never
   assert.deepEqual(await worker.cacheKeys(PUBLIC_CACHE),[]);
   assert.deepEqual(await worker.cacheKeys(SHELL_CACHE),[]);
 });
+
+test("reopening a shell with the same strong ETag avoids a second scan of startup chunks", async () => {
+  for(const tag of ['"release"', 'W/"release"']) {
+    const html = '<script src="/_next/static/chunks/start.js"></script>';
+    const headers = {"content-type":"text/html",etag:tag};
+    const worker = createWorkerHarness({release:RELEASE, fetch:async request =>
+      new URL(request.url).pathname === "/" ? new Response(html,{headers}) : new Response("chunk")});
+    await worker.putCached(SHELL_CACHE,"/",new Response(html,{headers}));
+    const launch = await worker.dispatchFetch({method:"GET",mode:"navigate",url:"https://wildz.quest/"});
+    assert.equal(await launch.response?.text(),html);
+    assert.equal(worker.fetchCalls.length,tag.startsWith("W/") ? 2 : 1);
+  }
+});
