@@ -55,3 +55,17 @@ test("a changed image, retired renderer, real draw or unmount supersedes an open
     stop();
   }
 });
+
+test("a decoded bitmap warms once while a closed bitmap stays out of the queue", async () => {
+  const f = fixture();
+  f.map.image = { width: 512, height: 512 };
+  const closed = new Texture();
+  closed.image = { width: 0, height: 0 };
+  const stop = f.start([Promise.resolve(closed), Promise.resolve(f.map)]);
+  await Promise.resolve();
+  assert.equal(f.tasks.length, 1);
+  f.tasks.shift()!();
+  await Promise.resolve();
+  assert.deepEqual(f.uploads, [f.map]);
+  stop();
+});

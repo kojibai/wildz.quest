@@ -4,13 +4,14 @@ import { emptyAdventureCondition } from "../src/features/play/adventure/card-con
 import {
   applyWildsInput,
   initialPlayState,
+  playableInventory,
   restorePlayState,
   selectedAsset,
   serializePlayState,
   type PlayState
 } from "../src/features/play/game-state";
 import { sealCollectedCard } from "../src/features/play/portable-card";
-import { indexVaultCompanions, projectVaultCompanionRoster } from "../src/features/play/vault-companion-roster";
+import { indexVaultCompanions, projectVaultCompanionRoster, rosterLifeConditions } from "../src/features/play/vault-companion-roster";
 
 const NOW = "2026-08-11T14:30:00.000Z";
 const ownedAlive = sealCollectedCard({
@@ -145,4 +146,25 @@ test("the closed switcher follows the current inventory and retirement state on 
   assert.equal(after(ownedAlive.id).total, slate.length);
   assert.equal(after(ownedAlive.id).nextId, null);
   assert.equal(indexVaultCompanions([ownedRetired], conditions).carousel(null).total, 0);
+});
+
+test("work changes live fatigue without invalidating either roster's membership", () => {
+  const inventory = [ownedAlive, ownedRetired];
+  const id = ownedAlive.id;
+  const prior = emptyAdventureCondition(id);
+  const work = { [id]: { ...prior, fatigue: 3 } };
+  const dead = { ...work, [id]: { ...work[id], life: "dead" as const } };
+  const life = rosterLifeConditions(work);
+  assert.equal(life, rosterLifeConditions({ [id]: prior }));
+  assert.notEqual(life, rosterLifeConditions(dead));
+  for (const conditions of [work, dead, work]) {
+    const membership = rosterLifeConditions(conditions);
+    assert.deepEqual(indexVaultCompanions(inventory, membership).members,
+      indexVaultCompanions(inventory, conditions).members);
+    assert.deepEqual(playableInventory({ inventory, adventureConditions: membership }),
+      playableInventory({ inventory, adventureConditions: conditions }));
+  }
+  const entries = projectVaultCompanionRoster({ inventory, cardConditions: work, companionProgress: {},
+    activeAssetId: id, newAssetId: null });
+  assert.equal(entries[0]?.fatigue, 3);
 });

@@ -1,6 +1,7 @@
 "use client";
 import {useEffect} from "react";
 import * as THREE from "three";
+import { loadWildsSurfaceImage } from "./wilds-surface-image";
 export type WildsCharacterSurface = "cloth" | "leather" | "fur" | "scales";
 const textures = new Map<WildsCharacterSurface, THREE.Texture>();
 const requests = new Map<WildsCharacterSurface, Promise<void>>();
@@ -29,24 +30,10 @@ function characterTexture(role: WildsCharacterSurface) {
   return texture;
 }
 
-async function loadCharacterTexture(role: WildsCharacterSurface, target: THREE.Texture) {
-  let loaded: THREE.Texture | undefined;
-  try {
-    loaded = await new THREE.TextureLoader().loadAsync(`/textures/wilds-${role}.webp`);
-    // Recreate the GPU allocation at the decoded image's dimensions while
-    // retaining the material's texture object and sampler configuration.
-    target.dispose();
-    target.image = loaded.image;
-    void (loaded.image as HTMLImageElement).decode?.().catch(() => undefined);
-    target.needsUpdate = true;
-  } catch { /* The neutral mapped fallback remains usable offline. */ }
-  finally { loaded?.dispose(); }
-}
-
 function requestCharacterTexture(role: WildsCharacterSurface) {
   const pending = requests.get(role);
   if (pending) return pending;
-  const request = loadCharacterTexture(role, characterTexture(role));
+  const request = loadWildsSurfaceImage(role, characterTexture(role));
   requests.set(role, request);
   return request;
 }

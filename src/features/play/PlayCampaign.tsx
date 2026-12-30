@@ -308,6 +308,7 @@ import { formatWildsPhiExact } from "@/features/play/wallet/wilds-wallet-format"
 import { projectWildsWalletTradeInbox } from "@/features/play/wallet/wilds-wallet-trade-messaging";
 import type { WildsWalletProposeTrade } from "@/features/play/wallet/wilds-wallet-trade";
 import { emptyAdventureCondition } from "@/features/play/adventure/card-condition";
+import { rosterLifeConditions } from "./vault-companion-roster";
 import { projectWildsTraversalCapabilities } from "@/features/play/wilds-traversal-capabilities";
 import {
   beginWildsAerialTraversal,
@@ -1074,7 +1075,8 @@ function MountedCampaign({
     const selection = { inventory, selectedAssetId, selectedCardId };
     return { activeCard: selectedCard(selection), activeAsset: selectedAsset(selection) };
   }, [inventory, selectedAssetId, selectedCardId]);
-  const homeCompanions = useMemo(() => playableInventory({inventory:state.inventory,adventureConditions:state.adventureConditions}), [state.inventory, state.adventureConditions]);
+  const lifeConditions = useMemo(() => rosterLifeConditions(state.adventureConditions), [state.adventureConditions]);
+  const homeCompanions = useMemo(() => playableInventory({ inventory, adventureConditions: lifeConditions }), [inventory, lifeConditions]);
   const homeRotation = useMemo(() => createWildsHomeRotation(homeCompanions), [homeCompanions]);
   const crewCards = useMemo(() => homeCompanions.filter(card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody)), [homeCompanions, ownerReceizId, crewCustody]);
   const journeyStructures = useMemo(() => Object.values(state.ownedWorldAdditions.structures).filter(item => sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId)), [state.ownedWorldAdditions.structures, ownerReceizId]);

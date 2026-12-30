@@ -16,8 +16,11 @@ export function warmOpeningMaps(
   for (const request of requests) {
     void request.then(async map => {
       if (retired()) return;
-      const image = map.image as HTMLImageElement | null;
-      if (!image?.complete || !image.naturalWidth || !image.naturalHeight) return;
+      const image = map.image as HTMLImageElement | ImageBitmap | null;
+      if (!image) return;
+      if ("complete" in image) {
+        if (!image.complete || !image.naturalWidth || !image.naturalHeight) return;
+      } else if (!image.width || !image.height) return;
       const version = map.version;
       await yieldTask();
       if (!retired() && map.image === image && map.version === version) renderer.initTexture(map);

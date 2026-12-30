@@ -1,0 +1,14 @@
+build,forced_fallback,map,bitmap,verified_bytes,upload_ms,ms_relative_to_controls
+reference,False,cloth,False,262144,1.73,-226
+reference,False,leather,False,262144,1.1,-219
+reference,False,limestone,False,1048576,5.09,-224
+reference,False,fur,False,262144,1.18,-218
+updated,False,cloth,True,262144,0.07,-132
+updated,False,leather,True,262144,0.03,-124
+updated,False,limestone,True,1048576,0.18,-123
+updated,False,fur,True,262144,0.02,-124
+updated,False,scales,True,262144,0.06,-124
+updated,True,cloth,False,262144,1.35,-141
+updated,True,leather,False,262144,1.13,-142
+updated,True,limestone,False,1048576,5.27,-155
+updated,True,fur,False,262144,1.19,-140

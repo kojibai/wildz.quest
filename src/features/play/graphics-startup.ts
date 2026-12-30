@@ -1,4 +1,5 @@
 import { WebGLRenderer, type WebGLRendererParameters } from 'three';
+import { yieldOpeningPaint } from './schedule-after-paint';
 
 // Fiber also accepts an offscreen event target. Both game surfaces use DOM canvases.
 type Options = Omit<WebGLRendererParameters, 'canvas'> & { canvas: EventTarget };
@@ -50,7 +51,16 @@ async function construct(options: Options) {
 export function createWorldRenderer(options: Options) {
   const existing = starting.get(options.canvas);
   if (existing) return existing;
-  const pending = construct(options);
+  // Do not add the WebGL context and driver queries to the same layout
+  // that mounts the entire HUD. The atlas is already mounted in idle time.
+  const canvas = options.canvas;
+  const pending = !options.logarithmicDepthBuffer && typeof HTMLCanvasElement !== "undefined" &&
+    canvas instanceof HTMLCanvasElement && canvas.isConnected && canvas.ownerDocument.visibilityState === "visible"
+    ? yieldOpeningPaint().then(() => {
+      if (!canvas.isConnected) throw new DOMException("Canvas unmounted", "AbortError");
+      return construct(options);
+    })
+    : construct(options);
   starting.set(options.canvas, pending);
   const clear = () => starting.delete(options.canvas);
   void pending.then(clear, clear);

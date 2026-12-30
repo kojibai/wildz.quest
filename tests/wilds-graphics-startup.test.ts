@@ -139,3 +139,33 @@ test('the browser Fiber entry sizes the first buffer once at full DPR and preser
     else Reflect.deleteProperty(globalThis, 'HTMLCanvasElement');
   }
 });
+
+test('a world canvas removed during its initial paint never allocates a renderer', async t => {
+  class Canvas extends InterruptedCanvas {
+    ownerDocument = { visibilityState: 'visible' };
+  }
+  const canvas = new Canvas();
+  const tasks: FrameRequestCallback[] = [];
+  const runtime = {
+    document: canvas.ownerDocument,
+    requestAnimationFrame: (fn: FrameRequestCallback) => tasks.push(fn),
+    cancelAnimationFrame() {},
+    setTimeout, clearTimeout
+  };
+  for (const [name, value] of Object.entries({ HTMLCanvasElement: Canvas, window: runtime })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  const pending = createWorldRenderer({ canvas });
+  assert.equal(createWorldRenderer({ canvas }), pending);
+  assert.equal(tasks.length, 1);
+  canvas.isConnected = false;
+  tasks[0]!(0);
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(canvas.attempts, 0);
+  canvas.checkListeners(0);
+});

@@ -3,6 +3,7 @@
 import { receiveCloudLight } from "./wilds-cloud-light";
 import { useEffect } from "react";
 import * as THREE from "three";
+import { loadWildsSurfaceImage } from "./wilds-surface-image";
 import { wildsReliefGLSL } from "./wilds-natural-form";
 
 // One mipmapped asset for the entire world. Loading never suspends gameplay.
@@ -29,28 +30,16 @@ function getRockTexture() {
   return texture;
 }
 
-async function loadRockTexture(target: THREE.Texture) {
-  let loaded: THREE.Texture | undefined;
-  try {
-    loaded = await new THREE.TextureLoader().loadAsync("/textures/wilds-limestone.webp");
-    target.dispose();
-    target.image = loaded.image;
-    void (loaded.image as HTMLImageElement).decode?.().catch(() => undefined);
-    target.needsUpdate = true;
-  } catch { /* The neutral mapped fallback remains usable offline. */ }
-  finally { loaded?.dispose(); }
-}
-
 export function prepareWildsRockMap() {
   const texture = getRockTexture();
-  loading ??= loadRockTexture(texture);
+  loading ??= loadWildsSurfaceImage("limestone", texture);
   return loading.then(() => texture);
 }
 
 export function useWildsRockTexture() {
   const texture = getRockTexture();
   useEffect(() => {
-    loading ??= loadRockTexture(texture);
+    loading ??= loadWildsSurfaceImage("limestone", texture);
   }, [texture]);
   return texture;
 }

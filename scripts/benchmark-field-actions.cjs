@@ -116,14 +116,15 @@ async function run(browser, material, fixture, port) {
 async function main() {
   const browser = await chromium.launch({channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist"]});
   try {
-    if (process.argv.includes("--repeat-timber")) {
-      // Complement the first pair by alternating order. Each run imports
-      // the same exact inventory into a new, independent browser context.
-      for (const port of [3271,3272,3272,3271]) await run(browser,"timber","wood",port);
-      return;
-    }
+    const timberOnly = process.argv.includes("--repeat-timber");
+    const otherMaterials = process.argv.includes("--repeat-stone-hay");
     for (const [material, fixture] of [["timber","wood"],["stone","stone"],["hay","hay"]]) {
-      const ports = process.argv.includes("--compare") ? (material === "stone" ? [3271,3272] : [3272,3271]) : [3271];
+      if ((timberOnly && material !== "timber") || (otherMaterials && material === "timber")) continue;
+      // Complement --compare with two more independent pairs per material.
+      // Reverse the first pair's order, then restore it for the last pair.
+      const [first, second] = material === "stone" ? [3271,3272] : [3272,3271];
+      const ports = timberOnly || otherMaterials ? [second, first, first, second]
+        : process.argv.includes("--compare") ? [first, second] : [3271];
       for (const port of ports) await run(browser, material, fixture, port);
     }
   } finally { await browser.close(); }

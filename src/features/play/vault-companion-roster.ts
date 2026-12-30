@@ -44,6 +44,17 @@ function rosterSource(asset: PortableCardAsset, conditions: VaultCompanionRoster
   return { history, condition, retired };
 }
 
+// Both membership readers consult only the dead flag on transient
+// conditions. Always run the existing readers against the actual inventory
+// on card changes. Work, fatigue and XP still feed every displayed entry.
+const allAlive: PlayState["adventureConditions"] = Object.freeze({});
+export function rosterLifeConditions(conditions: PlayState["adventureConditions"]) {
+  for (const id in conditions) {
+    if (conditions[id]?.life === "dead") return conditions;
+  }
+  return allAlive;
+}
+
 // The command needs only order and membership until the drawer opens.
 // Level, bond and the selected ID can change without invalidating this index.
 export function indexVaultCompanions(inventory: VaultCompanionRosterInput["inventory"], conditions: VaultCompanionRosterInput["cardConditions"]) {

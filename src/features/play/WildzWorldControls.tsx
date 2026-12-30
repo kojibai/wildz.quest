@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
 import { newestTrailAddition } from "./trail-card-index";
 import { Flame, Mountain } from "lucide-react";
 import { TrailTalkShortcut } from "./TrailTalkShortcut";
@@ -13,9 +13,9 @@ import type { PlayState, WildsInput } from "./game-state";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsAudioCue } from "./wilds-audio";
 import { canRestoreFocus } from "./focus-recovery";
-import { indexVaultCompanions, projectVaultCompanionRoster } from "./vault-companion-roster";
+import { indexVaultCompanions, projectVaultCompanionRoster, rosterLifeConditions } from "./vault-companion-roster";
 import { WildsCommandDock, type WildsCommandItem, type WildsCommandKey } from "./WildsCommandDock";
-import { WildsCompanionCommand } from "./WildsCompanionCommand";
+import { WildsCompanionCommand as CompanionCommand } from "./WildsCompanionCommand";
 import { WildzCreatureDrawer } from "./WildzCreatureDrawer";
 import { WildzDpad } from "./WildzDpad";
 import type { WildsMovementMode } from "./wilds-movement";
@@ -37,6 +37,8 @@ import { WildsPlayerActionPad, type WildsPlayerHand, type WildsPlayerHandIntent 
 
 const ignore = () => {};
 const DEFAULT_VERTICAL_READOUT = { layer: "ground", value: 0, safeMin: 0, safeMax: 0, blockerId: null } as const;
+
+const WildsCompanionCommand = memo(CompanionCommand);
 
 function useStableEvent<Arguments extends unknown[]>(handler: (...args: Arguments) => void) {
   const handlerRef = useRef(handler);
@@ -207,6 +209,9 @@ export function WildzWorldControls({
   const rest = useStableEvent(onRest);
   const drawerOriginRef = useRef<HTMLElement | null>(null);
   const companionCommandRef = useRef<HTMLButtonElement | null>(null);
+  const commandReady = useCallback((button: HTMLButtonElement | null) => {
+    companionCommandRef.current = button;
+  }, []);
   const drawerFocusFrameRef = useRef<number | null>(null);
   const previousDrawerSnapRef = useRef<"closed" | "preview" | "expanded">("closed");
   const padDirection = useRef({x:0,z:0});
@@ -322,7 +327,8 @@ export function WildzWorldControls({
   useEffect(() => {
     stopVerticalIntent();
   }, [gestureCancelSignal, stopVerticalIntent]);
-  const { members, carousel } = useMemo(() => indexVaultCompanions(nearbyCards, cardConditions), [nearbyCards, cardConditions]);
+  const lifeConditions = useMemo(() => rosterLifeConditions(cardConditions), [cardConditions]);
+  const { members, carousel } = useMemo(() => indexVaultCompanions(nearbyCards, lifeConditions), [nearbyCards, lifeConditions]);
   const activeId = activeCard?.id ?? null;
   const selection = useMemo(() => carousel(activeId), [carousel, activeId]);
   const arrival = useRosterArrival(nearbyCards, clearRosterArrival);
@@ -528,7 +534,7 @@ export function WildzWorldControls({
           carousel={selection}
           cancelSignal={gestureCancelSignal}
           entries={companionRoster}
-          onCommandButtonReady={(button) => { companionCommandRef.current = button; }}
+          onCommandButtonReady={commandReady}
           onRequestDrawer={handleRequestDrawer}
           onTrainCharacter={handleTrainCharacter}
           onRecoverCharacter={handleRest}
