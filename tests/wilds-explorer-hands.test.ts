@@ -74,3 +74,28 @@ test("hand anatomy is stable for identity aliases and varies with the explorer",
   assert.notDeepEqual(original.getAttribute("position").array, other.getAttribute("position").array);
   for (const geometry of [original, alias, other]) geometry.dispose();
 });
+
+test("the closed fist folds all four fingertips back toward the palm and opposes the thumb", () => {
+  const anatomy=projectWildsExplorerAnatomy("alder");
+  for(const side of [-1,1] as const){
+    const hand=createWildsExplorerHand(anatomy,"#b97856",side);
+    const base=hand.getAttribute("position");
+    const [grasp,fist]=hand.morphAttributes.position!;
+    assert.equal(fist.count,base.count);
+    assert.ok([...hand.morphAttributes.normal![1].array].every(Number.isFinite));
+    assert.equal(hand.morphAttributes.normal![1].count,base.count);
+    const digits=hand.userData.digits as {name:string;tip:number[]}[];
+    for(const {name,tip} of digits){
+      let i=0;
+      while(i<base.count && Math.hypot(base.getX(i)-tip[0],base.getY(i)-tip[1],base.getZ(i)-tip[2])>1e-6)i++;
+      assert.ok(i<base.count);
+      if(name==="thumb") {
+        assert.ok(Math.abs(fist.getX(i))<Math.abs(grasp.getX(i)));
+      } else {
+        assert.ok(fist.getY(i)>grasp.getY(i)+.035);
+        assert.ok(fist.getZ(i)>.016 && fist.getZ(i)<.07);
+      }
+    }
+    hand.dispose();
+  }
+});

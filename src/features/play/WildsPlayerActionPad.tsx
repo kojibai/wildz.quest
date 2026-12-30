@@ -167,13 +167,15 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   };
   const pointerFinish = useRef(finishPointer);
   pointerFinish.current = finishPointer;
+  const latestStop=useRef(stop);
+  latestStop.current=stop;
   useEffect(() => {
-    stop();
-    return stop;
+    latestStop.current();
+    return () => latestStop.current();
     // Input cleanup must use the latest callback without cancelling on every game render.
   }, [enabled, cancelSignal,equipment?.mode,equipment?.hand,equipment?.id]);
   useEffect(() => {
-    const cancel = () => stop();
+    const cancel = () => latestStop.current();
     const release = (event: PointerEvent) => { pointerMove.current(event); pointerFinish.current(event.pointerId, false); };
     const cancelPointer = (event: PointerEvent) => pointerFinish.current(event.pointerId, true);
     const recoverMouse = (event: PointerEvent) => {
@@ -186,7 +188,7 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     document.addEventListener('pointercancel', cancelPointer, true);
     document.addEventListener('pointermove', recoverMouse, true);
     return () => {
-      stop();
+      cancel();
       window.removeEventListener('blur', cancel);
       document.removeEventListener('visibilitychange', cancel);
       document.removeEventListener('pointerup', release, true);

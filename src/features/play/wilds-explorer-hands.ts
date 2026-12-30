@@ -78,6 +78,36 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   const palmPoints = remote ? palm.filter((_, index) => index !== 1) : palm;
   const selectedPalmRadii = remote ? palmRadii.filter((_, index) => index !== 1) : palmRadii;
   tube(palmPoints, selectedPalmRadii, remote ? 6 : 8, .46, true);
+  // Author the closed hand once in bind space. Rotate each phalanx around
+  // its own joint, including the cap and nail, without adding draw calls.
+  const fist = remote ? undefined : positions.slice();
+  function fold(points:Point[], start:number, index:number) {
+    if (!fist) return;
+    const thumb=index===4;
+    const center=new THREE.Vector3(...points[0]);
+    const axis=new THREE.Vector3(thumb ? -.5 : -1,0,thumb ? .86 : 0).normalize();
+    const offset=new THREE.Vector3();
+    const angles=thumb ? [0,.42,.85,1.13,1.16,1.16] : [0,1.03+index*.055,2.26,2.91,3.02,3.02];
+    function rotate(vertex:number, origin:Point, angle:number) {
+      offset.set(positions[vertex]*side-origin[0],positions[vertex+1]-origin[1],positions[vertex+2]-origin[2]);
+      offset.applyAxisAngle(axis,angle).add(center);
+      fist![vertex]=offset.x*side;
+      fist![vertex+1]=offset.y;
+      fist![vertex+2]=offset.z;
+    }
+    for(let i=0;i<points.length;i++){
+      const point=points[i];
+      if(i) {
+        const prev=points[i-1];
+        center.add(offset.set(point[0]-prev[0],point[1]-prev[1],point[2]-prev[2]).applyAxisAngle(axis,angles[i]));
+      }
+      const bend=(angles[i]+(angles[i+1]??angles[i]))*.5;
+      for(let j=0;j<6;j++)rotate(start+(6*i+j)*3,point,bend);
+      if(i===0) rotate(start+36*3,point,0);
+      if(i===5) rotate(start+37*3,point,bend);
+      if(i===3) for(let j=0;j<6;j++)rotate(start+(38+j)*3,point,angles[4]);
+    }
+  }
   const fingers = [
     { name: "index", x: -.034, y: -.054, length: .092, radius: .011 },
     { name: "middle", x: -.011, y: -.062, length: .102, radius: .0115 },
@@ -93,17 +123,21 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
     ]);
     const radii = [1, 1.02, .9, .74, .54, .18].map(radius => radius * finger.radius * width);
     const selected = remote ? points.filter((_, i) => i !== 1) : points;
+    const start=positions.length;
     tube(selected, remote ? radii.filter((_, i) => i !== 1) : radii, remote ? 4 : 6, .88);
     nail(points.slice(0,-1), radii[3], radii[4], .88);
+    fold(points,start,index);
     digits.push({ name: finger.name, base: [points[0][0] * side, points[0][1], points[0][2]],
       tip: [points[5][0] * side, points[5][1], points[5][2]] });
   }
   const thumb: Point[] = [[-.029,-.016,.005],[-.055,-.043,.013],[-.063,-.061,.022],[-.062,-.077,.032],[-.055,-.085,.039],[-.053,-.089,.041]]
     .map(([x,y,z]) => [x * width, y * length, z * curl] as Point);
   const thumbRadii = [.015,.013,.011,.008,.0045,.0013];
+  const thumbStart=positions.length;
   tube(remote ? thumb.filter((_, i) => i !== 1) : thumb,
     remote ? thumbRadii.filter((_, i) => i !== 1) : thumbRadii, remote ? 4 : 6, .86);
   nail(thumb.slice(0,-1), thumbRadii[3], thumbRadii[4], .86);
+  fold(thumb,thumbStart,4);
   digits.push({ name: "thumb", base: [thumb[0][0] * side, thumb[0][1], thumb[0][2]],
     tip: [thumb[5][0] * side, thumb[5][1], thumb[5][2]] });
   const geometry = new THREE.BufferGeometry();
@@ -111,14 +145,21 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals(); geometry.computeBoundingSphere();
-  if (!remote) {
+  if (fist) {
     const grasp = geometry.getAttribute("position").clone();
     for (let i = 0; i < grasp.count; i++) {
       const bend = THREE.MathUtils.smoothstep(-grasp.getY(i), .058, .16);
       grasp.setY(i, grasp.getY(i) + bend * .043);
       grasp.setZ(i, grasp.getZ(i) + bend * .057);
     }
-    geometry.morphAttributes.position = [grasp];
+    const closed=new THREE.Float32BufferAttribute(fist,3);
+    geometry.morphAttributes.position = [grasp,closed];
+    const surface=new THREE.BufferGeometry();
+    surface.setIndex(geometry.index);
+    surface.setAttribute("position",closed);
+    surface.computeVertexNormals();
+    geometry.morphAttributes.normal=[geometry.getAttribute("normal"),surface.getAttribute("normal")];
+    surface.dispose();
   }
   geometry.userData.digits = digits;
   return geometry;

@@ -732,7 +732,7 @@ export function WildsExplorer({
     }
     if (spine.current) {
       // Banking the pitched root feeds roll back into the next frame's steering yaw.
-      spine.current.rotation.y = grounded ? -load.armSwing * (.20 + .058 * effort) * armFreedom - load.turn * .39 - toolDrive * .19 : swim.bank * wet + strokeTwist;
+      spine.current.rotation.y = grounded ? -load.armSwing * (.20 + .058 * effort) * armFreedom - load.turn * .39 + toolDrive * .22 : swim.bank * wet + strokeTwist;
       spine.current.position.x = ledgePose ? 0 : counter * .020;
       spine.current.position.y = ledgePose?.spineY ?? (.92 - launch * .064 - stop.sink * .86 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
       spine.current.position.z = ledgePose?.spineZ ?? 0;
@@ -1011,6 +1011,18 @@ export function WildsExplorer({
       writeWildsWalkingShoulder(rightShoulder.current.position, 1, swing, counter, shoulderTravel * (1 - rightPose.weight));
       rightShoulder.current.rotation.y = grounded ? THREE.MathUtils.lerp(-.04 + swing * .13, rightPose.yaw, rightPose.weight) : swim.rightArm.yaw * wet * (1 - rightPose.weight);
     }
+    // Let the loaded clavicle advance with the hand. Keep the support
+    // shoulder back so a cross still reads while the legs are running.
+    if (grounded && !aiming && !gather && !sleeping && !ledge && leftShoulder.current && rightShoulder.current) {
+      const left=leftShoulder.current.position,right=rightShoulder.current.position;
+      const reachLeft=leftPose.weight*motion, reachRight=rightPose.weight*motion;
+      left.z += .022*reachRight*(1-reachLeft)-.057*reachLeft;
+      right.z += .022*reachLeft*(1-reachRight)-.057*reachRight;
+      left.y += .024*reachLeft;
+      right.y += .024*reachRight;
+      left.x += .018*reachLeft;
+      right.x -= .018*reachRight;
+    }
     if (wet && !aiming) {
       // Reach along the pitched torso without rotating the camera or the
       // traversal frame. A hand action can take either arm independently.
@@ -1105,11 +1117,27 @@ export function WildsExplorer({
     }
     writeExplorerFruitGrip(leftWrist.current, leftFruit.current, leftAction?.gather, leftPose.weight);
     writeExplorerFruitGrip(rightWrist.current, rightFruit.current, rightAction?.gather, rightPose.weight);
+    const leftCurl=leftWrist.current?.morphTargetInfluences;
+    const rightCurl=rightWrist.current?.morphTargetInfluences;
+    if (leftCurl && leftCurl.length>1) leftCurl[1]=0;
+    if (rightCurl && rightCurl.length>1) rightCurl[1]=0;
     if (!ledge && !sleeping) {
       const leftGrip = leftWrist.current?.morphTargetInfluences;
       const rightGrip = rightWrist.current?.morphTargetInfluences;
       if (leftGrip && !leftAction?.gather) leftGrip[0] = heldCreationEquipment?.hand === "left" ? .78 : leftPose.weight * leftPose.grip;
       if (rightGrip && !rightAction?.gather) rightGrip[0] = heldCreationEquipment?.hand === "right" ? .78 : calling ? reach.current * .59 : rightPose.weight * rightPose.grip;
+      // The rounded equipment grip and the closed fist are distinct shapes.
+      // During running, relax the fingers a little on each backswing.
+      if (leftGrip && leftGrip.length>1 && !leftAction?.gather && !handLight && heldCreationEquipment?.hand!=="left") {
+        const punch=leftAction?.intent==="strike" && !leftAction.kick;
+        if (punch) leftGrip[0]=0;
+        leftGrip[1]=(punch ? leftPose.weight : 0) + pump*(.32+.08*swing)*(1-leftPose.weight);
+      }
+      if (rightGrip && rightGrip.length>1 && !rightAction?.gather && !calling && heldCreationEquipment?.hand!=="right") {
+        const punch=rightAction?.intent==="strike" && !rightAction.kick;
+        if (punch) rightGrip[0]=0;
+        rightGrip[1]=(punch ? rightPose.weight : 0) + pump*(.32-.08*swing)*(1-rightPose.weight);
+      }
     }
     if (ledge && ledgePose && torso) {
       prepareWildsExplorerLedgeHands(ledgePose, torso, ledge.heading);

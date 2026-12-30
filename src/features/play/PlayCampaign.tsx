@@ -4480,7 +4480,7 @@ export function PlayCampaign({
     if(!result.ok)showWorldFeedback(result.reason);
     return result.ok;
   };
-  const usePlayerHand = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent, jumpKick=false) => {
+  const performPlayerHandAction = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent, jumpKick=false) => {
     const controls=equipmentControlsRef.current;
     if(intent==='cancel'){equipmentGestureGeneration.current++;clearWildsEquipmentControlState(controls);return;}
     if(intent==='release-aim'){controls.aiming=false;return;}
@@ -6191,13 +6191,13 @@ export function PlayCampaign({
               onJumpKick={hand => {
                 const vertical = verticalTraversalRef.current;
                 if (!heldCreationEquipment && !vertical.ledge && !vertical.passiveFall && vertical.jumpVelocity!==undefined)
-                  usePlayerHand(hand,"strike",true);
+                  performPlayerHandAction(hand,"strike",true);
               }}
               onHandGuide={(hand,guide) => {
                 if (canUseWorldStage() && !state.battle && !verticalTraversalRef.current.ledge && !heldCreationEquipment)
                   guideWildsHand(handActionsRef.current,hand,guide);
               }}
-              onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
+              onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:performPlayerHandAction}
               onOpenCreation={() => openWorldCreationPanel()}
               onOpenCrew={() => { if (canUseWorldStage()) setRequestedCommand("crew"); }}
               onBeginConstruction={()=>selectLivingBuildPiece(continuousBuilder.kind)}
