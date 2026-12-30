@@ -83,7 +83,7 @@ import { worldMasteryAward, type WorldMasteryVerb } from "./world-progression";
 import { addWildsTrailResourceUnits, isWildsTrailResourceBalance, restoreWildsTrailResourceBalance, WILDS_EXPEDITION_SPARK_REWARD } from "./wilds-trail-resources";
 import {createWildsExplorerProgress,restoreWildsExplorerProgress,projectWildsExplorerProgress,type WildsExplorerProgress} from "./wilds-explorer-progression";
 import { validateRiftGrant, type RiftTravelGrant } from "./wilds-rift-travel";
-import { movementScale, WILDS_FOOT_PACE, type WildsMovementMode } from "./wilds-movement";
+import { movementScale, padFootDistance, WILDS_FOOT_PACE, type WildsMovementMode } from "./wilds-movement";
 import { resolveWildsLedgeLanding, type WildsLedgeLandingInput } from './wilds-ledge-landing';
 import { resolveWildsGroundMovement, type WildsAdditionalGroundSupport, type WildsGroundElevationAt } from "./wilds-grounded-movement";
 import type { WildsBuildSceneryFootprint } from './wilds-build-scenery';
@@ -149,7 +149,7 @@ export type GameAction = "explore" | "train" | "mission";
 export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
   | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; onFoot?: boolean; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; onFoot?: boolean; padMs?: number; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
   | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection; verticalWorldY?: number }
   | ({ type: 'climb-ledge' } & WildsLedgeLandingInput)
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
@@ -3071,6 +3071,11 @@ function movePlayer(
 // Only the requested distance changes. Collision still determines travel.
 function vectorStep(input: Extract<WildsInput, {type: "move-vector"}>) {
   const mode = input.mode === "run" ? "run" : "walk";
+  if (input.onFoot && input.padMs !== undefined && !input.crouched) {
+    // Both terrain and site solvers apply stick magnitude once below.
+    const radius = Math.min(1, Math.hypot(input.x, input.z));
+    return radius >= .08 ? padFootDistance(radius, input.padMs, mode) / radius : 0;
+  }
   return input.onFoot ? WILDS_FOOT_PACE[mode].step : worldBounds.analogStep * movementScale(mode);
 }
 

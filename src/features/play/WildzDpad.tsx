@@ -2,10 +2,10 @@
 
 import { Icons } from "@/components/icons";
 import type { WildsInput } from "./game-state";
-import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
+import { WILDS_MOVEMENT_REPEAT_MS, WILDS_PAD_WALK, cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type MutableRefObject, type RefObject } from "react";
 
-export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label, worldKeys = false }: {
+export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label, analogFoot = false, worldKeys = false }: {
   cameraHeadingRef: RefObject<number>;
   steeringRef?: MutableRefObject<boolean>;
   movementMode: WildsMovementMode;
@@ -13,6 +13,7 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
   cancelSignal?: number;
   label?: string;
   worldKeys?: boolean;
+  analogFoot?: boolean;
 }) {
   const vector = useRef({ x: 0, z: 0 });
   const dragging = useRef(false);
@@ -25,15 +26,33 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
   const gestureRevisionRef = useRef(0);
   const input = useRef(onInput);
   const mode = useRef(movementMode);
+  const analog = useRef(analogFoot);
+  const lastSample = useRef<number | null>(null);
+  const ownerType = useRef("");
   const knobRef = useRef<HTMLElement>(null);
 
   input.current = onInput;
   mode.current = movementMode;
+  analog.current = analogFoot;
 
   const emitMovement = useCallback((next = vector.current, sampledAt = performance.now(), turning = false) => {
-    if (Math.hypot(next.x, next.z) < 0.08) return;
+    const radius = Math.hypot(next.x, next.z);
+    if (radius < .08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
     const immediate = !dragging.current || nextEmissionRef.current === null || turning;
+    if (dragging.current && analog.current) {
+      // Spend elapsed display time once. A pointer event storm must never
+      // add steps. Limit sustained work on 120/144 Hz displays to ~60 Hz.
+      const elapsed = lastSample.current === null ? 1000 / 60 : sampledAt - lastSample.current;
+      if (elapsed <= 0) return;
+      lastSample.current = sampledAt;
+      nextEmissionRef.current = sampledAt + 12;
+      lastDriven.current = next;
+      input.current({type:"move-vector", x:relative.x, z:relative.z, padMs:Math.min(WILDS_MOVEMENT_REPEAT_MS, elapsed),
+        mode:radius > WILDS_PAD_WALK ? "run" : "walk"}, immediate);
+      return;
+    }
+    lastSample.current = null;
     if (dragging.current) {
       nextEmissionRef.current = nextWildsMovementDeadline(nextEmissionRef.current, sampledAt);
       lastDriven.current = next;
@@ -47,6 +66,8 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
     dragging.current = false;
     if (steeringRef) steeringRef.current = false;
     activePointerIdRef.current = null;
+    ownerType.current = "";
+    lastSample.current = null;
     captureTargetRef.current = null;
     boundsRef.current = null;
     gestureRevisionRef.current++;
@@ -96,9 +117,18 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
 
   const steer = useCallback((event: { clientX: number; clientY: number }) => {
     const next = update(event);
+    if (analog.current && Math.hypot(next.x, next.z) < .08) {
+      lastDriven.current = null;
+      lastSample.current = performance.now();
+      return;
+    }
     const deadline = nextEmissionRef.current;
     const now = performance.now();
-    if (deadline === null || canStepOnJoystickTurn(lastDriven.current, next, deadline, now)) {
+    if (analog.current && !lastDriven.current && lastSample.current !== null) {
+      lastSample.current = Math.max(now - 1000 / 60, lastSample.current);
+    }
+    if (deadline === null || (analog.current ? !lastDriven.current && now >= deadline
+      : canStepOnJoystickTurn(lastDriven.current, next, deadline, now))) {
       emitMovement(next, now, true);
     }
   }, [emitMovement, update]);
@@ -107,6 +137,9 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
     const stop = () => reset();
     const finishPointer = (event: PointerEvent) => {
       if (activePointerIdRef.current === event.pointerId) reset();
+    };
+    const endTouches = (event: TouchEvent) => {
+      if (ownerType.current === "touch" && !event.touches.length) reset();
     };
     const movePointer = (event: PointerEvent) => {
       if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;
@@ -117,12 +150,19 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
     };
     // Capture-phase document listeners survive a failed pointer capture and an
     // outside release, even when another overlay consumes the event.
+    // Safari may end a touch or freeze a page without a final pointerup.
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("touchend", endTouches, true);
+    window.addEventListener("touchcancel", endTouches, true);
     document.addEventListener("pointerup", finishPointer, true);
     document.addEventListener("pointercancel", finishPointer, true);
     document.addEventListener("pointermove", movePointer, true);
     window.addEventListener("blur", stop);
     document.addEventListener("visibilitychange", stop);
     return () => {
+      window.removeEventListener("pagehide", stop);
+      window.removeEventListener("touchend", endTouches, true);
+      window.removeEventListener("touchcancel", endTouches, true);
       document.removeEventListener("pointerup", finishPointer, true);
       document.removeEventListener("pointercancel", finishPointer, true);
       document.removeEventListener("pointermove", movePointer, true);
@@ -139,7 +179,7 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
 
   return (
     <button
-      aria-label={label || `Movement trackpad. ${movementMode === "run" ? "Running" : "Walking"}. Hold and drag in any direction to travel.`}
+      aria-label={label || (analogFoot ? "Movement trackpad. Drag farther to walk, jog, run or sprint. Release to stop." : `Movement trackpad. ${movementMode === "run" ? "Running" : "Walking"}. Hold and drag in any direction to travel.`)}
       data-world-keys={worldKeys || undefined}
       onKeyDown={worldKeys ? undefined : event => {
         const directions: Record<string,{x:number;z:number}> = {
@@ -156,7 +196,12 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
       onLostPointerCapture={release}
       onPointerCancel={release}
       onPointerDown={(event) => {
-        if (event.button !== 0 || activePointerIdRef.current !== null) return;
+        if (event.button !== 0) return;
+        if (activePointerIdRef.current !== null) {
+          if (!event.isPrimary || event.pointerType !== ownerType.current) return;
+          reset();
+        }
+        ownerType.current = event.pointerType;
         event.preventDefault();
         activePointerIdRef.current = event.pointerId;
         captureTargetRef.current = event.currentTarget;
@@ -165,11 +210,11 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
         // Set both before input can synchronously cancel or replace it.
         event.currentTarget.ariaPressed = "true";
         dragging.current = true;
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* document fallback */ }
         const next = update(event);
         emitMovement(next);
         if (activePointerIdRef.current !== event.pointerId) return;
         startRepeat();
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
       }}
       onPointerMove={(event) => {
         if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;

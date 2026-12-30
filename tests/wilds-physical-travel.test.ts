@@ -82,3 +82,25 @@ test("startup slices resume when scheduler continuations work, throw or reject",
     assert.equal(calls,1);
   }
 });
+
+test("analog foot travel is continuous and matches real distances on all headings and frame rates", () => {
+  const state = {...initialPlayState, player:{x:0,z:0}};
+  const walk = WILDS_FOOT_PACE.walk.step / .045;
+  const run = WILDS_FOOT_PACE.run.step / .045;
+  for (const [r,speed] of [[.07,0],[.25,walk],[.5,(walk+run)/2],[.75,run],[1,15*.44704],[1.5,15*.44704]]) {
+    for (const hz of [30,60,90,120,144]) for (const [dx,dz] of [[0,-1],[.6,.8],[-1,0]]) {
+      const next = applyWildsInput(state,{type:"move-vector",mode:r>.25?"run":"walk",x:r*dx,z:r*dz,onFoot:true,padMs:1000/hz});
+      // The world stores each axis to six decimal places.
+      assert.equal(next.player.x, Math.round(dx * speed / hz * 1e6) / 1e6 || 0);
+      assert.equal(next.player.z, Math.round(dz * speed / hz * 1e6) / 1e6 || 0);
+    }
+  }
+  let prior = 0;
+  for(let i=81; i<=1000; i++){
+    const next = applyWildsInput(state,{type:"move-vector",mode:i>250?"run":"walk",x:i/1000,z:0,onFoot:true,padMs:16});
+    assert.ok(next.player.x>prior && next.player.x-prior<.0003);
+    prior=next.player.x;
+  }
+  const tired = applyWildsInput({...state,energy:10,playerBreaths:undefined},{type:"move-vector",mode:"run",x:1,z:0,onFoot:true,padMs:45});
+  assert.ok(Math.abs(tired.player.x-WILDS_FOOT_PACE.walk.step)<1e-6);
+});

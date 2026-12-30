@@ -21,6 +21,7 @@ export function createWildsPresenceMotion() {
     landing: createWildsLandingContact(),
     steeringRef: { current: false },
     flightStickStep: false,
+    padMs: 0,
     crouched: false,
     slide: 0,
     contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,

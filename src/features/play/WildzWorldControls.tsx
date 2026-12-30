@@ -457,6 +457,7 @@ export function WildzWorldControls({
         </div>
         <WildzDpad
           worldKeys
+          analogFoot={aerialMode === "ground" && aquaticPresentation?.mode !== "swim" && !crouched && !ledgeStage}
           cameraHeadingRef={cameraHeadingRef}
           steeringRef={steeringRef}
           cancelSignal={gestureCancelSignal}

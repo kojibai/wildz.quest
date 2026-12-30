@@ -19,6 +19,21 @@ export const WILDS_FOOT_PACE = {
   run: footPace(1.6, .525, 5.2)
 } as const;
 
+// Fractions of the usable pad radius. Keep a precise approach near the
+// centre, then blend from the authored walk through a jog to the full run.
+export const WILDS_PAD_WALK = .25;
+export const WILDS_PAD_SPRINT_STEP = 15 * .44704 * WILDS_MOVEMENT_REPEAT_MS / 1000;
+export function padFootDistance(radius: number, elapsedMs: number, mode: WildsMovementMode) {
+  if (!Number.isFinite(radius) || !Number.isFinite(elapsedMs) || radius < .08 || elapsedMs <= 0) return 0;
+  const walk = WILDS_FOOT_PACE.walk.step;
+  const step = radius <= WILDS_PAD_WALK
+    ? walk * (radius - .08) / (WILDS_PAD_WALK - .08)
+    : mode === "walk" ? walk
+    : radius <= .75 ? walk + (WILDS_FOOT_PACE.run.step - walk) * (radius - WILDS_PAD_WALK) * 2
+    : WILDS_FOOT_PACE.run.step + (WILDS_PAD_SPRINT_STEP - WILDS_FOOT_PACE.run.step) * (Math.min(1, radius) - .75) * 4;
+  return step * Math.min(1, elapsedMs / WILDS_MOVEMENT_REPEAT_MS);
+}
+
 export function movementScale(mode: WildsMovementMode) {
   return mode === "run" ? 1.25 : 1;
 }

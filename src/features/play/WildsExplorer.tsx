@@ -541,7 +541,7 @@ export function WildsExplorer({
         bodyLoad.current.turn = 0;
       }
       if (!remote) {
-        recordWildsExplorerStep(groundGait, distance, now, running);
+        recordWildsExplorerStep(groundGait, distance, now, running, presenceMotion?.padMs);
         if (aerialStateRef && aerialStateRef.current.mode !== "ground") {
           // Only accepted travel starts the lean. A held stick sustains it
           // between commits. Keyboard steps have no pointer release signal.
@@ -607,6 +607,7 @@ export function WildsExplorer({
     const stance = load.crouch;
     // The feet follow accepted travel immediately. The torso carries the previous
     // load into the first moment of braking, then settles independently.
+    const runMix = remote ? Number(running) : groundGait.runMix;
     const braking = Math.max(0, load.drive - drive) * motion;
     load.drive = THREE.MathUtils.damp(load.drive, drive, 14, dt);
     load.turn *= Math.exp(-13 * dt);
@@ -619,7 +620,7 @@ export function WildsExplorer({
       if (field && presenceMotion) writeWildsWaterContacts(field, presenceMotion.contact, now, motion);
       if (field) writeWildsExplorerDisturbance(field, vertical.worldY,
         swimming ? vertical.safeMax - vertical.offset : undefined,
-        facing.current, swimming ? swim.thrust : Math.max(compression, load.drive * (running ? 1 : .64) * (1 - stance * .75)), motion);
+        facing.current, swimming ? swim.thrust : Math.max(compression, load.drive * (.64 + .36 * runMix) * (1 - stance * .75)), motion);
     }
     // Keep the weight transfer continuous across control ticks. Only the rig
     // settles on release. Facing, body position and input remain immediate.
@@ -646,8 +647,8 @@ export function WildsExplorer({
     load.lateral = motion ? THREE.MathUtils.damp(load.lateral, -sway, 32, dt) : 0;
     load.bounce = motion ? THREE.MathUtils.damp(load.bounce, remote ? Math.abs(legTravel) : sway * sway, 34, dt) : 0;
     const armFreedom = (1 - stance * .52) * (1 - slide);
-    const swing = load.armSwing * (running ? .76 : .48) * armFreedom;
-    const forearmSwing = load.forearmSwing * (running ? .63 : .42) * armFreedom;
+    const swing = load.armSwing * (.48 + .28 * runMix) * armFreedom;
+    const forearmSwing = load.forearmSwing * (.42 + .21 * runMix) * armFreedom;
     // A settled explorer gradually shifts weight between planted boots.
     // Use the character-specific blink offset so bodies do not move in unison.
     const canShift = grounded && !remote && !firstPerson && !slide && !wet && motion;
@@ -656,7 +657,7 @@ export function WildsExplorer({
     const personalTime = firstPerson ? elapsed : elapsed + blinkProfile.phaseMs * .001;
     const restShift = idle ? .38 * idle * Math.sin(personalTime * .82 + .42 * Math.sin(personalTime * .49)) : 0;
     const counter = load.lateral + restShift;
-    const elbowRest = .095 + (running ? load.drive * .37 : load.drive * .096) * motion;
+    const elbowRest = .095 + (load.drive * (.096 + .274 * runMix)) * motion;
     const looseArm = grounded ? Math.sin(personalTime * 1.42) * .021 * (1 - load.drive) * motion : 0;
     const equipmentControl=equipmentControlsRef?.current;
     const aiming=!sleeping&&!ledge&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||now-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
@@ -702,7 +703,7 @@ export function WildsExplorer({
     writeWildsExplorerOrientation(root.current.rotation, sleepPose?.heading ?? facing.current, nextPitch, gather ? 1 - Math.exp(-22 * dt) : turnBlend);
     root.current.position.x = sleepPose?.position[0] ?? 0;
     root.current.position.z = sleepPose?.position[2] ?? 0;
-    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : load.bounce * (running ? .031 : .016) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
+    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : load.bounce * (.016 + .015 * runMix) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
     if (wet) {
       swimPivot.set(0, .72, 0).applyEuler(root.current.rotation).multiplyScalar(root.current.scale.x * wet);
       root.current.position.sub(swimPivot);
@@ -727,7 +728,7 @@ export function WildsExplorer({
       spine.current.position.x = ledgePose ? 0 : counter * .020;
       spine.current.position.y = ledgePose?.spineY ?? (.92 - launch * .064 - stop.sink * .86 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
       spine.current.position.z = ledgePose?.spineZ ?? 0;
-      spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (running ? .125 : .055) + braking * .105 - stop.sink * 1.55 - incline * .25 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) - .14 * launch
+      spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (.055 + .07 * runMix) + braking * .105 - stop.sink * 1.55 - incline * .25 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) - .14 * launch
           : airborne ? motion * THREE.MathUtils.clamp(verticalVelocity * .035, -.12, .09) : 0);
       spine.current.rotation.z = ledgePose ? -ledgePose.lean : grounded ? -counter * .041 + load.turn * motion + looseArm * .33 : bankFlight * 1.38;
       spine.current.scale.y = sleeping || ledgePose ? 1 : 1 + breath;
@@ -807,7 +808,7 @@ export function WildsExplorer({
         writeWildsStance(support, x, z, floor, heading, scale, reach, sway, walking && moving && !stanceTarget && !gather);
         const leftReach = support.left, rightReach = support.right;
         const extension = Math.max(Math.abs(leftReach), Math.abs(rightReach));
-        const clearance = ((running ? .16 : .106) + Math.max(0, incline) * .07) * (1 - stance * .48);
+        const clearance = ((.106 + .054 * runMix) + Math.max(0, incline) * .07) * (1 - stance * .48);
         // Sway changes sign at double support. The new load-bearing boot
         // drives presentation only. Wildlife still hears actual travelled distance.
         if (onBootPlant && moving && motion && Math.abs(sway) > .025) {

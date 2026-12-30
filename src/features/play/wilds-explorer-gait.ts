@@ -1,14 +1,14 @@
-import { WILDS_FOOT_PACE, WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
+import { WILDS_FOOT_PACE, WILDS_PAD_SPRINT_STEP, WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
 
 const PLANT_MS = 16;
 
 export type WildsExplorerGaitPose = { stride: number; footPlant: number; moving: boolean; weight: number; sway: number };
 
 export function createWildsExplorerGait() {
-  return { phase: 0, onset: false, running: false, pending: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
+  return { phase: 0, onset: false, running: false, runMix: 0, pending: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
 }
 
-export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExplorerGait>, distance: number, now: number, running = false) {
+export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExplorerGait>, distance: number, now: number, running = false, padMs = 0) {
   if (distance > 2.2) {
     Object.assign(state, createWildsExplorerGait());
     return;
@@ -19,13 +19,22 @@ export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExpl
   const unfinished = 1 - Math.min(1, Math.max(0, interval / state.duration));
   const remaining = state.pending * (state.onset ? unfinished - .24 * unfinished ** 2 : unfinished);
   state.phase = (state.phase + state.pending - remaining) % 1;
-  state.pending = remaining + distance / (running ? WILDS_FOOT_PACE.run : WILDS_FOOT_PACE.walk).cycle;
+  // Normalize load to a 45 ms equivalent, but advance phase only by the
+  // actual accepted metres. Faster steps gain flight time, not spinning legs.
+  const step = padMs > 0 ? distance * WILDS_MOVEMENT_REPEAT_MS / padMs : distance;
+  const {walk, run} = WILDS_FOOT_PACE;
+  const mix = !running ? 0 : padMs > 0 ? Math.max(0, Math.min(1, (step - walk.step) / (run.step - walk.step))) : 1;
+  const sprint = running && padMs > 0 ? Math.max(0, Math.min(1, (step - run.step) / (WILDS_PAD_SPRINT_STEP - run.step))) : 0;
+  state.runMix = mix + sprint * .42;
+  const cycle = walk.cycle + (run.cycle - walk.cycle) * mix + 1.2 * sprint;
+  state.pending = remaining + distance / cycle;
   // A 30 Hz display alternates 33 ms and 67 ms intervals for a held
   // 45 ms control. Give successive steps room for either frame spacing.
   state.duration = interval > 0 && interval <= 100 ? Math.max(67, interval) : WILDS_MOVEMENT_REPEAT_MS;
+  if (padMs > 0) state.duration = Math.min(50, Math.max(24, padMs * 1.5));
   state.onset = interval > 100;
   state.at = now;
-  state.step = distance;
+  state.step = step;
   state.running = running;
 }
 
@@ -36,8 +45,9 @@ export function writeWildsExplorerGait(
 ) {
   const elapsed = now - state.at;
   const progress = Math.min(1, Math.max(0, elapsed / state.duration));
-  const pace = state.running ? WILDS_FOOT_PACE.run : WILDS_FOOT_PACE.walk;
-  const strength = Math.min(1, state.step / pace.fullWeight) * Math.min(1, Math.max(0, (state.duration + PLANT_MS - elapsed) / PLANT_MS));
+  const {walk, run} = WILDS_FOOT_PACE;
+  const fullWeight = walk.fullWeight + (run.fullWeight - walk.fullWeight) * Math.min(1, state.runMix);
+  const strength = Math.min(1, state.step / fullWeight) * Math.min(1, Math.max(0, (state.duration + PLANT_MS - elapsed) / PLANT_MS));
   // Spend part of an accepted first step on its first draw. Repay the
   // advance by the end of this same interval. No speculative travel.
   const advance = state.onset ? .24 * (1 - progress) ** 2 : 0;

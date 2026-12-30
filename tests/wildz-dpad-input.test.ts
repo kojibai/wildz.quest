@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline } from '../src/features/play/wilds-movement';
+import { WILDS_MOVEMENT_REPEAT_MS, WILDS_PAD_WALK, cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline } from '../src/features/play/wilds-movement';
 
 // Exercise the component's handlers and effects with a deterministic DOM/RAF
 // boundary. React state commits can be held back to reproduce a busy render.
-function mountDpad() {
+function mountDpad(analogFoot = false) {
   const slots: { value: any; deps?: unknown[]; cleanup?: () => void }[] = [];
   let cursor = 0, now = 0, nextFrame = 0, effects: (() => void)[] = [];
   const frames = new Map<number, (now: number) => void>();
-  const inputs: { type: string; x: number; z: number; immediate: boolean }[] = [];
+  const inputs: { padMs?: number; mode?: string; type: string; x: number; z: number; immediate: boolean }[] = [];
   const window = Object.assign(new EventTarget(), {
     requestAnimationFrame(callback: (now: number) => void) { frames.set(++nextFrame, callback); return nextFrame; },
     cancelAnimationFrame(id: number) { frames.delete(id); }
@@ -46,7 +46,7 @@ function mountDpad() {
     require(name: string) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }) };
-      if (name === './wilds-movement') return { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline };
+      if (name === './wilds-movement') return { WILDS_MOVEMENT_REPEAT_MS, WILDS_PAD_WALK, cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline };
       if (name === '@/components/icons') return { Icons: {} };
       throw Error(`Unexpected component dependency: ${name}`);
     }
@@ -59,7 +59,7 @@ function mountDpad() {
     hasPointerCapture() { return false; }, releasePointerCapture() {}
   };
   const knob = { style: { transform: '' } };
-  const props = { steeringRef: { current: false }, cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
+  const props = { analogFoot, steeringRef: { current: false }, cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
     onInput: (input: Omit<(typeof inputs)[number], 'immediate'>, immediate: boolean) => { inputs.push({ ...input, immediate }); } };
   const render = () => {
     cursor = 0;
@@ -76,7 +76,7 @@ function mountDpad() {
     const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(now - callbackDelay));
   };
   const initial = render(); flush();
-  return { button, initial, render, flush, frames, inputs, event, send, step, knob, props, rectReads: () => rectReads,
+  return { window, button, initial, render, flush, frames, inputs, event, send, step, knob, props, rectReads: () => rectReads,
     unmount() { for (const slot of slots) slot?.cleanup?.(); } };
 }
 
@@ -251,4 +251,47 @@ test('flight steering follows the live stick through the dead zone, release and 
   pad.initial.onPointerDown(pad.event());
   pad.unmount();
   assert.equal(held.current, false);
+});
+
+test("on-foot control samples radius and direction once per display step without a mode button", () => {
+  const pad = mountDpad(true);
+  const at = (r:number) => pad.event(1,{clientX:50,clientY:50-42*r});
+  pad.initial.onPointerDown(at(.25));
+  assert.equal(pad.inputs[0].immediate,true);
+  for (const r of [.5,.75,1,1.5]) {
+    for(let i=0;i<24;i++) pad.initial.onPointerMove(at(r));
+    pad.step(16);
+  }
+  assert.deepEqual(pad.inputs.map(i=>i.z),[-.25,-.5,-.75,-1,-1]);
+  assert.deepEqual(pad.inputs.map(i=>i.mode),["walk","run","run","run","run"]);
+  assert.equal(pad.rectReads(),1);
+  pad.step(400);
+  assert.equal(pad.inputs.at(-1)?.padMs,45);
+  pad.initial.onPointerMove(at(0));
+  pad.step(500);
+  pad.initial.onPointerMove(at(.5));
+  assert.ok(pad.inputs.at(-1)!.padMs! <= 17);
+  assert.equal(pad.inputs.length,7);
+  pad.unmount();
+});
+
+test("missing final pointer events recover on the last touch, new primary press or page hide", () => {
+  const pad = mountDpad(true);
+  pad.initial.onPointerDown(pad.event());
+  pad.initial.onPointerDown(pad.event(2,{isPrimary:false}));
+  assert.equal(pad.inputs.length,1);
+  pad.window.dispatchEvent(Object.assign(new Event('touchend'),{touches:[{}]}));
+  assert.equal(pad.frames.size,1);
+  pad.window.dispatchEvent(Object.assign(new Event('touchend'),{touches:[]}));
+  assert.equal(pad.frames.size,0);
+  assert.equal(pad.button.ariaPressed,'false');
+  pad.initial.onPointerDown(pad.event(3));
+  pad.initial.onPointerDown(pad.event(4,{isPrimary:true,clientX:8}));
+  pad.send("pointerup",3);
+  assert.equal(pad.frames.size,1);
+  assert.equal(pad.inputs.at(-1)?.x,-1);
+  pad.window.dispatchEvent(new Event("pagehide"));
+  assert.equal(pad.frames.size,0);
+  assert.equal(pad.knob.style.transform,"translate(0px, 0px)");
+  pad.unmount();
 });

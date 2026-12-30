@@ -2263,6 +2263,7 @@ export function PlayCampaign({
   const equipmentControlsRef=useRef(createWildsEquipmentControlState());
   const equipmentGestureGeneration=useRef(0);
   const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection,hand?:WildsPlayerHand)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
+  const [groundRunning, setGroundRunning] = useState(movementMode === "run");
   const lastGroundMovement = useRef<{input: WildsJumpMovement; at: number} | null>(null);
   const jumpTravelRef = useRef<WildsJumpTravel | null>(null);
   const currentRide=useRef<{movement:WildsJumpTravel; remaining:number; assetId:string}|null>(null);
@@ -2754,7 +2755,7 @@ export function PlayCampaign({
     heading: cameraHeadingRef.current,
     spaceId: state.siteSpace.spaceId,
     grounded: aerialStateRef.current.mode === "ground" && verticalTraversalRef.current.layer === "ground" && state.playerBreaths?.mode !== "bed",
-    running: movementMode === "run",
+    running: groundRunning,
     contactAudio: true,
     swimming: aquaticPresentation.mode === "swim",
     underwater: aquaticPresentation.mode === "swim",
@@ -4089,6 +4090,12 @@ export function PlayCampaign({
           x: (input.type === "move-vector" ? input.x : input.direction === "east" ? 1 : input.direction === "west" ? -1 : 0) * WILDS_CROUCH_SPEED,
           z: (input.type === "move-vector" ? input.z : input.direction === "south" ? 1 : input.direction === "north" ? -1 : 0) * WILDS_CROUCH_SPEED }
         : input;
+      const foot = movement.type === "move-vector" && !airborne && !riding && !sliding && aquaticPresentation.mode !== "swim";
+      const padMs = foot && !lowerBody && movement.padMs !== undefined
+        ? jumpTravelDispatching.current ? WILDS_MOVEMENT_REPEAT_MS : movement.padMs : undefined;
+      presenceMotion.padMs = padMs ?? 0;
+      const running = foot && movement.mode === "run" && state.energy >= 20;
+      if (groundRunning !== running) setGroundRunning(running);
       const faunaBodies = presenceMotion.faunaBodies;
       const lowCollision = lowerBody || sliding;
       const faunaObstacles = faunaBodies.length && state.siteSpace.spaceId === "wildz.space.outer.v1"
@@ -4098,8 +4105,7 @@ export function PlayCampaign({
       dispatch({
         ...input,
         ...movement,
-        ...(movement.type === "move-vector" && !airborne && !riding && !sliding && aquaticPresentation.mode !== "swim"
-          ? {onFoot:true} : {}),
+        ...(foot ? {onFoot:true, padMs} : {}),
         crouched: lowCollision,
         siteRuntime,
         siteMovementOutput: siteMovementOutputRef.current,
@@ -5778,7 +5784,7 @@ export function PlayCampaign({
               aquaticPresentation={aquaticPresentation}
               state={presentationState}
               crouched={quietStance}
-              running={movementMode === "run"}
+              running={groundRunning}
               presenceMotion={presenceMotion}
               contactSurfaceAt={embodiedSnapshot.surfaceAt}
               onPresenceSound={presentation.playContact}
