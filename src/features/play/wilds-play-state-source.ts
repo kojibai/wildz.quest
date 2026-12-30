@@ -48,6 +48,7 @@ export function wildsPlayerLedgerPulse(state: PlayState): number {
 }
 
 export function hasLaterWildsPlayerLedger(incoming: PlayState, local: PlayState): boolean {
+  if (incoming.actionHistory === local.actionHistory) return false;
   return wildsPlayerLedgerPulse(incoming) > wildsPlayerLedgerPulse(local);
 }
 

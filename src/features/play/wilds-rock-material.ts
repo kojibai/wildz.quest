@@ -35,6 +35,7 @@ async function loadRockTexture(target: THREE.Texture) {
     loaded = await new THREE.TextureLoader().loadAsync("/textures/wilds-limestone.webp");
     target.dispose();
     target.image = loaded.image;
+    void (loaded.image as HTMLImageElement).decode?.().catch(() => undefined);
     target.needsUpdate = true;
   } catch { /* The neutral mapped fallback remains usable offline. */ }
   finally { loaded?.dispose(); }

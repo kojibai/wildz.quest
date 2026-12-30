@@ -133,7 +133,7 @@ export function prepareWildsFirstDraw(
     // While shader links are outstanding, move small, already-generated
     // maps off the first draw. Revisit live meshes after each paint so a
     // removed object cannot upload a stale map. Never wait on texture work.
-    const warmed = new WeakSet<Texture>();
+    const warmed = new WeakMap<Texture, number>();
     let canUpload = !!renderer.initTexture;
     const upload = () => {
       const deadline = now() + 2;
@@ -143,10 +143,18 @@ export function prepareWildsFirstDraw(
         const material = (object as import("three").Mesh).material;
         if (!material || Array.isArray(material) || !material.visible || !("map" in material)) return;
         const map = material.map as import("three").DataTexture | null;
-        if (!map?.isDataTexture || warmed.has(map) || !map.image?.data ||
-            map.image.data.byteLength > 256 * 1024 || !map.version) return;
+        if (!map?.version || warmed.get(map) === map.version) return;
+        if (map.isDataTexture) {
+          if (!map.image?.data || map.image.data.byteLength > 256 * 1024) return;
+        } else {
+          const image = (map as Texture).image;
+          if (typeof HTMLImageElement === "undefined" || !(image instanceof HTMLImageElement) ||
+              !image.complete || !image.naturalWidth || !image.naturalHeight ||
+              image.naturalWidth > 512 || image.naturalHeight > 512) return;
+        }
+        const version = map.version;
         renderer.initTexture!(map);
-        warmed.add(map);
+        warmed.set(map, version);
         more = now() >= deadline;
       });
       canUpload = more;
@@ -161,8 +169,16 @@ export function prepareWildsFirstDraw(
         if (pending.length === 0) finish(true);
         else if (now() >= pollDeadline) finish();
         else {
-          if (subsequent && canUpload) {
+          if (canUpload && subsequent) {
             try { upload(); } catch { canUpload = false; }
+          } else if (canUpload) {
+            // Fast links may complete by the very next paint. Use the
+            // intervening task without adding a frame or waiting for it.
+            void yieldSubmission().then(() => {
+              if (cancelled || finished || !canUpload || context.isContextLost() ||
+                  renderer.info.programs !== generation) return;
+              upload();
+            }).catch(() => { canUpload = false; });
           }
           subsequent = true;
           cancelScheduled = schedule(check);

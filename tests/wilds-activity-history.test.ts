@@ -34,3 +34,23 @@ test("player travel never rewrites a shared world event with the same title", ()
   assert.equal(next.actionHistory.length, 2);
   assert.equal(next.actionHistory.at(-1)?.authority, "local");
 });
+
+test("coalesced travel preserves the preceding save and every earlier activity", () => {
+  const history = Array.from({length: 10_000}, (_, i) => ({
+    id: "activity:" + i, kind: "activity" as const, title: i === 9999 ? "Travel" : "Work",
+    detail: "Before", authority: "local" as const, uPulse: i
+  }));
+  const prior = { ...initialPlayState, actionHistory: history };
+  Object.freeze(history);
+  Object.freeze(history[9999]);
+  const moved = applyWildsInput(prior, { type: "move", direction: "east", kaiUPulse: 10000 });
+  assert.notDeepEqual(moved.player, prior.player);
+  assert.notEqual(moved.actionHistory, history);
+  assert.equal(moved.actionHistory.length, history.length);
+  for (let i = 0; i < 9999; i++) assert.equal(moved.actionHistory[i], history[i]);
+  assert.equal(history[9999]!.uPulse, 9999);
+  assert.equal(history[9999]!.detail, "Before");
+  assert.equal(moved.actionHistory[9999]!.id, history[9999]!.id);
+  assert.equal(moved.actionHistory[9999]!.uPulse, 10000);
+  assert.match(moved.actionHistory[9999]!.detail, /^Moved to X /);
+});

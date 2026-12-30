@@ -421,3 +421,20 @@ test("a windowed owner Profile starts with two measurable rows and keeps its who
     }
   }
 });
+
+test("an unseeded visitor begins the next price batch before those cards mount", async context => {
+  const env = browser();
+  const cards = Array.from({length: 40}, (_,i) => ({...card,id:`wilds:${i.toString(16).padStart(24,"0")}`}));
+  const requested = new Set<string>();
+  globalThis.fetch = async url => {
+    requested.add(decodeURIComponent(String(url)));
+    return Response.json({ok:false},{status:503});
+  };
+  const view = await mountMutableReact(<WildzProfileVaultGallery cards={cards} />,env);
+  context.after(async () => { await view.unmount(); env.restore(); });
+  for(let i=0;i<12&&!requested.size;i++) await view.flush();
+  assert.ok([...requested].some(url=>url.includes(cards[12]!.id)));
+  assert.ok(![...requested].some(url=>url.includes(cards[24]!.id)));
+  assert.equal(view.nodes().filter(node=>node.props?.["data-market-value-asset"]).length,12);
+  assert.doesNotMatch(view.text(),/\$123\.45/);
+});

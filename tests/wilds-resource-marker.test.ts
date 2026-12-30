@@ -3,18 +3,9 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { createWildsResourceMarkers } from "../src/features/play/wilds-resource-marker";
 
-test("batched work markers preserve every face, normal, pip and gap at all capacity levels", () => {
+test("resources retain physical hay and construction lot geometry without ground markers", () => {
   const parts = createWildsResourceMarkers();
   const material = new THREE.MeshStandardMaterial();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(.62, .055, 7, 24), material);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = .055;
-  const pips = Array.from({ length: 4 }, (_, i) => {
-    const angle = i * Math.PI / 2;
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(.065, 6, 5), material);
-    mesh.position.set(Math.cos(angle) * .78, .08, Math.sin(angle) * .78);
-    return mesh;
-  });
   const hay = Array.from({ length: 9 }, (_, i) => {
     const angle = i / 9 * Math.PI * 2, radius = .18 + i % 3 * .12;
     const mesh = new THREE.Mesh(new THREE.ConeGeometry(.12, .7, 5), material);
@@ -59,15 +50,13 @@ test("batched work markers preserve every face, normal, pip and gap at all capac
   }
 
   try {
-    compare(parts.capacityFull, [ring, ...pips]);
-    [parts.capacity1, parts.capacity2, parts.capacity3, parts.capacity4]
-      .forEach((part, i) => compare(part, pips.slice(0, i + 1)));
+    assert.deepEqual(Object.keys(parts).sort(), ["capacityPip", "hayTuft"]);
     compare(parts.hayTuft, hay);
-    assert.deepEqual(parts.capacityPip.getAttribute("position").array, pips[0]!.geometry.getAttribute("position").array);
-    assert.deepEqual(parts.capacityRing.index!.array, ring.geometry.index!.array);
-    assert.deepEqual(parts.capacityRing.getAttribute("position").array, ring.geometry.getAttribute("position").array);
+    const lot = new THREE.SphereGeometry(.065, 6, 5);
+    assert.deepEqual(parts.capacityPip.getAttribute("position").array, lot.getAttribute("position").array);
+    lot.dispose();
   } finally {
-    for (const mesh of [ring, ...pips, ...hay]) mesh.geometry.dispose();
+    for (const mesh of hay) mesh.geometry.dispose();
     for (const part of Object.values(parts)) part.dispose();
     material.dispose();
   }

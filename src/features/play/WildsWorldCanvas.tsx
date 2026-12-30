@@ -33,7 +33,7 @@ import { projectWildsGroundSleepPose, wildsSummitRestCenter } from "./wilds-slee
 import { createWildsLandingContact, recordWildsLandingContact, wildsQuarryContactPulse, type WildsLandingContact } from "./wilds-contact-motion";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 import {writeWildsEquipmentCameraOffset} from './wilds-equipment-camera';
-import type {WildsHandActionState} from "./wilds-player-actions";
+import {beginWildsHandAction, receiveTrainerContact, touchingTrainer, type WildsHandActionState} from "./wilds-player-actions";
 import { observeWildsWorldVisibility, presentWildsInputFrame } from "./wilds-first-frame";
 import {WildsGraphicsLifecycle} from '../pwa/WildsGraphicsLifecycle';
 import { WildsNourishmentEnvironment, type WildsNourishmentEnvironmentProps } from './WildsNourishmentEnvironment';
@@ -125,7 +125,6 @@ import { WildsBossEnvironment } from "@/features/play/WildsBossEnvironment";
 import { MORTAL_ARENA_POSITION, visibleArenaDetail } from "./wilds-landmarks";
 import { useNearbyWildsGroves, WildsRegenerativeGroveEnvironment } from "@/features/play/WildsRegenerativeGroveEnvironment";
 import { WildsStewardEnvironment } from "@/features/play/WildsStewardEnvironment";
-import { projectWildsCreatureWorkFamilies } from "@/features/play/wilds-steward-construction";
 import type { WildsResourceSource } from "@/features/play/wilds-resource-authority";
 import type { PortableCardAsset } from "@/features/play/portable-card";
 import { KAI_PULSE_DURATION_MS, type KaiKlokMoment } from "@/features/play/kai-klok-moment";
@@ -183,7 +182,7 @@ import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/p
 import { WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
-import { createWildsFootSupport, summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
+import { createWildsFootSupport, wildsSiteReachClear, summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
 import { projectWildsInteractionSurfacePoint, type WildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
 import { playWildsWorkContact, completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
@@ -298,7 +297,6 @@ export function WildsWorldCanvas({
   suspended = false,
   pageVisible = true,
   resourcePending = false,
-  resourceCompanionReady = true
 }: {
   field?: FieldInput;
   homeResidents?: WildsHomeResidentsInput;
@@ -387,7 +385,6 @@ export function WildsWorldCanvas({
   suspended?: boolean;
   pageVisible?: boolean;
   resourcePending?: boolean;
-  resourceCompanionReady?: boolean;
   onWorldReady?: () => void;
   onWorldInitialized?: () => void;
   embodiedAudioSources?: WildsEmbodiedAudioRegistry;
@@ -408,7 +405,7 @@ export function WildsWorldCanvas({
   const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
   const groves = useNearbyWildsGroves(livingWorld, state.player);
   const scene = { order: ++order.current, content: <WildsScene activeAsset={activeAsset} activeAppearance={activeAppearance} groves={groves}
-    underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
+    underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} /> };
   useLayoutEffect(() => {
     if (!pageVisible || !presentJoystickMovement || !startupPrepared || suspended) return;
     // Only an accepted press or reversal arrives here. Held repeats keep
@@ -630,7 +627,6 @@ function WildsScene({
   onVerticalReadoutChange,
   vistaHeading,
   resourcePending,
-  resourceCompanionReady
 }: {
   suspended?: boolean;
   homeResidents?: WildsHomeResidentsInput;
@@ -719,7 +715,6 @@ function WildsScene({
   activeAsset: PlayState["inventory"][number] | null;
   activeAppearance: ReturnType<typeof projectCardKaiAppearance> | null;
   groves: ReturnType<typeof useNearbyWildsGroves>;
-  resourceCompanionReady: boolean;
 }) {
   const {onCall,destination} = useContext(FieldContext) ?? {};
   const world = projectWorldProgression(state.worldMastery);
@@ -1017,13 +1012,11 @@ function WildsScene({
         <WildsStewardEnvironment
           activeWorkSource={activeWorkSource}
           placementPreview={stewardPlacementPreview}
-          companionWorkFamilies={activeAsset ? projectWildsCreatureWorkFamilies(creatureForm(activeAsset.manifest.formId)?.element ?? "") : []}
           kaiUPulse={kaiMoment.uPulse}
           livingWorld={livingWorld}
           onInteractSource={playerTapEnabled ? onInteractResource : undefined}
           pending={resourcePending}
           player={state.player}
-          companionReady={resourceCompanionReady}
           siteRuntime={siteRuntime}
           siteSpaceId={siteSpace.spaceId}
           terrainElevation={activeFloorY}
@@ -1037,7 +1030,9 @@ function WildsScene({
         {visibleRemotePlayers.map((player) => <RemoteExplorer showParty={!duel} key={player.playerId} player={player} localPlayer={state.player} onSelect={playerTapEnabled ? onSelectPlayer : undefined} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
         {trainers.map((trainer, index) => (
           index < 10 && Math.hypot(trainer.position[0] - state.player.x, trainer.position[2] - state.player.z) <= 28
-            ? <TrainerExplorer key={trainer.id} trainer={trainer} localPlayer={state.player} onSelect={playerTapEnabled ? onSelectTrainer : undefined} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
+            ? <TrainerExplorer key={trainer.id}
+                playerHands={!homePaused && !duel && playerTapEnabled ? handActionsRef : undefined}
+                vertical={verticalTraversalRef} crouched={crouched} trainer={trainer} localPlayer={state.player} onSelect={playerTapEnabled ? onSelectTrainer : undefined} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
             : null
         ))}
       </WorldFrame>
@@ -1374,7 +1369,10 @@ function WorldFrame({ children }: { children: ReactNode }) {
 // at a fixed screen size and let any extra lines grow away from the face.
 const overheadLabel = { transform: "translate3d(-50%, calc(-100% - 5px), 0)" };
 
-function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpace, terrainElevation }: {
+function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpace, terrainElevation, playerHands, vertical, crouched }: {
+  playerHands?: MutableRefObject<WildsHandActionState>;
+  vertical: MutableRefObject<WildsVerticalTraversalState>;
+  crouched?: boolean;
   trainer: WildsTrainerProjection;
   localPlayer: PlayState["player"];
   onSelect?: (trainer: WildsTrainerProjection) => void;
@@ -1383,6 +1381,8 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
   terrainElevation: number;
 }) {
   const group = useRef<THREE.Group>(null);
+  const hands = useRef<WildsHandActionState>({left:null,right:null});
+  const answered = useRef(-Infinity);
   const style = trainer.seed % 2 ? "female" as const : "male" as const;
   useFrame(({ clock }) => {
     if (!group.current) return;
@@ -1401,7 +1401,44 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
       Number.isFinite(mountainElevation) ? mountainElevation : undefined,
       terrainElevation
     );
-    group.current.rotation.y = -phase;
+    const player = playerHands?.current, trainerHands = hands.current;
+    if (!player || vertical.current.ledge || (!player.left?.spar && !player.right?.spar && !trainerHands.recoil)) {
+      group.current.rotation.y = -phase;
+      if (!player || vertical.current.ledge) {
+        trainerHands.recoil=undefined;
+        trainerHands.right=null;
+      }
+      return;
+    }
+    const now=performance.now(), {x,y,z}=group.current.position;
+    const near=x*x+z*z<1.5*1.5;
+    const hit=near && (touchingTrainer(player.left,now,x,y,z) ? player.left :
+      touchingTrainer(player.right,now,x,y,z) ? player.right : null);
+    if (hit && wildsSiteReachClear(siteRuntime,siteSpace.spaceId,localPlayer.x,terrainElevation+y,localPlayer.z,x,z)) {
+      trainerHands.right=null;
+      receiveTrainerContact(trainerHands,hit,now);
+    }
+    const impact=trainerHands.recoil;
+    if (!impact || now-impact.at>1450) {
+      trainerHands.recoil=undefined;
+      trainerHands.right=null;
+      group.current.rotation.y=-phase;
+      return;
+    }
+    const elapsed=now-impact.at;
+    const angle=Math.atan2(x,z)+phase;
+    const turn=THREE.MathUtils.smoothstep(elapsed,0,305)*(1-THREE.MathUtils.smoothstep(elapsed,900,1450));
+    group.current.rotation.y=-phase+Math.atan2(Math.sin(angle),Math.cos(angle))*turn;
+    // One return jab. Stepping away, ducking or interrupting the windup
+    // avoids it. Neither actor's accepted world position is displaced.
+    if (elapsed>=375 && answered.current!==impact.at) {
+      answered.current=impact.at;
+      if (elapsed<510 && x*x+z*z<.95*.95 && Math.abs(y-vertical.current.offset)<.4 &&
+          beginWildsHandAction(trainerHands,"right","strike",now) && trainerHands.right) trainerHands.right.spar=true;
+    }
+    if (near && !crouched && trainerHands.right && touchingTrainer(trainerHands.right,now,0,vertical.current.offset,0) &&
+        wildsSiteReachClear(siteRuntime,siteSpace.spaceId,localPlayer.x,terrainElevation+y,localPlayer.z,x,z))
+      receiveTrainerContact(player,trainerHands.right,now);
   }, -.3);
   const rosterName = creatureForm(trainer.rosterFormIds[0])?.name ?? trainer.affinity;
   const distance = Math.hypot(trainer.position[0] - localPlayer.x, trainer.position[2] - localPlayer.z);
@@ -1414,7 +1451,7 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
     position={projectWildsTerrainActorPosition({ x: trainer.position[0], z: trainer.position[2] }, localPlayer, 0, { actorElevation: Number.isFinite(initialElevation) ? initialElevation : undefined, anchorElevation: terrainElevation })}
     ref={group}
   >
-    <WildsExplorer identityKey={`trainer:${trainer.id}`} remote style={style} worldPosition={{ x: trainer.position[0], z: trainer.position[2] }} />
+    <WildsExplorer handActionsRef={hands} identityKey={`trainer:${trainer.id}`} remote style={style} worldPosition={{ x: trainer.position[0], z: trainer.position[2] }} />
     <mesh position={[0, .035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <torusGeometry args={[.5, .045, 8, 32]} />
       <meshStandardMaterial color="#f7d25b" emissive="#c68f25" emissiveIntensity={.78} />

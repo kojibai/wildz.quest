@@ -88,19 +88,40 @@ function useInstances(
   const scratch = useMemo(() => ({
     matrix: new THREE.Matrix4(), quaternion: new THREE.Quaternion(),
     position: new THREE.Vector3(), scale: new THREE.Vector3(),
-    euler: new THREE.Euler(), color: new THREE.Color()
+    euler: new THREE.Euler(), color: new THREE.Color(), bounds: new THREE.Sphere()
   }), []);
   const work = useRef<{
     index: number; moving: boolean; ground: number;
     position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3;
     offset: THREE.Vector3; tilt: THREE.Quaternion;
   } | null>(null);
+  // Only timber and stone have stable, uncompressed slots. A change
+  // of anchor, ground authority or shape invalidates the entire batch.
+  const layout = useMemo(() => ({ clearRadius, motionKind, player, shape, siteRuntime, siteSpaceId, terrainElevation, y }),
+    [clearRadius, motionKind, player, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
+  const lastBatch = useRef<{
+    layout: typeof layout; items: Placement[]; mesh: THREE.InstancedMesh | null; ground?: readonly number[];
+  } | null>(null);
   useLayoutEffect(() => {
     const { matrix, quaternion, scale, position, euler, color } = scratch;
-    // A new batch rewrites every rest pose, including the previous target.
+    const batch = lastBatch.current;
+    const prior = batch?.items;
+    let single = -1;
+    if (motionKind && batch?.layout === layout && prior && prior.length === items.length && batch.mesh === mesh.current &&
+        mesh.current?.count === items.length) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i] === prior[i] && sampledGround?.[i] === batch.ground?.[i]) continue;
+        if (single >= 0) { single = -1; break; }
+        single = i;
+      }
+      // Switching targets must also restore the old moving pose.
+      if (work.current && work.current.index >= 0 && work.current.index !== single) single = -1;
+    }
+    if (motionKind) lastBatch.current = { layout, items, ground: sampledGround, mesh: mesh.current };
+    else lastBatch.current = null;
     if (work.current) work.current.index = -1;
-    let count = 0;
-    items.forEach((item, index) => {
+    let count = single < 0 ? 0 : single;
+    const place = (item: Placement, index: number) => {
       const shaped = shape(item);
       const offsetY = Array.isArray(shaped) ? y : shaped.y;
       const projected = projectWildsEcologyInstance(item, player, offsetY, Array.isArray(shaped) ? shaped : shaped.scale, clearRadius, terrainElevation, sampledGround?.[index]);
@@ -131,28 +152,41 @@ function useInstances(
         rest.quaternion.copy(quaternion);
         rest.scale.copy(scale);
       }
-    });
+    };
+    if (single >= 0) {
+      place(items[single]!, single);
+      count = items.length;
+    } else items.forEach(place);
     if (mesh.current) {
       // Only the active prefix may be drawn, hit-tested or used for culling.
       mesh.current.count = count;
-      mesh.current.boundingSphere = null;
+      // Shrinking a tree can keep its previous conservative bounds. Regrowth
+      // expands them from just this slot. Never walk the forest for one cut.
+      const sphere = mesh.current.boundingSphere, local = mesh.current.geometry.boundingSphere;
+      if (single >= 0 && sphere && local) {
+        mesh.current.getMatrixAt(single, matrix);
+        sphere.union(scratch.bounds.copy(local).applyMatrix4(matrix));
+      } else mesh.current.boundingSphere = null;
       mesh.current.boundingBox = null;
       const attribute = mesh.current.instanceMatrix;
       // Keep the full placement upload pending even if work starts before
       // this batch re-enters the camera frustum.
-      attribute.clearUpdateRanges();
-      if (count) {
-        attribute.addUpdateRange(0, count * 16);
-        attribute.needsUpdate = true;
-      }
-      const colors = mesh.current.instanceColor;
-      if (colors && count) {
-        colors.clearUpdateRanges();
-        colors.addUpdateRange(0, count * 3);
-        colors.needsUpdate = true;
-      }
+      const queue = (buffer: THREE.InstancedBufferAttribute, stride: number) => {
+        // The renderer may not have consumed a previous upload yet.
+        // Preserve a pending full range, or combine distinct dirty slots.
+        if (single < 0) {
+          buffer.clearUpdateRanges();
+          if (count) buffer.addUpdateRange(0, count * stride);
+        } else if (!buffer.updateRanges.some(range => range.start <= single * stride &&
+            range.start + range.count >= (single + 1) * stride)) {
+          buffer.addUpdateRange(single * stride, stride);
+        }
+        if (count) buffer.needsUpdate = true;
+      };
+      queue(attribute, 16);
+      if (mesh.current.instanceColor) queue(mesh.current.instanceColor, 3);
     }
-  }, [clearRadius, items, mesh, motionKind, player, sampledGround, scratch, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
+  }, [layout, clearRadius, items, mesh, motionKind, player, sampledGround, scratch, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
     const rest = work.current;
     if (!motionKind || paused || !mesh.current || !rest || rest.index < 0) return;
@@ -186,8 +220,12 @@ function useInstances(
       matrix.compose(position, quaternion, scale);
     }
     mesh.current.setMatrixAt(rest.index, matrix);
+    const sphere = mesh.current.boundingSphere, local = mesh.current.geometry.boundingSphere;
+    if (sphere && local) sphere.union(scratch.bounds.copy(local).applyMatrix4(matrix));
     const attribute = mesh.current.instanceMatrix;
-    if (!attribute.updateRanges.length) attribute.addUpdateRange(rest.index * 16, 16);
+    const start = rest.index * 16;
+    if (!attribute.updateRanges.some(range => range.start <= start && range.start + range.count >= start + 16))
+      attribute.addUpdateRange(start, 16);
     attribute.needsUpdate = true;
   });
 }
@@ -762,8 +800,19 @@ function EcologyInstances({
   }, [day,palette?.deep,palette?.mid,palette?.highlight]);
   const meadowGround = useMemo(() => flowers.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [flowers, siteRuntime, siteSpaceId, instanceAnchor]);
-  const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
-    wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [trees, siteRuntime, siteSpaceId, instanceAnchor]);
+  const groundForTree = useMemo(() => {
+    const samples = new WeakMap<Placement, number>();
+    return (tree: Placement) => {
+      const known = samples.get(tree);
+      if (known !== undefined) return known;
+      const { x, z } = tree;
+      const height = wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
+        wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }));
+      samples.set(tree, height);
+      return height;
+    };
+  }, [siteRuntime, siteSpaceId, instanceAnchor]);
+  const treeGround = useMemo(() => trees.map(groundForTree), [trees, groundForTree]);
   const treeClearRadius = 13.6;
   useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
   useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
@@ -774,10 +823,31 @@ function EcologyInstances({
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId, undefined, false, meadowGround);
   useInstances(grassMesh, flowers, instanceAnchor, 0, -GROUND_CLEARANCE - .025, grassScale, .8, siteRuntime, siteSpaceId, undefined, false, meadowGround);
 
+  const shadeLayout = useMemo(() => ({rootShade, instanceAnchor, bushes, flowers, siteRuntime, siteSpaceId, tier: qualityProfile.tier}),
+    [rootShade, instanceAnchor, bushes, flowers, siteRuntime, siteSpaceId, qualityProfile.tier]);
+  const shaded = useRef<{layout: typeof shadeLayout; trees: Placement[]; rocks: Placement[]} | null>(null);
   useLayoutEffect(() => {
-    const radius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
-    rootShade.place(radius, trunks.current!, lowerCrowns.current!, shrubMesh.current!, rockMesh.current!, grassMesh.current!);
-  }, [rootShade, instanceAnchor, trees, bushes, rocks, flowers, siteRuntime, siteSpaceId, qualityProfile.tier]);
+    const previous = shaded.current;
+    shaded.current = {layout: shadeLayout, trees, rocks};
+    const radius = shadeLayout.tier === "low" ? 2 : shadeLayout.tier === "medium" ? 3 : 4;
+    let change: {mesh: THREE.InstancedMesh; index: number} | undefined;
+    function oneSite(before: Placement[], after: Placement[], mesh: THREE.InstancedMesh) {
+      if (before === after) return true;
+      if (before.length !== after.length) return false;
+      for (let i=0; i<before.length; i++) {
+        const a=before[i], b=after[i];
+        if (a === b || a.resourceBody && a.resourceBody === b.resourceBody) continue;
+        if (change || a.x !== b.x || a.z !== b.z) return false;
+        change = {mesh, index:i};
+      }
+      return true;
+    }
+    if (previous?.layout === shadeLayout && oneSite(previous.trees, trees, trunks.current!) &&
+        oneSite(previous.rocks, rocks, rockMesh.current!)) {
+      if (!change) return;
+    } else change = undefined;
+    rootShade.place(radius, trunks.current!, lowerCrowns.current!, shrubMesh.current!, rockMesh.current!, grassMesh.current!, change);
+  }, [shadeLayout, rootShade, trees, rocks]);
 
   // Only the parent translates on a step. Placement changes still update
   // the same eight refs above, without reconciling every material per step.

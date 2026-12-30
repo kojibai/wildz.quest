@@ -127,3 +127,72 @@ test('a jump kick folds then extends and yields to the landing pose', () => {
  assert.deepEqual(pose(152,.97),pose(0,0));
  assert.deepEqual(pose(390,.7),pose(0,0));
 });
+
+test("ordered right strokes and simultaneous left steering compose bounded, recoverable poses", async () => {
+ const {composePadMotion}=await import("../src/features/play/wilds-player-actions");
+ type Sweep=ReturnType<typeof composePadMotion>;
+ const compass=[[0,-1],[1,0],[0,1],[-1,0],[1,-1],[1,1],[-1,1],[-1,-1],[0,0]] as const;
+ const step=(prior:Sweep|undefined, direction:number, steer:number) => {
+   const [x,y]=compass[direction]!, [sx,sz]=compass[steer]!;
+   return composePadMotion(prior,(prior?.at??0)+150,x,y,{x:sx,z:sz});
+ };
+ const finish=(path:number[], steer=8) => path.reduce<Sweep|undefined>((m,d)=>step(m,d,steer),undefined)!;
+ const cross=finish([0,2,3,1]),rise=finish([0,0,2,3]);
+ assert.ok(cross.across>.8 && rise.lift>.4);
+ assert.notDeepEqual(finish([0,2,3,1]),finish([2,0,3,1]));
+ assert.deepEqual(composePadMotion(cross,1500,1,0),composePadMotion(undefined,1500,1,0));
+ const pose=(motion:Sweep, t=154) => sampleWildsHandPose({intent:"strike", startedAt:0, guide:{
+   started:0,released:0, x:motion.x*40,y:motion.y*40,side:motion.x<0?-1:1,stroke:"backhand",motion
+ }},t);
+ assert.notDeepEqual(pose(finish([1],0)),pose(finish([1],2)));
+ assert.notDeepEqual(pose(finish([1],1)),pose(finish([1],3)));
+ assert.equal(pose(cross,440).weight,0);
+ const push=(duration:number,pressure=0,x=34)=>composePadMotion(undefined,0,x,-5,undefined,duration,pressure);
+ assert.ok(push(40).strength>push(104).strength);
+ assert.ok(push(40,.9).strength>push(40,.2).strength);
+ assert.deepEqual(push(90,.5),push(90));
+ assert.ok(push(40,0,55).strength>push(40).strength);
+ assert.notDeepEqual(pose(push(40)),pose(push(104)));
+ assert.notEqual(composePadMotion(push(40),130,15,37).strength,composePadMotion(push(40),350,15,37).strength);
+ let count=0;
+ function check(m:Sweep) {
+   for (const v of [m.turn,m.across,m.lift,m.lean,m.drive,m.carryX,m.carryY]) assert.ok(Math.abs(v)<=1);
+   for (const v of Object.values(pose(m))) assert.ok(Number.isFinite(v));
+   count++;
+ }
+ // Exhaust all four-step right compass sequences under nine steady steering
+ // inputs, then change both sticks on every step using the four cardinal axes.
+ for(let path=0;path<4096;path++) for(let steer=0;steer<9;steer++) {
+   let prior:Sweep|undefined;
+   for(let i=0;i<4;i++) prior=step(prior,(path>>>(3*i))&7,steer);
+   check(prior!);
+ }
+ for(let path=0;path<65536;path++) {
+   let prior:Sweep|undefined;
+   for(let i=0;i<4;i++) prior=step(prior,(path>>>(4*i))&3,(path>>>(4*i+2))&3);
+   check(prior!);
+ }
+ assert.equal(count,102400);
+});
+
+test("only unclaimed contact with the posed limb can cause a single local trainer reaction",async()=>{
+ const {touchingTrainer,receiveTrainerContact}=await import("../src/features/play/wilds-player-actions");
+ const player=createWildsHandActionState(), trainer=createWildsHandActionState();
+ beginWildsHandAction(player,"left","strike",100);
+ const swing=player.left!;
+ swing.tip={x:-.13,y:.95,z:-.55};
+ const hit=(at:number)=>touchingTrainer(swing,at,0,0,-.74);
+ assert.equal(hit(240),false);
+ swing.spar=true;
+ assert.equal(hit(130),false);
+ assert.equal(hit(340),false);
+ assert.equal(touchingTrainer(swing,240,0,0,.74),false);
+ assert.equal(touchingTrainer(swing,240,0,1,-.74),false);
+ assert.equal(touchingTrainer(swing,240,0,0,-1.2),false);
+ assert.equal(hit(240),true);
+ receiveTrainerContact(trainer,swing,240);
+ assert.equal(hit(250),false);
+ assert.deepEqual(trainer.recoil,{at:240,side:-1,strength:1});
+ assert.equal(player.recoil,undefined);
+ assert.equal(beginWildsHandAction(player,"left","strike",275),false);
+});

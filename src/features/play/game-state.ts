@@ -1553,7 +1553,11 @@ export function applyWildsInput(state: PlayState, input: WildsInput): PlayState 
   if (moving && previous?.authority === "local" && previous.title === "Travel"
     && input.kaiUPulse! >= previous.uPulse && input.kaiUPulse! - previous.uPulse < 1_000_000) {
     const updated = { ...previous, uPulse: input.kaiUPulse!, detail: `Moved to X ${next.player.x.toFixed(1)} · Z ${next.player.z.toFixed(1)}` };
-    return { ...next, actionHistory: [...state.actionHistory.slice(0, -1), updated] };
+    // Replace only the coalesced tail in a single copy. A save may
+    // still be serializing the preceding movement snapshot.
+    const actionHistory = state.actionHistory.slice();
+    actionHistory[actionHistory.length - 1] = updated;
+    return { ...next, actionHistory };
   }
   const entry: WildsActivityEntry = {
     id: `local:${input.kaiUPulse}:${(state.actionHistory ?? []).length}:${input.type}`,

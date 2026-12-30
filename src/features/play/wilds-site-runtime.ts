@@ -140,6 +140,13 @@ function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
   }
   return false;
 }
+// A short reach between two bodies. Use the same nearby solid index as walking.
+export function wildsSiteReachClear(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, dx: number, dz: number) {
+  for (let i=1; i<=5; i++) {
+    if (isBlocked(runtime,spaceId,x+dx*i/6,y,z+dz*i/6,.1)) return false;
+  }
+  return true;
+}
 export function wildsSiteHeadroomIsClear(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, footY: number, z: number, height: number, radius = WILDS_PLAYER_BODY_RADIUS) {
   for (const ceiling of at(indexFor(runtime).ceilings, spaceId, x, z)) {
     if (footY >= ceiling.center.y + ceiling.halfExtents.y - .00001 || footY + height <= ceiling.center.y - ceiling.halfExtents.y + .00001) continue;

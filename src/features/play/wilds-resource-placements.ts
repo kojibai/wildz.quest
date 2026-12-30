@@ -55,7 +55,8 @@ export function createWildsResourcePlacementReader() {
       || prior.workStartedAtMs !== workStartedAtMs || prior.workSource !== (working && work.arrival ? work : undefined)) {
       const placement: Placement = {
         ...projectWildsObstaclePlacement(obstacle),
-        resourceBody: projectWildsResourceBody({ kind: source.kind === "timber" ? "timber" : "stone", capacity: source.capacity, availableCapacity }),
+        // Starting, settling and finishing work do not change the planted body.
+        resourceBody: cached && cached.availableCapacity === availableCapacity ? cached.placement.resourceBody : projectWildsResourceBody({ kind: source.kind === "timber" ? "timber" : "stone", capacity: source.capacity, availableCapacity }),
         working,
         workStartedAtMs,
         ...(working && work.arrival ? { workSource: work } : {})

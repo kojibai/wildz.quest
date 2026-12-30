@@ -107,7 +107,7 @@ export function WildzWorldControls({
   crouched,
   onCrouch,
   onHandAction,
-  onHandGuide,
+  onHandGuide, onPadMotion,
   equipment,
   dismissSignal,
   exclusiveOwner,
@@ -161,6 +161,7 @@ export function WildzWorldControls({
   ledgeNearby?: boolean;
   crouched?: boolean;
   onCrouch?: () => void;
+  onPadMotion?: (motion: import("./wilds-player-actions").PadMotion) => void;
   onHandGuide?: (hand: WildsPlayerHand, guide: import("./wilds-player-actions").HandGuide) => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   dismissSignal: number;
@@ -208,6 +209,7 @@ export function WildzWorldControls({
   const companionCommandRef = useRef<HTMLButtonElement | null>(null);
   const drawerFocusFrameRef = useRef<number | null>(null);
   const previousDrawerSnapRef = useRef<"closed" | "preview" | "expanded">("closed");
+  const padDirection = useRef({x:0,z:0});
   const pendingDrawerOriginRestoreRef = useRef(false);
   const controlsEnabled = (exclusiveOwner === "none" || exclusiveOwner === "command")
     && (overlayState.exclusiveOwner === "none" || overlayState.exclusiveOwner === "command");
@@ -463,7 +465,7 @@ export function WildzWorldControls({
           worldKeys
           analogFoot={aerialMode === "ground" && aquaticPresentation?.mode !== "swim" && !crouched && !ledgeStage}
           cameraHeadingRef={cameraHeadingRef}
-          steeringRef={steeringRef}
+          steeringRef={steeringRef} padDirection={padDirection}
           cancelSignal={gestureCancelSignal}
           movementMode={movementMode}
           onInput={handleInput}
@@ -471,7 +473,7 @@ export function WildzWorldControls({
       </div>
 
       <div aria-hidden={movementHomeBlocked} className="wildz-construction-home wildz-quick-utilities" inert={movementHomeBlocked ? true : undefined}>
-          {!ledgeStage && (equipment?.mode==='bow'||equipment?.mode==='rifle')?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onJumpKick={onJumpKick} onHandAction={onHandAction} onHandGuide={onHandGuide} crouched={crouched} onCrouch={onCrouch} ledgeStage={ledgeStage} />
+          {!ledgeStage && (equipment?.mode==='bow'||equipment?.mode==='rifle')?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad padDirection={padDirection} onPadMotion={onPadMotion} equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onJumpKick={onJumpKick} onHandAction={onHandAction} onHandGuide={onHandGuide} crouched={crouched} onCrouch={onCrouch} ledgeStage={ledgeStage} />
           <button
             aria-label={`${onOpenCreation ? "Create with creatures" : "Open Living Construction"}. Satchel has ${materialCounts.hay} hay, ${materialCounts.timber} timber, and ${materialCounts.stone} stone`}
             className="wildz-construction-control"

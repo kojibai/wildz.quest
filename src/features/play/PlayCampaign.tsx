@@ -353,7 +353,7 @@ import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPos
 import { wildsSummitAt, prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
 import { mergeWildsMapDiscovery } from "@/features/play/wilds-map-image";
 import { revealWildsExplorationAt, discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
-import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
+import { initialWildsHarvestedSourceState, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
 import { projectWildsResourcePresentationAvailability as projectWildsResourceAvailability, projectWildsResourceRegion, wildsResourceRegionForPosition, type WildsResourceSource } from "@/features/play/wilds-resource-authority";
 import { projectWildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
 import { harvestRecordings, harvestSound, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
@@ -935,7 +935,9 @@ function MountedCampaign({
   const [roamingDialogOpen, setRoamingDialogOpen] = useState(false);
   const [roamingAuthorizationPending, setRoamingAuthorizationPending] = useState(false);
   const [multiplayerRosterOpen, setMultiplayerRosterOpen] = useState(false);
-  const walletPlayStateSeed = useMemo(() => projectWildsWalletPlayStateSeed({
+  // Only a successful wallet projection consumes these display counts.
+  // Keep the latest inputs without walking the Vault on the HUD render.
+  const readWalletSeed = useCallback(() => projectWildsWalletPlayStateSeed({
     ascensionCatalysts: state.ascensionCatalysts,
     beans: state.beans,
     fusionSparks: state.fusionSparks,
@@ -948,14 +950,14 @@ function MountedCampaign({
     state.inventory,
     state.playerNourishment
   ]);
-  const walletPlayStateSeedRef = useRef(walletPlayStateSeed);
-  walletPlayStateSeedRef.current = walletPlayStateSeed;
+  const readWalletSeedRef = useRef(readWalletSeed);
+  readWalletSeedRef.current = readWalletSeed;
   const walletReadAuthorization = useMemo(() => walletReadIdentityKey
     ? {
       authorize: () => authorizeWildsWalletReadWithIdentity(walletReadIdentityKey),
       projectSource: async () => {
         const source = await projectWildsWalletSourceAuthority(walletReadIdentityKey);
-        return source ? seedWildsWalletFromPlayState(source, walletPlayStateSeedRef.current) : null;
+        return source ? seedWildsWalletFromPlayState(source, readWalletSeedRef.current()) : null;
       }
     }
     : undefined, [walletReadIdentityKey]);
@@ -1066,7 +1068,7 @@ function MountedCampaign({
   const [storedFoodFocusSignal, setStoredFoodFocusSignal] = useState(0);
   const kaiRuntimeClockRef = useRef<ReturnType<typeof createWildsKaiRuntimeClock> | null>(null);
   const readActionKaiUPulse=useCallback(()=>kaiRuntimeClockRef.current?.read(performance.now(),observeWildsKaiUPulse())??observeWildsKaiUPulse(),[]);
-  const worldProgression = projectWorldProgression(state.worldMastery);
+  const worldProgression = useMemo(() => projectWorldProgression(state.worldMastery), [state.worldMastery]);
   const { inventory, selectedAssetId, selectedCardId } = state;
   const { activeCard, activeAsset } = useMemo(() => {
     const selection = { inventory, selectedAssetId, selectedCardId };
@@ -2311,7 +2313,7 @@ function MountedCampaign({
     return profile?{id:heldCreationEquipment!.instance.instanceId,toolMode:profile.mode==='axe'||profile.mode==='pickaxe'||profile.mode==='hoe'?profile.mode:undefined,mode:profile.mode==='bow'?'bow':profile.mode==='rifle'?'rifle':profile.kind==='tool'?'tool':'melee',hand:equipmentHand,label:profile.label??(profile.kind==='tool'?'Tool':'Weapon'),durability:node.durability,capacity:node.capacity}:undefined;
   },[heldCreationEquipment,equipmentHand]);
   useEffect(() => {
-    handActionsRef.current.left=null;handActionsRef.current.right=null;clearWildsEquipmentControlState(equipmentControlsRef.current);
+    handActionsRef.current.left=null;handActionsRef.current.right=null;handActionsRef.current.motion=undefined;handActionsRef.current.recoil=undefined;clearWildsEquipmentControlState(equipmentControlsRef.current);
     jumpTravelRef.current = null;
     slideTravel.current = null;
     currentRide.current=null;
@@ -3191,9 +3193,10 @@ function MountedCampaign({
     availableMembers: walletSourceProjection.availableMembers, lockedMemberIds: walletSourceProjection.lockedMemberIds}), [livingWorld.snapshot, ownerReceizId, walletSourceProjection]);
   const availableMaterialLots = walletSourceLots.materialLots;
   const availableWalletResourceLots = walletSourceLots.resourceLots;
-  const walletPackagedResourceUnits = useMemo(() => Object.values(livingWorld.snapshot?.resourcePackages ?? {})
+  const walletVisible = exclusiveOwner === "wallet";
+  const walletPackagedResourceUnits = useMemo(() => !walletVisible ? 0 : Object.values(livingWorld.snapshot?.resourcePackages ?? {})
     .filter(record => record.status !== "unpacked" && sameWildzPlayerCoordinate(record.ownerReceizId, ownerReceizId))
-    .reduce((total, record) => total + record.package.members.reduce((units, member) => units + (member.kind === "resource" ? member.resourceLot.quantity : 1), 0), 0), [livingWorld.snapshot?.resourcePackages, ownerReceizId]);
+    .reduce((total, record) => total + record.package.members.reduce((units, member) => units + (member.kind === "resource" ? member.resourceLot.quantity : 1), 0), 0), [walletVisible, livingWorld.snapshot?.resourcePackages, ownerReceizId]);
   const walletResourceCards = useMemo(() => [...resourceExchange.cards, ...walletSourceProjection.cards.filter(card => card.ownerHandle === walletTradeOwnerHandle && card.kind !== "sent" && (card.kind !== "unpacked" || card.unpackable))], [resourceExchange.cards, walletSourceProjection.cards, walletTradeOwnerHandle]);
   // Build display rows only on Market demand. Reuse them across status updates
   // until any inventory or custody input changes. Qualification still opens the source.
@@ -3203,7 +3206,7 @@ function MountedCampaign({
       canOperate: card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody),
       nourishment: walletVisibleNourishment, materialLots: availableMaterialLots, resourceLots: availableWalletResourceLots, resourceCards: walletResourceCards});
   }, [state.inventory, ownerReceizId, crewCustody, walletVisibleNourishment, availableMaterialLots, availableWalletResourceLots, walletResourceCards]);
-  const walletSourcePackedUnits = useMemo(() => currentWalletSourceRows.filter(row => row.currentOwnerHandle === row.ownerHandle && row.kind !== "unpacked" && row.kind !== "sent").reduce((total, row) => total + row.memberRefs.reduce((units, member) => units + member.quantity, 0), 0), [currentWalletSourceRows]);
+  const walletSourcePackedUnits = useMemo(() => !walletVisible ? 0 : currentWalletSourceRows.filter(row => row.currentOwnerHandle === row.ownerHandle && row.kind !== "unpacked" && row.kind !== "sent").reduce((total, row) => total + row.memberRefs.reduce((units, member) => units + member.quantity, 0), 0), [walletVisible, currentWalletSourceRows]);
   const { stewardMaterials, atlasBuildBudget } = useMemo(() => {
     const counts = { hay: 0, timber: 0, stone: 0 };
     const units: Record<string, number> = {};
@@ -3563,7 +3566,7 @@ function MountedCampaign({
     }
     beginWorldActionFeedback();
     if (Math.hypot(source.position.x - state.player.x, source.position.z - state.player.z) > 5.5) {
-      showWorldFeedback(`Move beside the ${source.kind === "timber" ? "tree" : source.kind === "hay" ? "hay patch" : "stone"}, then touch its glowing ring to gather it.`);
+      showWorldFeedback(`Move beside the ${source.kind === "timber" ? "tree" : source.kind === "hay" ? "hay patch" : "stone"}, then tap it to gather.`);
       return;
     }
     try {
@@ -3595,7 +3598,7 @@ function MountedCampaign({
         const seconds = remainingSeconds % 60;
         const wait = minutes > 0 ? `${minutes}m ${seconds.toString().padStart(2, "0")}s` : `${seconds}s`;
         const sourceLabel = source.kind === "timber" ? "tree" : source.kind === "hay" ? "hay patch" : "stone";
-        showWorldFeedback(`This ${sourceLabel} is regrowing. Its dim ring brightens in ${wait}; use any bright ${sourceLabel} ring now.`);
+        showWorldFeedback(`This ${sourceLabel} needs ${wait} to recover.`);
         return;
       }
       const mandate = partner && partnerCondition
@@ -3710,7 +3713,7 @@ function MountedCampaign({
     }
     const material = family === "lumber" ? "timber" : family === "gather" ? "hay" : "stone";
     if (destination) setTrackedDestination({ label: `Gather ${material}`, x: destination.position.x, z: destination.position.z, ...(family === "gather" ? { resourceKind: "hay" as const } : {}) });
-    showWorldFeedback(destination ? "Follow the marked resource, then gather inside its ring." : `No available ${material} nearby. Explore farther to find some.`);
+    showWorldFeedback(destination ? "Follow the trail and tap the resource to gather." : `No available ${material} nearby. Explore farther to find some.`);
   };
 
   const placeTrailShelter = async (position: { x: number; z: number }) => {
@@ -4528,7 +4531,7 @@ function MountedCampaign({
     const handPoseStarted=beginWildsHandAction(handActionsRef.current,hand,intent==='unequip'?'grab':intent,now);
     if(!handPoseStarted&&intent!=='unequip')return;
     const strike = handActionsRef.current[hand];
-    if (handPoseStarted && intent==="strike" && strike && (jumpKick || strike.guide?.stroke) && vertical.jumpVelocity!==undefined && !vertical.passiveFall)
+    if (handPoseStarted && intent==="strike" && strike && (jumpKick || (strike.guide?.stroke && !strike.guide.motion?.continued)) && vertical.jumpVelocity!==undefined && !vertical.passiveFall)
       strike.kick=true;
     const actionKai=readActionKaiUPulse(), position={x:state.player.x,y:verticalTraversalRef.current.worldY,z:state.player.z};
     const actor={...position,spaceId:state.siteSpace.spaceId,heading:playerFacingRef.current};
@@ -4626,6 +4629,10 @@ function MountedCampaign({
     if (target && activeHand) activeHand.target = { x: target.x, y: target.y, z: target.z };
     if(intent==='use'&&runEquipmentAction){afterEquipmentAction=target?()=>{const current=creationRuntime.current?.position();if(current&&Math.hypot(current.x-target.x,current.y-target.y,current.z-target.z)<=3)target.run();else showWorldFeedback('Tool used. Move closer to that resource.');}:undefined;runEquipmentAction();return;}
     if(target){target.run();return;}
+    if (intent==="strike" && activeHand && !heldCreationEquipment) {
+      activeHand.spar=true;
+      return;
+    }
     showWorldFeedback(intent==='grab'?'Reach toward your weapon, ripe food, ready farm produce, or a resource your crew can gather.':'Strike ready. Hold a hand near your weapon to equip it, then face an allowed target within reach.');
   };
 
@@ -5837,7 +5844,6 @@ function MountedCampaign({
               }}
               searchEnabled={worldInteractionEnabled && (creationPlacing || discoveryActive || Boolean(stewardPlacementMode) || continuousBuilder.open || burrowBuilder.open)}
               resourcePending={Boolean(livingWorld.pendingCommand)}
-              resourceCompanionReady={Boolean(activeCondition && activeCondition.fatigue < 85 && activeCondition.injuries.length < 4)}
               livingWorld={livingWorld.snapshot}
               livingPhysicalObstacles={livingPhysicalObstacles}
               livingStructureSupports={livingStructureSupports}
@@ -6219,6 +6225,10 @@ function MountedCampaign({
                 const vertical = verticalTraversalRef.current;
                 if (!heldCreationEquipment && !vertical.ledge && !vertical.passiveFall && vertical.jumpVelocity!==undefined)
                   performPlayerHandAction(hand,"strike",true);
+              }}
+              onPadMotion={motion => {
+                if (canUseWorldStage() && !state.battle && !verticalTraversalRef.current.ledge && !heldCreationEquipment)
+                  handActionsRef.current.motion=motion;
               }}
               onHandGuide={(hand,guide) => {
                 if (canUseWorldStage() && !state.battle && !verticalTraversalRef.current.ledge && !heldCreationEquipment)

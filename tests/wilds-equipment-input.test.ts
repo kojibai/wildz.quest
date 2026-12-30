@@ -132,6 +132,18 @@ test('one thumb can arc up into a kick, change stance or guide a hand independen
   assert.equal(log.at(-1),'left reach');
   start();move(38,0);move(60,0,'pointerup');
   assert.deepEqual(log.slice(-2),['right reach','right strike']);
+  // One continuous touch, simultaneous steering and no extra release hit.
+  log.length=0;
+  start(); move(39,0); move(40,1); move(-42,0,'pointermove',1);
+  assert.deepEqual(log,['right reach','right strike']);
+  move(0,0); move(-38,0); move(1,0); move(0,-34); move(35,-28);
+  move(0,0); move(0,38); move(0,39); move(0,0); move(38,0);
+  move(38,0,'pointerup'); move(0,0); move(39,0);
+  assert.deepEqual(log,['right reach','right strike','left reach','left strike',
+    'jump','right kick','lower','right reach','right strike']);
+  log.length=0;
+  start();move(20,0);move(0,0);move(0,-38);move(0,-38,'pointercancel');move(38,-38);
+  assert.deepEqual(log,['right reach','jump']);
  }finally{
   panel.unmount();
   for(const [key,descriptor] of saved)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);

@@ -1,9 +1,48 @@
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 
+// One bounded snapshot per deliberate stroke, independent of pointer sample
+// frequency. Carry direction and rotation through turns without queuing
+// attacks or changing the player's position, contact range or clock.
+export type PadMotion = Readonly<{
+  at: number; continued: boolean; x: number; y: number; carryX: number; carryY: number;
+  turn: number; lift: number; across: number; drive: number; lean: number; strength: number;
+}>;
+const signed = (value: number) => Math.max(-1, Math.min(1, value));
+
+export function composePadMotion(previous: PadMotion | undefined, at: number,
+  x: number, y: number, steering?: Readonly<{ x: number; z: number }>,
+  durationMs = 0, pressure = 0): PadMotion {
+  const length = Math.hypot(x,y);
+  if (!Number.isFinite(length) || !length || !Number.isFinite(at)) throw Error("invalid_action_stroke");
+  x /= length;
+  y /= length;
+  const age = previous ? at-previous.at : Infinity;
+  const prior = age >= 0 && age < 720 ? previous : undefined;
+  const carry = prior ? 1 - smoothUnit((age-260)/460) : 0;
+  const px = (prior?.x ?? 0)*carry, py = (prior?.y ?? 0)*carry;
+  const lean = steering && Number.isFinite(steering.x) ? signed(steering.x) : 0;
+  const drive = steering && Number.isFinite(steering.z) ? -signed(steering.z) : 0;
+  // Pointer Events report .5 by default on devices without a force sensor.
+  // Travel and speed stay expressive even on a basic touch screen.
+  const extent = smoothUnit(length / 55);
+  const speed = smoothUnit(length / Math.max(50, Number.isFinite(durationMs) ? durationMs : 50));
+  const effort = .49*extent + .36*speed + .15*Math.max(0,drive);
+  const force = pressure > 0 && pressure <= 1 && pressure !== .5 ? .7*effort + .3*pressure : effort;
+  const tempo = prior ? 1 - smoothUnit(age/720) : 0;
+  const strength = .60 + .40*force + .09*tempo*(prior?.strength ?? 0);
+  const carryX = (prior?.carryX ?? 0)*carry, carryY = (prior?.carryY ?? 0)*carry;
+  // Reversing the lead arm carries the next fist across the body.
+  // A downward load after a rise uncoils upward on the next strike.
+  return {at,continued:!!prior,x,y,lean,drive,strength, carryX:.6*x+.4*carryX, carryY:.6*y+.4*carryY,
+    turn:signed(.54*(px*y-py*x)+.36*(prior?.turn ?? 0)*tempo+.42*lean+.22*drive*x),
+    lift:signed(.82*(py-carryY)+.28*(prior?.lift ?? 0)*carry-.25*y+.16*drive),
+    across:signed(-px*x-.26*carryX*x-.55*lean*x+.24*drive)};
+}
+
 export type HandStroke = "jab" | "hook" | "backhand" | "uppercut" | "downstroke";
 export type HandGuide = {
   side: -1 | 1; x: number; y: number; started: number;
-  released?: number; stroke?: HandStroke;
+  released?: number; stroke?: HandStroke; motion?: PadMotion;
 };
 
 export function classifyHandStroke(guide: HandGuide, duration: number): HandStroke | undefined {
@@ -18,6 +57,9 @@ export type WildsHandAction = {
  intent: WildsPlayerHandIntent | "guide";
  guide?: HandGuide;
  kick?: boolean;
+ // Only a free, untargeted swing can make local trainer contact.
+ spar?: boolean;
+ tip?: {x:number; y:number; z:number};
  side?: -1 | 1;
  cross?: boolean;
  startedAt: number;
@@ -25,7 +67,7 @@ export type WildsHandAction = {
  target?: Readonly<{ x: number; y: number; z: number }>;
  gather?: { low: boolean; held?: { tone: string; size: number } };
 };
-export type WildsHandActionState = Record<WildsPlayerHand, WildsHandAction | null>;
+export type WildsHandActionState = Record<WildsPlayerHand, WildsHandAction | null> & {motion?: PadMotion; recoil?: {at:number; side:number; strength:number}};
 export const createWildsHandActionState = (): WildsHandActionState => ({left:null,right:null});
 export const WILDS_UPPER_ARM_LENGTH = .29;
 export const WILDS_FOREARM_LENGTH = .30;
@@ -82,7 +124,7 @@ export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
  const stroke = guide?.stroke ?? "jab";
  const drive = smoothUnit(t/(grabbing?.52:.35));
  const back = smoothUnit((t-(grabbing?.58:.4))/(grabbing?.42:.6));
- const extension = drive * (1-back);
+ const extension = drive * (1-back) * (guide?.motion?.strength ?? 1);
  const weight = (guide ? 1 : smoothUnit(t/.18)) * (1-back);
  const side=guide?.side ?? action.side ?? 1;
  const hook=stroke==="hook" || stroke==="backhand";
@@ -91,6 +133,15 @@ export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
  let y=grabbing ? -.16 : stroke==="uppercut" ? -.24+.49*extension
    : stroke==="downstroke" ? .25-.52*extension : -.09+.12*extension;
  let z=-.24-(hook?.17:stroke==="uppercut"?.12:.344)*extension;
+ if (guide?.motion && strike) {
+   const move = guide.motion;
+   // Blend the wrist path through the existing two-bone reach solver.
+   // A cross straightens out while a rising strike starts under the ribs.
+   const across = Math.max(0, move.across);
+   x += (-side*.19*extension-x)*across + .09*move.turn*extension;
+   y += move.lift*(.65*extension-.26);
+   z += (.08*Math.max(0,-move.drive)-.07*Math.max(0,move.drive)-.10*across)*extension;
+ }
  if(guide && drive<1) {
    x+=(Math.max(-.28,Math.min(.28,guide.x*.004))-x)*(1-drive);
    y+=(Math.max(-.46,Math.min(.37,-.13-guide.y*.006))-y)*(1-drive);
@@ -163,4 +214,20 @@ export function writeWildsJumpKick(lead:{x:number}, shin:{x:number}, boot:{x:num
  other.x += (.48-other.x)*chamber;
  otherShin.x += (-1.32-otherShin.x)*chamber;
  return chamber;
+}
+
+// The wrist or boot is sampled from the posed skeleton in player-relative
+// coordinates. Contact is transient, once per swing, with no game command.
+export function touchingTrainer(swing: WildsHandAction | null, now: number, x: number, y: number, z: number) {
+ if (!swing?.spar || swing.intent!=="strike" || swing.target || !swing.tip) return false;
+ const age = now-swing.startedAt;
+ if (age < 85 || age > 230) return false;
+ const tip = swing.tip;
+ const dx=tip.x-x, dz=tip.z-z, dy=tip.y-y;
+ return dy>=.49 && dy<=1.49 && dx*dx+dz*dz <= (swing.kick ? .36 : .31)**2;
+}
+
+export function receiveTrainerContact(state: WildsHandActionState, swing: WildsHandAction, now: number) {
+ swing.spar=false;
+ state.recoil={at:now, side:swing.side ?? 1, strength:swing.kick ? 1.15 : swing.guide?.motion?.strength ?? 1};
 }

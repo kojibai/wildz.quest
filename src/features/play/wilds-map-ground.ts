@@ -24,7 +24,7 @@ export function createMapGround(radius:number) {
         pixels.copyWithin((j*side+start)*4,source,source+(end-start)*4);
       }
       for(let i=0;i<side;i++){
-        if(i>=start && i<end)continue;
+        if(i===start && start<end) { i=end-1; continue; }
         const wx=nextX+i,wz=nextZ+j;
         const base=frameHeight(wx,wz,origin);
         const elevation=mapFloor(mapMountainCell(wx,wz,origin),wx,wz,base);

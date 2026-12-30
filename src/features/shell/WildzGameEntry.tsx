@@ -3,6 +3,10 @@
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { lazy } from "react";
 
+// Request the first paint as the entry evaluates, so hydration and
+// the existing paint opportunity can overlap on a warm offline reopen.
+const entryPaint = typeof window === "undefined" ? undefined : yieldOpeningPaint();
+
 // Begin the SDK's own shared preparation before the game modules execute.
 // Never await a remote observation here. The shell retains its normal
 // visibility/reconnection watcher, including offline local traversal.
@@ -10,7 +14,7 @@ async function loadShell() {
   if (typeof window !== "undefined") {
     // Keep entry-script evaluation and the SDK in separate frames.
     // Both modules ship in the same offline shell.
-    await yieldOpeningPaint();
+    await entryPaint;
     let start = performance.now();
     const { prepareWildzOpeningServices } = await import(/* webpackMode: "eager" */ "./wildz-opening-services");
     prepareWildzOpeningServices();

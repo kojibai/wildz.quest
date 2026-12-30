@@ -45,7 +45,7 @@ function fixture(supported = true) {
     return (preparation.prepareWildsFirstDraw as Prepare)(renderer as unknown as WebGLRenderer,
       scene, camera, schedule, linked => { outcomes.push(linked); prepared++; });
   };
-  return { scene, camera, renderer, tasks, handles, ready, queries, start, runNext, outcomes,
+  return { scene, camera, renderer, tasks, handles, ready, queries, schedule, start, runNext, outcomes,
     counts: () => ({ submitted, prepared }), loseContext: () => { contextLost = true; } };
 }
 
@@ -381,4 +381,31 @@ test("distant scenery does not submit arena, showcase or grove programs on reope
   assert.equal(await measure({grove:true}), away + 3);
   assert.equal(await measure({showcase:true}), away + 1);
   assert.equal(await measure({wing: () => {}}), away + 1);
+});
+
+test("fast links can use the intervening task for maps without holding up the draw", async () => {
+  for (const outcome of ["pending", "ready", "cancel", "lost", "replaced"]) {
+    const f = fixture();
+    const map = new DataTexture(new Uint8Array(16), 2, 2);
+    map.needsUpdate = true;
+    const shared = new MeshBasicMaterial({map});
+    f.scene.add(new Mesh(undefined, shared), new Mesh(undefined, shared));
+    const uploaded: DataTexture[] = [];
+    const renderer = {...f.renderer, compile() {}, initTexture(t: DataTexture) { uploaded.push(t); }};
+    const stop = preparation.prepareWildsFirstDraw(renderer as unknown as WebGLRenderer,
+      f.scene, f.camera, f.schedule, linked => f.outcomes.push(linked), () => 0, async () => {});
+    f.runNext();
+    assert.equal(uploaded.length, 0);
+    if (outcome === "ready") {
+      for (const handle of f.handles) f.ready.add(handle);
+      f.runNext();
+      assert.deepEqual(f.outcomes, [true]);
+    }
+    if (outcome === "cancel") stop();
+    if (outcome === "lost") f.loseContext();
+    if (outcome === "replaced") renderer.info.programs = [];
+    await Promise.resolve();
+    assert.deepEqual(uploaded, outcome === "pending" ? [map] : []);
+    stop();
+  }
 });

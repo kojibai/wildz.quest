@@ -3,10 +3,11 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
-const { measureOpening } = require("./benchmark-first-movement.cjs");
-const origin = "http://127.0.0.1:3271";
+const { measureOpening, observeTravel } = require("./benchmark-first-movement.cjs");
 
-async function run(browser, material, fixture) {
+
+async function run(browser, material, fixture, port) {
+  const origin = "http://127.0.0.1:" + port;
   const context = await browser.newContext({
     viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 2, serviceWorkers: "block"
   });
@@ -18,6 +19,7 @@ async function run(browser, material, fixture) {
     });
     const page = await context.newPage(), errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(observeTravel);
     await page.addInitScript(measureOpening, readFileSync("tests/support/receiz-kai-receipt.json", "utf8"));
     const session = await context.newCDPSession(page);
     const button = name => page.getByRole("button", { name }).first();
@@ -60,11 +62,20 @@ async function run(browser, material, fixture) {
       await page.waitForTimeout(320);
       const box = await pad.boundingBox();
       const touch = {x: box.x + box.width / 2 + (action === "bond" ? 34 : -34), y: box.y + box.height / 2, id: 1};
-      await page.evaluate(() => {
+      await page.evaluate(({action, material}) => {
+        if (action !== "bond") {
+          const satchel = document.querySelector('button[aria-label*="Satchel has"]');
+          const observer = new MutationObserver(() => {
+            if (!satchel.ariaLabel.includes("1 " + material)) return;
+            window.credited = performance.now();
+            observer.disconnect();
+          });
+          observer.observe(satchel, {attributes:true, attributeFilter:["aria-label"]});
+        }
         for (const key of ["touch","position","redraw","move","next"]) delete opening.t[key];
         window.links = 0;
         window.start = performance.now();
-      });
+      }, {action,material});
       await target.tap();
       await session.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [touch]});
       await page.waitForTimeout(960);
@@ -74,17 +85,29 @@ async function run(browser, material, fixture) {
         const { frames, t, lost } = opening;
         const gaps = frames.filter(([at, dt]) => at + dt >= window.start).map(([,dt]) => dt).sort((a,b) => a-b);
         const after = document.querySelector(".wildz-minimap").ariaLabel.split(". ")[1];
-        return { shaderLinks: window.links, frames: gaps.length, p95: gaps[Math.floor(.95*gaps.length)], max: gaps.at(-1),
+        const end = performance.now();
+        const draws = travel.draws.filter(([at]) => at >= window.start).map(([at]) => at);
+        const drawTimes = [window.start,...draws,end];
+        const drawGaps = drawTimes.slice(1).map((at,i) => at-drawTimes[i]);
+        const missed = opening.ticks.slice(1).reduce((sum,[at,stamp],i) => at < window.start ? sum :
+          sum + Math.max(0, Math.round((stamp-opening.ticks[i][1])*.06)-1),0);
+        return { shaderLinks: window.links, missed, draws:draws.length,
+          worstDraw:Math.round(Math.max(...drawGaps)), drawStalls:drawGaps.filter(ms=>ms>50).length,
+          creditMs:window.credited >= window.start ? Math.round(window.credited-window.start) : undefined,
+          postCreditWorst:window.credited >= window.start ? Math.round(Math.max(...drawGaps.filter((_,i)=>drawTimes[i+1]>=window.credited))) : undefined,
+          longTasks:opening.tasks.filter(([at])=>at>=window.start).length, frames: gaps.length, p95: gaps[Math.floor(.95*gaps.length)], max: gaps.at(-1),
           over50: gaps.filter(ms => ms > 50).length, touch: t.redraw - t.touch, moved: !lost && opening.before !== after };
       });
-      console.log(material, action, JSON.stringify(data));
+      console.log(port, material, action, JSON.stringify(data));
+      assert.ok(data.draws > 50, "expected sustained world draws during work and recovery");
+      if (action !== "bond") assert.ok(Number.isFinite(data.creditMs), "satchel credit must appear during the sample");
       assert.ok(data.moved && data.touch >= 0);
       assert.match(await satchel.getAttribute("aria-label"), new RegExp("1 " + material));
     }
     await reopen();
     assert.match(await satchel.getAttribute("aria-label"), new RegExp("1 " + material));
     const after = await inspectBond();
-    console.log(material, "reopened", before, after);
+    console.log(port, material, "reopened", before, after);
     assert.equal(after, before + 1);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -93,8 +116,15 @@ async function run(browser, material, fixture) {
 async function main() {
   const browser = await chromium.launch({channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist"]});
   try {
+    if (process.argv.includes("--repeat-timber")) {
+      // Complement the first pair by alternating order. Each run imports
+      // the same exact inventory into a new, independent browser context.
+      for (const port of [3271,3272,3272,3271]) await run(browser,"timber","wood",port);
+      return;
+    }
     for (const [material, fixture] of [["timber","wood"],["stone","stone"],["hay","hay"]]) {
-      await run(browser, material, fixture);
+      const ports = process.argv.includes("--compare") ? (material === "stone" ? [3271,3272] : [3272,3271]) : [3271];
+      for (const port of ports) await run(browser, material, fixture, port);
     }
   } finally { await browser.close(); }
 }

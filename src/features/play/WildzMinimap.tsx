@@ -41,7 +41,7 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
   } : null,[physical,spaceId]);
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const terrain = useRef<{canvas:HTMLCanvasElement; grid:ReturnType<typeof createMapGround>} | null>(null);
+  const terrain = useRef<{canvas:HTMLCanvasElement; context:CanvasRenderingContext2D | null; image:ImageData; grid:ReturnType<typeof createMapGround>} | null>(null);
   const roundedX = Math.round(x), roundedZ = Math.round(z);
   const [east,south] = useMemo(() => {
     const point = {x:roundedX,z:roundedZ,origin};
@@ -81,11 +81,13 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
       const grid=createMapGround(VIEW_RADIUS);
       const layer=document.createElement("canvas");
       layer.width=layer.height=grid.side;
-      terrain.current={grid,canvas:layer};
+      // ImageData shares the grid buffer. The next strip update is already
+      // reflected in the same object when we cross a metre boundary.
+      terrain.current={grid,canvas:layer,context:layer.getContext("2d"),image:new ImageData(grid.pixels,grid.side)};
     }
     const {grid,canvas:layer}=terrain.current;
     if(grid.update(x,z,origin)) {
-      layer.getContext("2d")?.putImageData(new ImageData(grid.pixels,grid.side),0,0);
+      terrain.current.context?.putImageData(terrain.current.image,0,0);
     }
     context.drawImage(layer,2.5+x-Math.floor(x),2.5+z-Math.floor(z),2*VIEW_RADIUS,2*VIEW_RADIUS,0,0,size,size);
     context.save();

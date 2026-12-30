@@ -96,6 +96,7 @@ async function loadPackBadgeTexture(target: THREE.Texture) {
     loaded = await new THREE.TextureLoader().loadAsync("/brand/explorer-pack-badge.svg");
     target.dispose();
     target.image = loaded.image;
+    void (loaded.image as HTMLImageElement).decode?.().catch(() => undefined);
     target.needsUpdate = true;
   } catch { /* A badge request must never hold the world behind Suspense. */ }
   finally { loaded?.dispose(); }
@@ -511,6 +512,7 @@ export function WildsExplorer({
   const footing = useRef({ sample: groundSurfaceAt, loam: undefined as ((x:number,z:number)=>number) | undefined, surface: undefined as WildsFootSurface | undefined, reach: NaN, grade: 0, bank: 0, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const stopPose = useRef({ active: false, elapsed: 0, lead: 0, impulse: 0, stagger: 0, lift: 0, sink: 0 });
   const footPose = useRef({ leftReach: NaN, rightReach: NaN, grade: NaN, leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
+  const upperBody = useRef({yaw:0, bank:0, pitch:0, hips:0});
   const turnStep = useRef({phase:1, turn:0, lead:0});
   const facing = useRef(0);
   const eyePoint = useMemo(() => new THREE.Vector3(), []);
@@ -723,6 +725,12 @@ export function WildsExplorer({
       swimPivot.set(0, 0, .12 * slide).applyEuler(root.current.rotation);
       root.current.position.add(swimPivot);
     }
+    // Momentum from both thumbs stays in the body. It cannot steer the
+    // camera, move the collision body or carry the feet off their contacts.
+    const sweep = handActionsRef?.current.motion;
+    const age = sweep ? now - sweep.at : Infinity;
+    const follow = sweep && age >= 0 && age < 420 && !aiming && !ledge && !sleeping && !gather && !wet
+      ? Math.sin(Math.PI*age/420) ** 2 * motion * sweep.strength : 0;
     const strokeTwist = wet * swim.leftArm.reach * .105;
     const bankFlight = airborne && !sleeping ? load.turn * flightDrive * motion : 0;
     const toolDrive = aiming || ledge || sleeping || gather ? 0 :
@@ -742,6 +750,28 @@ export function WildsExplorer({
       spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (.055 + .07 * runMix) + braking * .105 - stop.sink * 1.55 - incline * .25 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) - .14 * launch
           : airborne ? motion * THREE.MathUtils.clamp(verticalVelocity * .035, -.12, .09) : 0);
       spine.current.rotation.z = ledgePose ? -ledgePose.lean : grounded ? -counter * .041 + load.turn * motion + looseArm * .33 : bankFlight * 1.38;
+      const pose = upperBody.current;
+      if (sweep && age >= 0 && age < 650 && !aiming && !ledge && !sleeping && !gather && !wet && motion) {
+        const blend = 1-Math.exp(-29*dt);
+        pose.yaw += (follow*(.27*sweep.turn + .14*sweep.across*sweep.x)-pose.yaw)*blend;
+        pose.bank += (follow*(.14*sweep.lean + .06*sweep.turn)-pose.bank)*blend;
+        pose.pitch += (follow*(.14*sweep.drive + .12*sweep.lift)-pose.pitch)*blend;
+        pose.hips += (follow*.09*sweep.turn-pose.hips)*blend;
+        spine.current.rotation.y += pose.yaw;
+        spine.current.rotation.z -= pose.bank;
+        spine.current.rotation.x -= pose.pitch;
+        if (hips.current) hips.current.rotation.y -= pose.hips;
+      } else if (pose.yaw || pose.bank || pose.pitch || pose.hips) {
+        pose.yaw = pose.bank = pose.pitch = pose.hips = 0;
+      }
+      const recoil = handActionsRef?.current.recoil;
+      if (recoil && now >= recoil.at && now-recoil.at < 350 && !sleeping && !ledge && !gather && !wet) {
+        const t=(now-recoil.at)/350;
+        const response=motion*recoil.strength*Math.sin(Math.PI*t)*(1-t)**2*2;
+        spine.current.rotation.x += .27*response;
+        spine.current.rotation.z -= .15*recoil.side*response;
+        spine.current.position.z += .065*response;
+      }
       spine.current.scale.y = sleeping || ledgePose ? 1 : 1 + breath;
       spine.current.scale.z = sleeping ? 1 + breath * .4 : 1;
     }
@@ -972,7 +1002,7 @@ export function WildsExplorer({
           const weight = writeWildsJumpKick((left ? leftKnee : rightKnee).current!.rotation,
             (left ? leftShin : rightShin).current!.rotation, (left ? leftBoot : rightBoot).current!.rotation,
             (left ? rightKnee : leftKnee).current!.rotation, (left ? rightShin : leftShin).current!.rotation,
-            now-kick.startedAt,jumpPhase,motion);
+            now-kick.startedAt,jumpPhase,motion * (sweep && Math.abs(sweep.at-kick.startedAt)<50 ? sweep.strength : 1));
           if (spine.current) {
             spine.current.rotation.x += .24*weight;
             spine.current.rotation.y += (left ? .29 : -.29)*weight;
@@ -1263,6 +1293,20 @@ export function WildsExplorer({
       sleepContact.current = { pose: sleepPose, height };
       root.current.position.y = height;
     } else if (!sleepPose) sleepContact.current = null;
+    // Read only active limbs, after IK, and only within the contact window.
+    if (leftAction?.spar || rightAction?.spar) {
+      const sample = (swing: WildsHandAction | null, end: THREE.Object3D | null) => {
+        if (!swing?.spar || !end || now-swing.startedAt < 80) return;
+        if (now-swing.startedAt > 230 || sleeping || ledge || wet || !motion || (swing.kick && (!jumping || approaching))) {
+          swing.spar=false;
+          return;
+        }
+        const tip = swing.tip ??= new THREE.Vector3();
+        end.getWorldPosition(tip as THREE.Vector3);
+      };
+      sample(leftAction,leftAction?.kick ? leftBoot.current : leftWrist.current);
+      sample(rightAction,rightAction?.kick ? rightBoot.current : rightWrist.current);
+    }
   // Resolve the local eye anchor before the camera projects this frame.
   }, eyePoseRef ? -.4 : 0);
 

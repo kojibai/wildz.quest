@@ -62,13 +62,51 @@ async function check(browser, port) {
     await page.waitForFunction(() => document.querySelector(".wildz-player-crouch")?.ariaPressed === "true");
     await crouch.tap();
     await page.waitForFunction(() => document.querySelector(".wildz-player-crouch")?.ariaPressed === "false");
+    // A slow reach stays guided until cancellation, even beyond the
+    // distance where a quick flick would already have struck.
     await touch("touchStart", action(.8, .5));
+    await touch("touchMove", action(.8, .38));
+    await page.waitForTimeout(320);
     await touch("touchMove", action(.8, .16));
     assert.equal(await page.locator("[data-guiding]").count(), 1);
     await touch("touchCancel");
     assert.equal(await page.locator("[data-guiding]").count(), 0);
+    // Keep both contacts down through a cross, a second strike on the
+    // same hand, and two crouch toggles. No synthetic pointer releases.
+    await page.evaluate(() => {
+      window.guides = [];
+      const observer = new MutationObserver(records => {
+        for (const e of records) if (e.oldValue === null)
+          window.guides.push(e.target.classList.contains("is-left") ? "left" : "right");
+      });
+      observer.observe(document.querySelector(".wildz-player-action-pad"),
+        {subtree:true,attributes:true,attributeOldValue:true,attributeFilter:["data-guiding"]});
+    });
+    await touch("touchStart", steer);
+    await touch("touchStart", steer, action(.5, .5));
+    const sweep = (x, y) => touch("touchMove", steer, action(x, y));
+    await sweep(.83,.5);
+    await page.waitForTimeout(170);
+    await sweep(.17,.5);
+    await page.waitForTimeout(480);
+    await sweep(.5,.5);
+    await sweep(.17,.5);
+    await page.waitForTimeout(130);
+    assert.deepEqual(await page.evaluate(() => window.guides), ["right", "left", "left"]);
+    for (const expected of ["true","false"]) {
+      await sweep(.5,.5);
+      await sweep(.5,.83);
+      await page.waitForFunction(value => document.querySelector(".wildz-player-crouch")?.ariaPressed === value,
+        expected, {timeout:2500});
+      await stillSteering();
+    }
+    await touch("touchEnd", action(.5,.83));
+    await stillSteering();
+    await touch("touchEnd");
+    assert.equal(await page.locator("[data-guiding]").count(), 0);
+    assert.equal(await pad.getAttribute("aria-pressed"), "false");
     assert.deepEqual(errors, []);
-    console.log("Two-thumb steering, release, stance and guided-hand cancellation passed.");
+    console.log("Continuous two-thumb chain, steering, release, stance and guided-hand cancellation passed.");
   } finally {
     await context.close();
   }

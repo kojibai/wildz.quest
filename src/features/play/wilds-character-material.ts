@@ -37,6 +37,7 @@ async function loadCharacterTexture(role: WildsCharacterSurface, target: THREE.T
     // retaining the material's texture object and sampler configuration.
     target.dispose();
     target.image = loaded.image;
+    void (loaded.image as HTMLImageElement).decode?.().catch(() => undefined);
     target.needsUpdate = true;
   } catch { /* The neutral mapped fallback remains usable offline. */ }
   finally { loaded?.dispose(); }

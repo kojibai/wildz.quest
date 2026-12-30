@@ -5,9 +5,10 @@ import type { WildsInput } from "./game-state";
 import { WILDS_MOVEMENT_REPEAT_MS, WILDS_PAD_WALK, cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type MutableRefObject, type RefObject } from "react";
 
-export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label, analogFoot = false, worldKeys = false }: {
+export function WildzDpad({ cameraHeadingRef, steeringRef, padDirection, movementMode, onInput, cancelSignal = 0, label, analogFoot = false, worldKeys = false }: {
   cameraHeadingRef: RefObject<number>;
   steeringRef?: MutableRefObject<boolean>;
+  padDirection?: MutableRefObject<{x:number;z:number}>;
   movementMode: WildsMovementMode;
   onInput: (input: WildsInput, immediate?: boolean) => void;
   cancelSignal?: number;
@@ -76,12 +77,13 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
     nextEmissionRef.current = null;
     lastDriven.current = null;
     vector.current = { x: 0, z: 0 };
+    if (padDirection) padDirection.current = vector.current;
     if (knobRef.current) knobRef.current.style.transform = "translate(0px, 0px)";
     if (target) target.ariaPressed = "false";
     try {
       if (pointerId !== null && target?.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
     } catch { /* Ref cancellation also works when capture is unavailable. */ }
-  }, [steeringRef]);
+  }, [steeringRef, padDirection]);
 
   useEffect(() => reset(), [cancelSignal, reset]);
 
@@ -110,10 +112,11 @@ export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput
     const y = rawY * scale;
     const next = { x: x / radius, z: y / radius };
     vector.current = next;
+    if (padDirection) padDirection.current = next;
     if (steeringRef) steeringRef.current = magnitude >= radius * 0.08;
     if (knobRef.current) knobRef.current.style.transform = `translate(${x}px, ${y}px)`;
     return next;
-  }, [steeringRef]);
+  }, [steeringRef, padDirection]);
 
   const steer = useCallback((event: { clientX: number; clientY: number }) => {
     const next = update(event);

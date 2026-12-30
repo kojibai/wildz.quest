@@ -20,6 +20,8 @@ describe("Receiz Wilds rendering contract", () => {
     const panel = await readFile("src/features/play/WildsStewardCraftPanel.tsx", "utf8");
 
     assert.match(environment, /hay-source-manifestation/);
+    assert.doesNotMatch(environment, /capacityRing|capacityFull|sourceReady|ResourceMarker\s/);
+    assert.match(environment, /if \(!pending\) onInteract\(source\)/);
     assert.match(environment, /constructionSourcesNear/);
     assert.doesNotMatch(environment, /\[kaiUPulse, livingWorld\?\.harvestedSources, player\.x, player\.z, siteSpaceId\]/);
     assert.match(campaign, /projectWildsResourceRegion/);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { WildsResourceSource } from "./wilds-resource-authority";
 import { createWildsResourceCapacityReader, wildsResourceCleared } from "./wilds-resource-placements";
@@ -10,7 +10,6 @@ import type { WildsStructureV1 } from "./wilds-steward-construction";
 import { projectWildsTerrainActorPosition } from "./wilds-terrain-rendering";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
-import { projectWildsResourceAffordance } from "./wilds-resource-affordance";
 import { createWildsResourceMarkers } from "./wilds-resource-marker";
 import { projectWildsHarvestWorkPhase, projectWildsWorkPresentation, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import { useWildsReadability } from "./WildsReadabilityContext";
@@ -46,12 +45,6 @@ function createGeometry() {
 
 function createMaterials() {
   return {
-    sourceReady: new THREE.MeshStandardMaterial({ color: "#7ff0c5", emissive: "#287b5f", emissiveIntensity: .65 }),
-    sourceApproach: new THREE.MeshStandardMaterial({ color: "#f1d676", emissive: "#8b6822", emissiveIntensity: .48 }),
-    sourceCompanion: new THREE.MeshStandardMaterial({ color: "#bda6ff", emissive: "#5d3a9b", emissiveIntensity: .48 }),
-    sourceRest: new THREE.MeshStandardMaterial({ color: "#8fdcff", emissive: "#286d89", emissiveIntensity: .44 }),
-    sourceWorking: new THREE.MeshStandardMaterial({ color: "#efffbf", emissive: "#65a450", emissiveIntensity: .75 }),
-    sourceRecovering: new THREE.MeshStandardMaterial({ color: "#617a72", emissive: "#1d3932", emissiveIntensity: .18, transparent: true, opacity: .56 }),
     // Keep the cylinder in Mesh.raycast without submitting it to either render pass.
     sourceHit: new THREE.MeshBasicMaterial({ visible: false }),
     timberChip: new THREE.MeshStandardMaterial({ color: "#d59b61", emissive: "#78512d", emissiveIntensity: .32, roughness: .82 }),
@@ -86,7 +79,7 @@ function writeConstructionStage(group: THREE.Group | null, progress: number, sta
 import type { WorldPoint } from "./wilds-world-frame";
 import { visibleBuildings } from "./wilds-construction-frame";
 
-export function WildsStewardEnvironment({ activeWorkSource, placementPreview, livingWorld, player, terrainElevation, kaiUPulse, onInteractSource, companionWorkFamilies = [], companionReady = true, pending = false, siteRuntime, siteSpaceId }: {
+export function WildsStewardEnvironment({ activeWorkSource, placementPreview, livingWorld, player, terrainElevation, kaiUPulse, onInteractSource, pending = false, siteRuntime, siteSpaceId }: {
   activeWorkSource?: WildsActiveWorkSource | null;
   placementPreview?: WildsStewardPlacement | null;
   livingWorld?: WildsWorldProjection | null;
@@ -94,8 +87,6 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
   terrainElevation: number;
   kaiUPulse: number;
   onInteractSource?: (source: WildsResourceSource) => void;
-  companionWorkFamilies?: readonly string[];
-  companionReady?: boolean;
   pending?: boolean;
   siteRuntime: WildsSiteRuntimeProjection;
   siteSpaceId: string;
@@ -128,12 +119,19 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
     Object.values(geometry).forEach((item) => item.dispose());
     Object.values(materials).forEach((item) => item.dispose());
   }, [geometry, materials]);
+  // Translate one parent on each step. Pick volumes keep their world
+  // coordinates and always dispatch through the latest committed handler.
+  const interact = useRef(onInteractSource);
+  useLayoutEffect(() => { interact.current = onInteractSource; }, [onInteractSource]);
+  const resources = useMemo(() => sources.map(({ source, availableCapacity }) => {
+    const work = activeWorkSource?.sourceId === source.sourceId ? activeWorkSource : null;
+    return <MemoResourceManifestation activeWorkSource={work} availableCapacity={availableCapacity}
+      geometry={geometry} key={source.sourceId} materials={materials} interact={interact}
+      pending={pending && Boolean(work)} siteRuntime={siteRuntime} siteSpaceId={siteSpaceId} source={source} />;
+  }), [sources, activeWorkSource, geometry, materials, pending, siteRuntime, siteSpaceId]);
   return <group name="wilds-steward-world">
     {placementPreview && siteSpaceId === "wildz.space.outer.v1" ? <StewardPlacementGhost geometry={geometry} materials={materials} player={player} preview={placementPreview} terrainElevation={terrainElevation} /> : null}
-    {sources.map(({ source, availableCapacity }) => {
-      const work = activeWorkSource?.sourceId === source.sourceId ? activeWorkSource : null;
-      return <MemoResourceManifestation activeWorkSource={work} availableCapacity={availableCapacity} companionQualified={companionWorkFamilies.includes(source.requirements.creature)} companionReady={companionReady} geometry={geometry} key={source.sourceId} materials={materials} onInteract={onInteractSource} pending={pending && Boolean(work)} player={player} siteRuntime={siteRuntime} siteSpaceId={siteSpaceId} source={source} terrainElevation={terrainElevation} />;
-    })}
+    <group position={[-player.x, -terrainElevation, -player.z]}>{resources}</group>
     {constructionSites.map((site) => <PartialConstructionSite geometry={geometry} key={site.siteId} materials={materials} player={player} site={site} terrainElevation={terrainElevation} />)}
     {structures.map((structure) => structure.blueprint === "trail-bridge"
       ? <TrailBridge geometry={geometry} key={structure.structureId} materials={materials} player={player} structure={structure} terrainElevation={terrainElevation} />
@@ -225,17 +223,13 @@ function TrailCache({ geometry, materials, player, structure, terrainElevation }
   </group>;
 }
 
-function ResourceManifestation({ activeWorkSource, geometry, materials, onInteract, player, source, terrainElevation, availableCapacity, companionQualified, companionReady, pending, siteRuntime, siteSpaceId }: {
+function ResourceManifestation({ activeWorkSource, geometry, materials, interact, source, availableCapacity, pending, siteRuntime, siteSpaceId }: {
   activeWorkSource?: WildsActiveWorkSource | null;
   geometry: Geometry;
   materials: Materials;
-  onInteract?: (source: WildsResourceSource) => void;
-  player: Readonly<WorldPoint>;
+  interact: React.RefObject<((source: WildsResourceSource) => void) | undefined>;
   source: WildsResourceSource;
-  terrainElevation: number;
   availableCapacity: number;
-  companionQualified: boolean;
-  companionReady: boolean;
   pending: boolean;
   siteRuntime: WildsSiteRuntimeProjection;
   siteSpaceId: string;
@@ -243,24 +237,18 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
   const timber = source.kind === "timber";
   const hay = source.kind === "hay";
   const actorElevation = useMemo(() => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, source.position.x, source.position.z, source.position.y), [siteRuntime, siteSpaceId, source.position.x, source.position.y, source.position.z]);
-  const position = projectWildsTerrainActorPosition(source.position, player, .05, { actorElevation, anchorElevation: terrainElevation });
-  const distance = Math.hypot(source.position.x - player.x, source.position.z - player.z);
-  const affordance = projectWildsResourceAffordance({ kind: timber ? "timber" : hay ? "hay" : "stone", distance, availableCapacity, pending, companionQualified, companionReady });
-  const material = affordance.state === "ready" ? materials.sourceReady
-    : affordance.state === "approach" ? materials.sourceApproach
-      : affordance.state === "companion" ? materials.sourceCompanion
-        : affordance.state === "rest" ? materials.sourceRest
-          : affordance.state === "working" ? materials.sourceWorking
-            : materials.sourceRecovering;
+  const position: [number, number, number] = [source.position.x, actorElevation + .05, source.position.z];
   const ratio = Math.max(0, Math.min(1, availableCapacity / source.capacity));
   return <group name={`steward-source-${source.sourceId}`} onClick={(event) => {
+    const onInteract = interact.current;
     if (!onInteract) return;
     // Invisible resource proxies widen touch targets, but visible food/wildlife
     // under the same touch owns its action rather than harvesting through it.
     if (event.object.name === "resource-tap-proxy" && event.intersections.some(hit => hit.object.userData.nourishment)) return;
-    event.stopPropagation(); if (!pending) onInteract?.(source);
-  }} position={position} userData={{ affordance: affordance.state, availableCapacity, capacity: source.capacity }}>
-    <ResourceMarker geometry={geometry} materials={materials} material={material} hay={hay} ratio={ratio} />
+    event.stopPropagation(); if (!pending) onInteract(source);
+  }} position={position} userData={{ availableCapacity, capacity: source.capacity }}>
+    {hay && <mesh name="hay-source-manifestation" castShadow geometry={geometry.hayTuft}
+      material={materials.hayBlade} scale={[1, .16 + .84 * ratio, 1]} />}
     {activeWorkSource ? <ResourceWorkFragments activeWorkSource={activeWorkSource} geometry={geometry.workChip}
       material={timber ? materials.timberChip : hay ? materials.hayBlade : materials.stoneChip} height={timber ? .78 : .34} /> : null}
     <mesh name="resource-tap-proxy" geometry={geometry.sourceHit} material={materials.sourceHit} position={[0, timber ? 1.8 : hay ? .45 : .38, 0]} scale={timber ? [1, 1, 1] : [.72, hay ? .22 : .2, .72]} />
@@ -268,22 +256,6 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
 }
 
 const MemoResourceManifestation = memo(ResourceManifestation);
-
-const ResourceMarker = memo(function ResourceMarker({ geometry, materials, material, hay, ratio }: {
-  geometry: Geometry; materials: Materials; material: THREE.Material; hay: boolean; ratio: number;
-}) {
-  const count = Math.ceil(ratio * 4);
-  const pips = count === 4 ? geometry.capacity4 : count === 3 ? geometry.capacity3
-    : count === 2 ? geometry.capacity2 : count === 1 ? geometry.capacity1 : null;
-  const size = .82 + ratio * .18;
-  return <>
-    {ratio === 1 ? <mesh geometry={geometry.capacityFull} material={material} /> : <>
-      <mesh geometry={geometry.capacityRing} material={material} position={[0, .055, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[size, size, 1]} />
-      {pips && <mesh geometry={pips} material={material} />}
-    </>}
-    {hay && <mesh name="hay-source-manifestation" castShadow geometry={geometry.hayTuft} material={materials.hayBlade} />}
-  </>;
-});
 
 function ResourceWorkFragments({ activeWorkSource, geometry, material, height }: {
   activeWorkSource: WildsActiveWorkSource; geometry: THREE.BufferGeometry; material: THREE.Material; height: number;

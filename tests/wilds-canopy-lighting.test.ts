@@ -329,3 +329,32 @@ test("elongated contacts rotate with planted objects and retain shade beneath a 
   shade.map.dispose();
   for (const mesh of [empty, tree, stone]) mesh.dispose();
 });
+
+test("a single tree cut and regrowth only recomposite its footprint, including overlapping roots", () => {
+  const local = createWildsRootShade(), rebuilt = createWildsRootShade();
+  const trees = new THREE.InstancedMesh(undefined,undefined,1000);
+  const small = new THREE.InstancedMesh(undefined,undefined,2);
+  const pose = new THREE.Matrix4();
+  for (let i=0;i<1000;i++) {
+    trees.setMatrixAt(i,pose.makeRotationY(i).setPosition(i%31*2-30,0,Math.floor(i/31)*2-32));
+  }
+  small.setMatrixAt(0,pose.makeTranslation(.74,0,.1));
+  small.setMatrixAt(1,pose.makeTranslation(-1.2,0,-.3));
+  const index=511;
+  local.place(3,trees,trees,small,small,small);
+  const original=local.map.image.data!.slice();
+  for (const scale of [.73,0,2.47,1]) {
+    trees.setMatrixAt(index,pose.makeRotationY(index).scale(new THREE.Vector3(scale,scale,scale)).setPosition(0,0,0));
+    local.place(3,trees,trees,small,small,small,{mesh:trees,index});
+    rebuilt.place(3,trees,trees,small,small,small);
+    const pixels=local.map.image.data!;
+    assert.deepEqual(pixels,rebuilt.map.image.data);
+    const center = 384*(3*12*local.transform.x+local.transform.y)-.5;
+    for (let j=0;j<pixels.length;j++) {
+      if (Math.abs(j%384-center)>18 || Math.abs(Math.floor(j/384)-center)>18) assert.equal(pixels[j],original[j]);
+    }
+    if (scale===0) assert.notDeepEqual(pixels,original);
+    if (scale===1) assert.deepEqual(pixels,original);
+  }
+  local.map.dispose(); rebuilt.map.dispose(); trees.dispose(); small.dispose();
+});

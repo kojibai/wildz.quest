@@ -29,7 +29,7 @@ export function createWildsPlantBodyRaycast(isBush: (slot: number) => boolean): 
 }
 
 /** Pointer-only padding around present fruit. No extra rendered mesh, frame work,
- * or target on an empty tree; the stem and resource ring keep their own actions. */
+ * or target on an empty tree; the stem and harvest target keep their own actions. */
 export function createWildsFruitTouchRaycast(radii: readonly number[]): THREE.InstancedMesh['raycast'] {
   const matrix = new THREE.Matrix4(), sphere = new THREE.Sphere(), point = new THREE.Vector3();
   return function (this: THREE.InstancedMesh, raycaster, intersections) {

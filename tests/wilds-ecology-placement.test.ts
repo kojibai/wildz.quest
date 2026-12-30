@@ -137,3 +137,51 @@ test("a harvest keeps one rooted transform across a dense batch and restores it 
   mesh.geometry.dispose();
   mesh.material.dispose();
 });
+
+test("one harvested slot leaves neighboring transforms intact, including pending offscreen changes", async () => {
+  const THREE = await import("three");
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const mounted = mountFrameComponent("src/features/play/WildsEnvironment.tsx", ["useInstances"], {
+    THREE, seededUnit: () => .25, projectWildsEcologyInstance
+  });
+  const batch = Array.from({length:1000}, (_, x) => ({x, z:0, variant:0, scale:1}));
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), batch.length);
+  const ref = {current:mesh}, player = {x:0,z:0}, ground = batch.map(() => 2);
+  let projections = 0;
+  const shape = (item: typeof batch[number]) => {
+    projections++;
+    return {y:.5, scale:[1,item.scale,1], tint:item.scale};
+  };
+  const render = (items: typeof batch, anchor = player) => {
+    projections = 0;
+    mounted.render(ref, items, anchor, 0, .5, shape, 0, undefined, undefined, "stone", false, ground);
+    mounted.flushEffects();
+  };
+  render(batch);
+  assert.equal(projections, 1000);
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceColor!.clearUpdateRanges();
+  mesh.computeBoundingSphere();
+  const initialBounds = mesh.boundingSphere;
+  const cut = batch.slice();
+  cut[53] = {...cut[53]!,scale:.3};
+  render(cut);
+  assert.ok(initialBounds && mesh.boundingSphere === initialBounds);
+  assert.equal(projections, 1);
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{start:53*16,count:16}]);
+  assert.deepEqual(mesh.instanceColor!.updateRanges, [{start:53*3,count:3}]);
+  const pair = cut.slice();
+  pair[65] = {...pair[65]!,scale:.6};
+  render(pair);
+  assert.equal(projections, 1);
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{start:53*16,count:16}, {start:65*16,count:16}]);
+  const sparse = mesh.instanceMatrix.array.slice(), colors = mesh.instanceColor!.array.slice();
+  render(pair, {...player});
+  assert.equal(projections, 1000);
+  assert.deepEqual(mesh.instanceMatrix.array, sparse);
+  assert.deepEqual(mesh.instanceColor!.array, colors);
+  mounted.unmount();
+  mesh.dispose();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});

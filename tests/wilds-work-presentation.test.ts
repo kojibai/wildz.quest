@@ -118,7 +118,7 @@ describe("living stewardship presentation", () => {
     assert.ok(exhausted.rock.scale < half.rock.scale);
     assert.ok(half.rock.scale < full.rock.scale);
     assert.ok(exhausted.rock.fracture > half.rock.fracture);
-    for (const value of [exhausted.vitality, exhausted.ringIntensity, exhausted.rock.scale, exhausted.rock.fracture]) {
+    for (const value of [exhausted.vitality, exhausted.rock.scale, exhausted.rock.fracture]) {
       assert.equal(Number.isFinite(value), true);
       assert.ok(value >= 0 && value <= 1);
     }

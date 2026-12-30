@@ -155,7 +155,89 @@ function measureOpening(receipt) {
   }, true);
 }
 
-async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
+// A browser callback alone does not tell us if the game submitted a draw.
+// Record the first world draw per callback interval, plus the heading and
+// minimap movement independently, during simultaneous two-finger input.
+function observeTravel() {
+  const draws = [], moves = [];
+  let lastFrame = -1, x, z;
+  window.travel = {draws, moves};
+  const gl = WebGL2RenderingContext.prototype;
+  const views = new WeakSet();
+  const lookup = gl.getUniformLocation, matrix = gl.uniformMatrix4fv, bind = gl.bindFramebuffer;
+  let surface = null, camera, sampled = -1;
+  gl.bindFramebuffer = function(target, buffer) {
+    if (target !== this.READ_FRAMEBUFFER && this.canvas.closest?.(".wilds-canvas-wrap")) surface = buffer;
+    return bind.apply(this, arguments);
+  };
+  gl.getUniformLocation = function(program, name) {
+    const loc = lookup.apply(this, arguments);
+    if (loc && name === "viewMatrix") views.add(loc);
+    return loc;
+  };
+  gl.uniformMatrix4fv = function(loc, transpose, values) {
+    const frame = window.opening?.frames.length;
+    if (surface === null && frame !== sampled && views.has(loc) && this.canvas.closest?.(".wilds-canvas-wrap")) {
+      sampled = frame;
+      camera = Math.round(Math.atan2(values[2], values[10])*10000);
+    }
+    return matrix.apply(this, arguments);
+  };
+  for (const name of ["drawArrays", "drawElements", "drawElementsInstanced", "drawArraysInstanced"]) {
+    const original = gl[name];
+    gl[name] = function() {
+      const opening = window.opening;
+      if (opening?.t.world && surface === null && lastFrame !== opening.frames.length && this.canvas.closest?.(".wilds-canvas-wrap")) {
+        lastFrame = opening.frames.length;
+        draws.push([performance.now(), camera]);
+      }
+      return original.apply(this, arguments);
+    };
+  }
+  const ctx = CanvasRenderingContext2D.prototype, draw = ctx.drawImage;
+  ctx.drawImage = function(...args) {
+    if (args.length === 9 && this.canvas.closest(".wildz-minimap") && (x !== args[1] || z !== args[2])) {
+      x = args[1]; z = args[2];
+      moves.push(performance.now());
+    }
+    return draw.apply(this, args);
+  };
+}
+
+// Read-only wallet navigation. Count the retained inventory through
+// the actual ledger UI, then require a fresh HUD draw after closing.
+async function exerciseLedger(page, touch) {
+  const begin = await page.evaluate(() => performance.now());
+  await page.locator(".wilds-wallet-instrument").tap();
+  await page.getByRole("tab", {name: "Ledger"}).tap();
+  const ledger = page.locator("#wilds-wallet-panel-ledger");
+  const creatures = ledger.getByRole("button", {name:/^Creatures/});
+  await creatures.tap();
+  assert.equal(await creatures.locator("b").innerText(), "1000");
+  await ledger.getByRole("button", {name:"Older", exact:true}).tap();
+  await ledger.getByRole("button", {name:"Newer", exact:true}).tap();
+  await ledger.getByRole("button", {name:/^Gameplay/}).tap();
+  await page.getByRole("button", {name:"Close sovereign wallet"}).last().tap();
+  await ledger.waitFor({state:"detached"});
+  const start = await page.evaluate(() => performance.now());
+  await touch("touchStart", -31);
+  await touch("touchMove", -36);
+  try {
+    await page.waitForFunction(at => window.travel.moves.some(t => t > at) &&
+      window.travel.draws.some(([t]) => t > window.travel.moves.find(m => m > at)), start, {timeout:3000});
+  } finally { await touch("touchEnd"); }
+  return page.evaluate(({begin,start}) => {
+    const moved = window.travel.moves.find(t => t > start);
+    const drawn = window.travel.draws.find(([t]) => t > moved)[0];
+    const intervals = window.opening.ticks.slice(1).flatMap(([at,stamp], i) => {
+      const [prev,before] = window.opening.ticks[i];
+      return at>=begin && prev<=drawn ? [[at-prev,stamp-before]] : [];
+    });
+    return {intervals, resumeMs:drawn-start};
+  }, {begin,start});
+}
+
+async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -169,6 +251,7 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
     const url = new URL(response.url());
     if (url.origin === "https://receiz.com" && url.pathname === "/api/kai/head") observations.push(response.status());
   });
+  if (travel || ledger) await page.addInitScript(observeTravel);
   await page.addInitScript(measureOpening, visitor || noHead ? null : receipt);
   const session = await context.newCDPSession(page);
   if (cellular && mode !== "offline") {
@@ -186,12 +269,28 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
   const touch = (type, dx) => session.send("Input.dispatchTouchEvent", {
     type, touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y, id: 1 }]
   });
-  await touch("touchStart", 31);
-  await touch("touchMove", 36);
-  if (fixedHold) {
+  if (travel) {
+    const stick = {x:x+box.width*.1, y, id:1}, look = {x:203,y:420,id:2};
+    const send = (type,touchPoints) => session.send("Input.dispatchTouchEvent",{type,touchPoints});
+    await send("touchStart",[stick]);
+    await send("touchStart",[stick,look]);
+    for (let i=0; i<360; i++) {
+      const distance = i<80 ? .1 : i<140 ? .25 : .435;
+      const angle = i<155 ? 0 : i<235 ? -.8 : i<305 ? .55 : 1.6;
+      stick.x = x + box.width*distance*Math.cos(angle);
+      stick.y = y + box.height*distance*Math.sin(angle);
+      look.x = 203+85*Math.sin(i/17);
+      await send("touchMove",[stick,look]);
+    }
+    await page.evaluate(()=>{ window.travel.end=performance.now(); });
+  } else {
+    await touch("touchStart", 31);
+    await touch("touchMove", 36);
+  }
+  if (travel || fixedHold) {
     // Keep input duration independent of travel speed. A fractional step can
     // move the drawn map long before the whole-metre label changes.
-    await page.waitForTimeout(1250);
+    if (!travel) await page.waitForTimeout(1250);
     assert.ok(await page.evaluate(() => window.opening.t.next));
   } else {
     await page.waitForFunction(() => window.opening.t.next, null, { timeout: 3000 });
@@ -203,12 +302,25 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
     const { t } = window.opening;
     const scripts = performance.getEntriesByType("resource").filter(e => e.name.includes(".js") && e.startTime < t.world);
     const canvas = document.querySelector(".wilds-canvas-wrap canvas");
-    return { ...window.opening, after: document.querySelector(".wildz-minimap").getAttribute("aria-label").split(". ")[1],
+    return { ...window.opening, travel:window.travel, after: document.querySelector(".wildz-minimap").getAttribute("aria-label").split(". ")[1],
       hasThousand: /\/\s*1000\b/.test(document.body.innerText), worker: !!navigator.serviceWorker.controller,
       buffer: [canvas.width, canvas.height], heap: performance.memory.usedJSHeapSize,
       js: scripts.reduce((sum, e) => sum + e.decodedBodySize, 0) };
   });
-  if (screenshot) await page.screenshot({ path: screenshot });
+  if (travel) {
+    const {draws, moves, end} = result.travel;
+    const frames = draws.filter(([at]) => at <= end);
+    const gaps = frames.map(([at],i) => at - (i ? frames[i-1][0] : result.t.world));
+    assert.ok(frames.length>100, "expected sustained full-scene draws");
+    gaps.push(end-frames.at(-1)[0]);
+    const headings = new Set(frames.map(f=>f[1]).filter(Number.isFinite)).size;
+    const changed = moves.filter(at=>at>=result.t.touch && at<=end).length;
+    assert.ok(headings>50 && changed>10, "both the camera and player must move");
+    console.log(mode, "travel", {frames:frames.length, headings, changed,
+      worst:Math.round(Math.max(...gaps)), stalls:gaps.filter(ms=>ms>50).length});
+  }
+  // A screenshot can pause the compositor during the following input.
+  if (screenshot && !ledger) await page.screenshot({ path: screenshot });
   assert.equal(result.stats.contexts, 1, "opening must share a single WebGL context");
   assert.ok(!result.lost && result.stats.triangles > 0 && result.buffer.every(size => size > 0));
   assert.ok(result.t.draw <= result.t.world && result.t.position >= result.t.touch && result.t.redraw >= result.t.position);
@@ -232,6 +344,11 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
     navigator.serviceWorker.ready.then(() => true),
     new Promise((_, reject) => setTimeout(() => reject(Error("No active worker")), 20000))
   ]));
+  if (ledger && mode === "offline") {
+    result.ledger = await exerciseLedger(page, touch);
+    const {intervals, resumeMs} = result.ledger;
+    console.log("ledger", {worst: Math.max(...intervals.map(([gap]) => gap)), resumeMs});
+  }
   if (mode === "cold") await page.waitForTimeout(1600);
   await page.close();
   assert.deepEqual(errors, []);
@@ -242,7 +359,7 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   assert.ok(!(visitor && noHead));
@@ -278,7 +395,7 @@ async function main() {
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
       for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
-        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"));
+        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"));
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();
@@ -306,5 +423,5 @@ async function main() {
     }
   } finally { await browser.close(); }
 }
-module.exports = { measureOpening };
+module.exports = { measureOpening, observeTravel };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

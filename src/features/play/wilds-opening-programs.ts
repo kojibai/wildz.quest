@@ -155,9 +155,10 @@ export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, c
   async function submit() {
     if (!renderer.extensions.has("KHR_parallel_shader_compile")) return stop();
     const context = renderer.getContext();
-    await yieldTask();
+    // Give context creation its own paint before speculative linking.
+    await yieldOpeningPaint();
     if (stopped || context.isContextLost()) return stop();
-    let paintAt = performance.now() + 9;
+    let paintAt = performance.now() + 7;
     batch = outdoorPrograms(coat, features);
     let until = performance.now() + 3;
     for (const mesh of batch.meshes) {
@@ -168,7 +169,7 @@ export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, c
         // The live scene may finish first and cancel the rest of this work.
         if (performance.now() >= paintAt) {
           await yieldOpeningPaint();
-          paintAt = performance.now() + 9;
+          paintAt = performance.now() + 7;
         } else await yieldTask();
         if (stopped || context.isContextLost()) return stop();
         until = performance.now() + 3;

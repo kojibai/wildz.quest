@@ -50,7 +50,6 @@ export function writeWildsWorkApproachAnchor(anchor: WildsWorkApproachAnchor, so
 
 export type WildsResourceBodyProjection = Readonly<{
   vitality: number;
-  ringIntensity: number;
   tree: Readonly<{ trunkScale: number; crownScale: number; stumpVisible: boolean; worked: boolean }>;
   rock: Readonly<{ scale: number; fracture: number; fractured: boolean }>;
 }>;
@@ -137,7 +136,6 @@ export function projectWildsResourceBody(input: Readonly<{
   const visibleDepletion = depleted <= 0 ? 0 : clamp01(Math.max(.06, Math.pow(depleted, 2) * .76));
   return Object.freeze({
     vitality,
-    ringIntensity: clamp01(.2 + vitality * .8),
     tree: Object.freeze({
       trunkScale: available === 0 ? .18 : clamp01(1 - visibleDepletion * .72),
       crownScale: available === 0 ? 0 : clamp01(1 - visibleDepletion),

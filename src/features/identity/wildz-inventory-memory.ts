@@ -55,7 +55,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   let count = 0;
   const batch: Promise<string>[] = [];
   let started = performance.now();
-  let paintAt = started + 20;
+  let paintAt = started + 12;
   for (const card of inventory) {
     let pending = cardDigests.get(card);
     if (!pending) {
@@ -84,7 +84,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
         if (pinForRestore && performance.now() >= paintAt && typeof document !== "undefined" &&
             document.visibilityState === "visible") {
           await yieldOpeningPaint();
-          paintAt = performance.now() + 20;
+          paintAt = performance.now() + 12;
         } else await yieldWildzForeground();
         started = performance.now();
       }

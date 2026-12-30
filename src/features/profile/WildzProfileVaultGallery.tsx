@@ -47,6 +47,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
 }) {
   const galleryRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  const warmPrices = useRef<((id: string) => Promise<void>) | null>(null);
   const badgeObserver = useRef<{ observer: IntersectionObserver; release(id: string): void } | null>(null);
   const [limit, setLimit] = useState(CARD_BATCH);
   // Keep every prepared badge in the document. For a reference-only Vault
@@ -131,6 +132,34 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     });
   }, [cards, first, end]);
   const batchLimit = openingCount < CARD_BATCH && limit === CARD_BATCH ? openingCount : limit;
+  // Price the same bounded, overscanned window that is about to paint.
+  // Keep the last window to avoid verifying overlapping rows twice. The
+  // normal pulse reader still owns refreshes while a tile is mounted.
+  const lastWindow = useRef(new Map<string, DisplayValue & {until: number}>());
+  const windowPrices = useMemo(() => {
+    const next = new Map<string, DisplayValue & {until: number}>();
+    if (!active || !batch || !ownerAssets) return next;
+    const start = first ?? openingCount;
+    const stop = end ?? batchLimit;
+    const at = displayWildzKai()?.uPulse.toString();
+    if (!at) return next;
+    const now = Date.now(), until = now + millisecondsUntilNextKaiPulse();
+    for (const card of cards.slice(start,stop)) {
+      if (initialValues.has(card.id)) continue;
+      const asset = collection.get(card.id)?.asset;
+      if (!asset) continue;
+      const previous = lastWindow.current.get(card.id);
+      if (previous?.digest === card.proofDigest && previous.until > now) {
+        next.set(card.id,previous);
+        continue;
+      }
+      const value = calculateWildzMarketLocalSummaryV129(asset,{valuationKaiUPulse:at});
+      if (value?.assetId === card.id && value.proofDigest === card.proofDigest)
+        next.set(card.id,{digest:card.proofDigest, value, until});
+    }
+    return next;
+  }, [active, batch, ownerAssets, first, end, batchLimit, openingCount, cards, collection, initialValues]);
+  useEffect(() => { lastWindow.current = windowPrices; }, [windowPrices]);
   const hasMore = !range && batch && batchLimit < cards.length;
   useEffect(() => {
     // Only closing the sheet ends the browsing session. Card detail and
@@ -314,6 +343,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     readerRef.current = valueReader;
     const refresh = async (assetId: string) => {
       if (controller.signal.aborted || pending.has(assetId) || document.visibilityState === "hidden" || (badgeUntil.get(assetId) ?? 0) > Date.now()) return;
+      const priced = lastWindow.current.get(assetId);
+      if (priced && priced.digest === collection.get(assetId)?.proofDigest && priced.until > Date.now()) return;
       pending.add(assetId);
       try {
         // Refresh a held badge with its small local calculation. Charts and
@@ -329,6 +360,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         } else await valueReader.readValue(assetId);
       } finally { pending.delete(assetId); }
     };
+    warmPrices.current = refresh;
     const refreshVisible = () => { for (const assetId of visible) void refresh(assetId); };
     const stopKai = watchWildzKai(refreshVisible, refreshVisible);
     controller.signal.addEventListener("abort", stopKai, { once: true });
@@ -342,7 +374,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       // The sheet clips the viewport's margin. Warm prices against its
       // own edges so a partially visible card already has its badge.
       root: ownerAssets ? galleryRef.current.closest(".wildz-profile-sheet") : null,
-      rootMargin: ownerAssets && batch ? "500px" : "80px"
+      rootMargin: ownerAssets ? "1200px" : "2200px"
     });
     badgeObserver.current = observer ? { observer, release(id) {
       visible.delete(id);
@@ -354,6 +386,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     if (!observer) refreshVisible();
     const stop = watchValuePulses(refreshVisible);
     return () => {
+      warmPrices.current = null;
       badgeObserver.current = null;
       controller.abort(); observer?.disconnect(); stop();
       if (readerRef.current === valueReader) readerRef.current = null;
@@ -363,10 +396,28 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     };
   }, [active, batch, collection, profileHandle, cards, initialSeed, initialValues, ownerAssets, battleReader]);
 
+  // Public indexes without a complete carried packet mount twelve at a
+  // time. Start the next batch before its DOM exists, sharing the same
+  // pending reads, verification, recovery and abort path as visible prices.
+  useEffect(() => {
+    const refresh = warmPrices.current;
+    if (!refresh || !active || !windowPublic || showingDetail || !hasMore) return;
+    let index = batchLimit, cancelled = false;
+    const stop = Math.min(cards.length, index + CARD_BATCH);
+    async function ahead(read: (id: string) => Promise<void>) {
+      while (!cancelled && index < stop) {
+        const card = cards[index++];
+        await read(card.id);
+      }
+    }
+    for (let i=0; i<3; i++) void ahead(refresh);
+    return () => { cancelled = true; };
+  }, [active, cards, batchLimit, hasMore, showingDetail, windowPublic, initialSeed, profileHandle, collection, battleReader]);
+
   const displayCard = (card: PublicWildzCard): WildzMarketOwnedCard => {
     const retained = values.get(card.id);
     const matching = retained?.digest === card.proofDigest ? retained : undefined;
-    const read = matching?.value ? matching : initialValues.get(card.id) ?? matching;
+    const read = matching?.value ? matching : initialValues.get(card.id) ?? windowPrices.get(card.id) ?? matching;
     const carried = delivery && delivery.source === initialSeed ? delivery.assets.get(card.id) : undefined;
     const asset = collection.get(card.id)?.asset ?? recovered.current.get(`${card.id}:${card.proofDigest}`)
       ?? (carried?.proof.digest === card.proofDigest && carried.manifest.name === card.name ? carried : undefined);
