@@ -3,6 +3,11 @@ import { describe, it } from "node:test";
 import * as THREE from "three";
 import * as flightPoseModule from "../src/features/play/wilds-explorer-flight-pose";
 import { writeWildsExplorerWingFlightPose } from "../src/features/play/wilds-explorer-flight-pose";
+import { writeWildsWalkingShoulder, writeWildsWingClearance } from "../src/features/play/wilds-explorer-gait";
+import { WILDS_UPPER_ARM_LENGTH, WILDS_FOREARM_LENGTH } from "../src/features/play/wilds-player-actions";
+import { flightWingGeometry } from "../src/features/wardrobe/adornments";
+import { firstPattern, luxury } from "../src/features/wardrobe/atelier";
+import { piece } from "../src/features/wardrobe/styles";
 
 function wing() {
   return { rotation: { x: 0, y: 0, z: 0 } };
@@ -97,13 +102,58 @@ describe("Wilds explorer powered-flight wing pose", () => {
   });
 });
 
-it("keeps the mounted pair behind the arm swing from the first grounded frame", () => {
+it("retains the wardrobe mount and opens back to its unswept shape on landing", () => {
   const left=new THREE.Object3D(),right=new THREE.Object3D();
-  for(const air of [false,true,true,false,false]) {
-    writeWildsExplorerWingFlightPose(left,right,air,false,1,1,0,true,1/60,true);
-    assert.equal(left.position.z,.41);
-    assert.equal(right.position.z,left.position.z);
+  left.position.set(-.115,.24,.24);
+  right.position.set(.115,.24,.24);
+  for (let frame=0;frame<120;frame++) {
+    const air=frame>0 && frame<20;
+    writeWildsExplorerWingFlightPose(left,right,air,false,frame/60,1,0,true,1/60);
+    assert.equal(left.position.z,.24);
+    assert.equal(right.position.z,.24);
     assert.equal(right.rotation.y,-left.rotation.y);
-    if (!air) assert.ok(left.rotation.y>=.66);
+    if (!frame || frame===119) assert.ok(Math.abs(left.rotation.y)<1e-8);
+    if (frame===19) assert.ok(left.rotation.y>.15);
+  }
+});
+
+it("clears the inner plumes through walk and sprint without moving the wing roots", () => {
+  const shoulder=new THREE.Object3D(), elbow=new THREE.Object3D(), wrist=new THREE.Object3D();
+  shoulder.add(elbow); elbow.add(wrist);
+  elbow.position.y=-WILDS_UPPER_ARM_LENGTH;
+  wrist.position.y=-WILDS_FOREARM_LENGTH;
+  const tri=new THREE.Triangle(),closest=new THREE.Vector3(),bounds=new THREE.Box3();
+  for (const theme of [0,16,17]) {
+    const samples: {point:THREE.Vector3;radius:number}[]=[];
+    for (const runMix of [0,.5,1,1.42]) for (let frame=0;frame<24;frame++) {
+      const phase=frame*Math.PI/12, swing=Math.sin(phase)*(.48+.28*runMix);
+      writeWildsWalkingShoulder(shoulder.position,1,swing,-Math.cos(phase),1);
+      shoulder.rotation.set(-swing,-.04+swing*.13,.076+Math.abs(swing)*.045-swing*.08,"YXZ");
+      elbow.rotation.x=.191+.274*runMix+.26*Math.min(1,runMix)+Math.max(0,-Math.sin(phase-.36)*(.42+.21*runMix))*.67;
+      writeWildsWingClearance(shoulder,luxury(firstPattern+6*theme)>0);
+      if (swing<=0) assert.equal(shoulder.rotation.x,-swing);
+      const e=elbow.getWorldPosition(new THREE.Vector3()), w=wrist.getWorldPosition(new THREE.Vector3());
+      for (let j=0;j<=10;j++) {
+        samples.push({point:shoulder.position.clone().lerp(e,j/10),radius:.085},
+          {point:e.clone().lerp(w,j/10),radius:.074});
+      }
+    }
+    for (let form=0;form<6;form++) {
+      const geo=flightWingGeometry(piece("a".repeat(64),"wings",firstPattern+theme*6+form));
+      geo.translate(.115,.24,.24);
+      const pos=geo.getAttribute("position"), index=geo.index;
+      for(let i=0;i<(index?.count??pos.count);i+=3){
+        let k=i;
+        for (const v of [tri.a,tri.b,tri.c]) {
+          v.fromBufferAttribute(pos,index?index.getX(k):k);
+          k++;
+        }
+        if (tri.getArea()<1e-10) continue;
+        bounds.setFromPoints([tri.a,tri.b,tri.c]);
+        for (const {point,radius} of samples) if (bounds.distanceToPoint(point)<radius)
+          assert.ok(tri.closestPointToPoint(point,closest).distanceTo(point)>radius, 'arm intersects wing '+theme+'/'+form);
+      }
+      geo.dispose();
+    }
   }
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCombatPose, writeCombatPose } from "../src/features/play/wilds-combat-pose";
 import { createWildsStance, writeWildsStance } from "../src/features/play/wilds-explorer-footing";
-import { createWildsExplorerGait, recordWildsExplorerStep, wildsStrideReach, writeWildsExplorerGait } from "../src/features/play/wilds-explorer-gait";
+import { createWildsExplorerGait, recordWildsExplorerStep, wildsLegReach, wildsStrideReach, writeWildsExplorerGait } from "../src/features/play/wilds-explorer-gait";
 import { writeWildsActorTravel } from "../src/features/play/wilds-companion-gait";
 import { prepareWildsSiteRuntime, createWildsFootSupport, wildsVisibleFootSupport } from "../src/features/play/wilds-site-runtime";
 import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
@@ -109,8 +109,37 @@ test("the sprint drives the knee, releases both boots and preserves accepted dis
     const dt = 1000/hz;
     for (let i=0;i<hz;i++) recordWildsExplorerStep(gait,WILDS_PAD_SPRINT_STEP*dt/45,i*dt,true,dt);
     assert.ok(Math.abs(gait.runMix-1.42)<1e-8);
-    assert.ok(Math.abs((gait.phase+gait.pending)%1-(15*.44704/2.8)%1)<1e-8);
+    assert.ok(Math.abs((gait.phase+gait.pending)%1-(15*.44704/3.8)%1)<1e-8);
     recordWildsExplorerStep(gait,WILDS_FOOT_PACE.walk.step*dt/45,1000,false,dt);
     assert.equal(gait.runMix,0);
   }
+});
+
+test("pad cadence grows gradually as the airborne reach lengthens, preserving the walk", () => {
+  const {walk,run}=WILDS_FOOT_PACE;
+  const stride={stride:0,footPlant:0,moving:false,weight:0,sway:0};
+  let previousReach=0, previousCadence=0;
+  for (const step of [walk.step,(walk.step+run.step)/2,run.step,15*.44704*.045]) {
+    const running=step>walk.step;
+    const gait=createWildsExplorerGait();
+    recordWildsExplorerStep(gait,step,0,running,45);
+    const reach=wildsLegReach(1,gait,running,.82);
+    const cadence=120*step/.045/gait.cycle;
+    assert.ok(cadence>previousCadence && cadence<215);
+    assert.ok(reach>previousReach && reach<.41);
+    assert.equal(wildsLegReach(-1,gait,running,.82),-reach);
+    if (!running) {
+      assert.equal(reach,wildsStrideReach(step,false));
+      assert.equal(gait.cycle,walk.cycle);
+    } else {
+      // At center the planted ankle moves back at the same rate as the root advances.
+      gait.phase=.0001; gait.pending=0;
+      writeWildsExplorerGait(stride,gait,10);
+      const travel=wildsLegReach(stride.stride,gait,true,.82)*.82;
+      assert.ok(Math.abs(travel-gait.phase*gait.cycle)<1e-8);
+    }
+    previousReach=reach;
+    previousCadence=cadence;
+  }
+  assert.ok(previousReach>.4 && previousCadence>210);
 });

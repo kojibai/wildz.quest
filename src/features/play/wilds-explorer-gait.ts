@@ -5,7 +5,7 @@ const PLANT_MS = 16;
 export type WildsExplorerGaitPose = { stride: number; footPlant: number; moving: boolean; weight: number; sway: number };
 
 export function createWildsExplorerGait() {
-  return { phase: 0, onset: false, running: false, runMix: 0, pending: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
+  return { phase: 0, cycle: WILDS_FOOT_PACE.walk.cycle, onset: false, running: false, runMix: 0, pending: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
 }
 
 export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExplorerGait>, distance: number, now: number, running = false, padMs = 0) {
@@ -26,8 +26,12 @@ export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExpl
   const mix = !running ? 0 : padMs > 0 ? Math.max(0, Math.min(1, (step - walk.step) / (run.step - walk.step))) : 1;
   const sprint = running && padMs > 0 ? Math.max(0, Math.min(1, (step - run.step) / (WILDS_PAD_SPRINT_STEP - run.step))) : 0;
   state.runMix = mix + sprint * .42;
-  const cycle = walk.cycle + (run.cycle - walk.cycle) * mix + 1.2 * sprint;
-  state.pending = remaining + distance / cycle;
+  // A complete cycle is two steps. Let the legs cover more ground as
+  // pace rises while keeping the existing discrete input timing.
+  state.cycle = padMs > 0
+    ? walk.cycle + (2.16 - walk.cycle) * mix + (3.8 - 2.16) * sprint
+    : running ? run.cycle : walk.cycle;
+  state.pending = remaining + distance / state.cycle;
   // A 30 Hz display alternates 33 ms and 67 ms intervals for a held
   // 45 ms control. Give successive steps room for either frame spacing.
   state.duration = interval > 0 && interval <= 100 ? Math.max(67, interval) : WILDS_MOVEMENT_REPEAT_MS;
@@ -98,11 +102,32 @@ export function wildsStrideReach(distance: number, running: boolean) {
   return (running ? .283 : .255) * (.76 + .24 * load) + (running ? .018 * load * load : 0);
 }
 
+// Blend into a longer airborne reach. Through mid-stance, counter the
+// root's forward speed so the loaded boot stays under its ground contact.
+// The stride curve has slope .78 at the center of the step.
+export function wildsLegReach(stride: number, gait: ReturnType<typeof createWildsExplorerGait>,
+  running: boolean, scale: number) {
+  const base = wildsStrideReach(gait.step, running);
+  if (!running || !gait.runMix) return stride * base;
+  const mix = Math.min(1, gait.runMix / 1.42);
+  const span = base + .104 * mix;
+  const rate = Math.max(1, gait.cycle / (2 * Math.PI * scale * .78 * span));
+  return span * stride * rate / Math.sqrt(1 + (rate * rate - 1) * stride * stride);
+}
+
+// Preserve the wardrobe silhouette. Only the returning arm eases forward
+// as it approaches the plumes. Layered wings have an extra inner row.
+export function writeWildsWingClearance(shoulder: {position:{z:number};rotation:{x:number}}, layered: boolean) {
+  const limit = layered ? .17 : .32;
+  if (shoulder.position.z > 0) shoulder.position.z = 0;
+  if (shoulder.rotation.x < 0) shoulder.rotation.x = limit * Math.tanh(shoulder.rotation.x / limit);
+}
+
 // A run spends part of each half-cycle unsupported. At full pace the
 // planted interval covers about half a metre before the toe releases.
 export function wildsFlightArc(sway: number, intensity: number) {
   if (intensity <= 0) return 0;
-  const t = Math.max(0, 1 - (sway / (.38 + .34 * intensity)) ** 2);
+  const t = Math.max(0, 1 - (sway / (.38 + .51 * intensity)) ** 2);
   return t * t * intensity;
 }
 
@@ -110,5 +135,5 @@ export function wildsFlightArc(sway: number, intensity: number) {
 // before driving the knee forward, then unfold to meet the ground.
 export function wildsRecoveryLift(swing: number, forward: number, intensity: number) {
   const free = Math.max(0, swing);
-  return free * (.032 + intensity * (.092 - .082 * forward)) + free * free * intensity * .036;
+  return free * intensity * (.088 - .066 * forward + free * .026);
 }
