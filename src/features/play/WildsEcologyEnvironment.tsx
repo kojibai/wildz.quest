@@ -26,6 +26,14 @@ export function WildsEcologyEnvironment({ livingWorld, player, terrainElevation,
   siteRuntime?: WildsSiteRuntimeProjection;
 }) {
   const sites = nearbyWildsEcologySites(livingWorld?.ecologySites, player);
+  return sites.length ? <NearbyEcology sites={sites} player={player} terrainElevation={terrainElevation}
+    worldMode={worldMode} siteRuntime={siteRuntime} /> : null;
+}
+
+function NearbyEcology({ sites, player, terrainElevation, worldMode, siteRuntime }:
+  Omit<ComponentProps<typeof WildsEcologyEnvironment>, "livingWorld"> & {
+    sites: ReturnType<typeof nearbyWildsEcologySites>;
+  }) {
   const materials = useMemo(() => createMaterials(), []);
   const geometry = useMemo(() => createGeometry(), []);
 

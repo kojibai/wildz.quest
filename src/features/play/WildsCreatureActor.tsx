@@ -76,6 +76,21 @@ export function projectWildsCreatureLocomotionFrame(input: {
   );
 }
 
+export function wingFinish(trim: THREE.Color): THREE.Material["onBeforeCompile"] {
+  return shader => {
+    coatFinish(shader);
+    shader.uniforms.wildsTrim = {value:trim};
+    shader.vertexShader = "varying vec2 vVane;\n" + shader.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\n vVane = uv;");
+    shader.fragmentShader = "varying vec2 vVane; uniform vec3 wildsTrim;\n" +
+      shader.fragmentShader.replace("#include <opaque_fragment>", `
+        float edge = smoothstep(.89, .99, max(1. - vVane.y, vVane.x));
+        float bar = 1. - smoothstep(.012, .05, abs(vVane.y - .72 + .19 * vVane.x));
+        outgoingLight = mix(outgoingLight, wildsTrim, .87 * edge + .38 * bar);
+        #include <opaque_fragment>`);
+  };
+}
+
 export type ActorWingRenderPlan = Readonly<{ kind: "none" | "functional-wing" | "glide-membrane"; pairCount: 0 | 2 }>;
 export type ActorGripRenderPlan = Readonly<{ kind: "none" | "functional-grip"; padCount: 0 | 4 }>;
 
@@ -447,18 +462,7 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
         roughness: wingPlan.kind === "glide-membrane" ? .48 : .74
       });
       const trim = new THREE.Color(threeCreatureColor(placement?.includes("wings") ? accent : glow));
-      wingMaterial.onBeforeCompile = shader => {
-        coatFinish(shader);
-        shader.uniforms.wildsTrim = {value:trim};
-        shader.vertexShader = "varying vec2 vVane;\n" + shader.vertexShader.replace("#include <begin_vertex>",
-          "#include <begin_vertex>\n vVane = uv;");
-        shader.fragmentShader = "varying vec2 vVane; uniform vec3 wildsTrim;\n" +
-          shader.fragmentShader.replace("#include <opaque_fragment>", `
-            float edge = smoothstep(.89, .99, max(1. - vVane.y, vVane.x));
-            float bar = 1. - smoothstep(.012, .05, abs(vVane.y - .72 + .19 * vVane.x));
-            outgoingLight = mix(outgoingLight, wildsTrim, .87 * edge + .38 * bar);
-            #include <opaque_fragment>`);
-      };
+      wingMaterial.onBeforeCompile = wingFinish(trim);
     }
     const torsoMaterial = new THREE.MeshStandardMaterial({vertexColors:true, map:skinTexture, bumpMap:detailedTexture,
       bumpScale:skinRelief, roughness:skinRoughness});

@@ -32,7 +32,7 @@ import { createWildsSceneryTiles, seededUnit, type SceneryTile as Tile } from ".
 import { projectWildsBiome, type WildsBiomeTile } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
 import { WILDS_MAJOR_ROUTES } from "@/features/play/wilds-world-geography";
-import { WILDS_FLAGSHIP_LANDMARKS, projectVisibleLandmarkEntrances, type WildsLandmarkDefinition } from "@/features/play/wilds-landmarks";
+import { WILDS_FLAGSHIP_LANDMARKS, projectVisibleLandmarkEntrances, visibleArenaDetail, type WildsLandmarkDefinition } from "@/features/play/wilds-landmarks";
 import type { WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsSettlementEnvironment, type WildsSettlementWorldMode } from "@/features/play/WildsSettlementEnvironment";
 import { WAYFINDER_HOLLOW } from "@/features/play/wilds-settlements";
@@ -416,22 +416,24 @@ function FlagshipLights({ detail, player, terrainElevation }: { detail: boolean;
 }
 
 function FlagshipLandmarkEntrances({ detail, livingWorld, player, terrainElevation, worldMode }: { detail: boolean; livingWorld?: WildsWorldProjection | null; player: PlayState["player"]; terrainElevation: number; worldMode: WildsSettlementWorldMode }) {
-  const entrances = projectVisibleLandmarkEntrances(player).filter(({ distance }) => distance <= 30);
+  const entrances = projectVisibleLandmarkEntrances(player);
   return <group name="world-flagship-landmarks">
     <FlagshipLights detail={detail} player={player} terrainElevation={terrainElevation} />
-    {entrances.map(({ landmark, relative, distance }) => (
-      <group key={landmark.id} name={`world-entrance-${landmark.id}`} position={[relative.x, wildsTerrainRelativeElevation(landmark.position.x, landmark.position.z, player, { anchorElevation: terrainElevation }), relative.z]}>
+    {entrances.map(({ landmark, relative, distance }) => {
+      if (distance > 30) return null;
+      const arenaDetail = landmark.id === "arena-of-echoes" && visibleArenaDetail(distance, detail);
+      return <group key={landmark.id} name={`world-entrance-${landmark.id}`} position={[relative.x, wildsTerrainRelativeElevation(landmark.position.x, landmark.position.z, player, { anchorElevation: terrainElevation }), relative.z]}>
         {landmark.id === "hearttree-sanctum" && distance <= 26 ? (
           <group position={distance < landmark.radius + 2 ? [2.6, 0, -2.4] : [0, 0, 0]} scale={distance < landmark.radius + 2 ? 0.44 : 1}>
             <HearttreeSanctum />
           </group>
         ) : null}
-        {landmark.id === "arena-of-echoes" && distance <= 26 ? <ArenaOfEchoes detail={detail && distance <= 18} /> : null}
+        {arenaDetail ? <ArenaOfEchoes detail={arenaDetail === "detailed"} /> : null}
         {landmark.id === "prism-arcade" && distance <= 26 ? <PrismArcade /> : null}
         {landmark.id === "wayfinder-hollow" && distance <= 26 ? <WildsSettlementEnvironment livingWorld={livingWorld} relative={{ x: 0, z: 0 }} settlement={WAYFINDER_HOLLOW} worldMode={worldMode} includeLight={false} /> : null}
         <LandmarkEntranceBeacon distance={distance} landmark={landmark} />
-      </group>
-    ))}
+      </group>;
+    })}
   </group>;
 }
 

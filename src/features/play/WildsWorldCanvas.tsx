@@ -111,7 +111,7 @@ import { peerTravelFraction, rebasePeerTravel } from "./wilds-live-continuity";
 import { WildsFieldDuel } from "./WildsFieldDuel";
 import { WildsBattleMotion, useWildsBattleActor, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
 import { startOpeningPrograms } from "./wilds-opening-programs";
-import { coatFinish, WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
+import { coatFinish, projectActorWingRenderPlan, wingFinish, WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
 import { projectEncounterCreatureVisualIdentity } from "@/features/play/creature-visual-identity";
 import { projectWorldProgression } from "@/features/play/world-progression";
 import {
@@ -122,7 +122,8 @@ import type { WildsWorldProjection } from "@/features/play/wilds-world-state";
 import type { WildsSettlementWorldMode } from "@/features/play/WildsSettlementEnvironment";
 import { WildsEcologyEnvironment } from "@/features/play/WildsEcologyEnvironment";
 import { WildsBossEnvironment } from "@/features/play/WildsBossEnvironment";
-import { WildsRegenerativeGroveEnvironment } from "@/features/play/WildsRegenerativeGroveEnvironment";
+import { MORTAL_ARENA_POSITION, visibleArenaDetail } from "./wilds-landmarks";
+import { useNearbyWildsGroves, WildsRegenerativeGroveEnvironment } from "@/features/play/WildsRegenerativeGroveEnvironment";
 import { WildsStewardEnvironment } from "@/features/play/WildsStewardEnvironment";
 import { projectWildsCreatureWorkFamilies } from "@/features/play/wilds-steward-construction";
 import type { WildsResourceSource } from "@/features/play/wilds-resource-authority";
@@ -400,7 +401,14 @@ export function WildsWorldCanvas({
   const expedited = useMemo(createImmediateMovementScene, []);
   const rendererState = useRef<import("@react-three/fiber").RootState["get"] | null>(null);
   const lastInputDraw = useRef(-Infinity);
-  const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
+  const activeAsset = useMemo(
+    () => trailCard(state.inventory, state.selectedAssetId) ?? null,
+    [state.inventory, state.selectedAssetId]
+  );
+  const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
+  const groves = useNearbyWildsGroves(livingWorld, state.player);
+  const scene = { order: ++order.current, content: <WildsScene activeAsset={activeAsset} activeAppearance={activeAppearance} groves={groves}
+    underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
     if (!pageVisible || !presentJoystickMovement || !startupPrepared || suspended) return;
     // Only an accepted press or reversal arrives here. Held repeats keep
@@ -457,7 +465,9 @@ export function WildsWorldCanvas({
         {startupPrepared && !suspended && !graphicsLost && <WorldVisibility />}
         <WildsGraphicsLifecycle surface="world" onLossChange={setGraphicsLost} />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
-        <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"}>
+        <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player}
+          detailed={qualityProfile.tier !== "low"} showcase={!!siteRuntime.physical.buildingShowcases?.length}
+          grove={groves.length > 0} anatomy={activeAppearance?.anatomy}>
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!pageVisible || !!suspended} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
@@ -481,11 +491,22 @@ function WorldVisibility() {
 // Fiber's initial root update otherwise builds every mesh in one blocking
 // task. Mount the scene concurrently inside that same root. The preparation
 // and readiness observers mount with the complete scene, never an empty one.
-function OpeningScene({ children, outdoor }: { children: ReactNode; outdoor: boolean }) {
+function OpeningScene({ children, ...opening }: {
+  children: ReactNode; outdoor: boolean; player: PlayState["player"]; detailed: boolean;
+  showcase: boolean; grove: boolean; anatomy?: ReturnType<typeof projectCardKaiAppearance>["anatomy"];
+}) {
   const { gl, camera } = useThree();
-  const initialOutdoor = useRef(outdoor);
+  const initial = useRef(opening);
   useLayoutEffect(() => {
-    if (initialOutdoor.current) return startOpeningPrograms(gl, camera, coatFinish);
+    const { outdoor, player, detailed, showcase, grove, anatomy } = initial.current;
+    if (!outdoor) return;
+    const distance = Math.hypot(player.x - MORTAL_ARENA_POSITION.x, player.z - MORTAL_ARENA_POSITION.z);
+    return startOpeningPrograms(gl, camera, coatFinish, undefined, {
+      arena: visibleArenaDetail(distance, detailed), showcase, grove,
+      forehead: !!(anatomy?.coat?.forehead && anatomy.coat.topology),
+      chest: !!(anatomy?.coat?.chest && anatomy.coat.topology),
+      wing: projectActorWingRenderPlan(anatomy).kind === "none" ? undefined : wingFinish(new THREE.Color())
+    });
   }, [gl, camera]);
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => { startTransition(() => setMounted(true)); }, []);
@@ -525,6 +546,7 @@ function WildsFrameReporter({ onFrameSample }: { onFrameSample: (frameMs: number
 }
 
 function WildsScene({
+  activeAsset, activeAppearance, groves,
   monumentLightState,
   constructionTerrainPads,
   battleMotion,
@@ -694,6 +716,9 @@ function WildsScene({
   onVerticalReadoutChange: (layer: WildsVerticalTraversalState["layer"], value: number, safeMin: number, safeMax: number, blockerId: string | null) => void;
   vistaHeading: number | null;
   resourcePending: boolean;
+  activeAsset: PlayState["inventory"][number] | null;
+  activeAppearance: ReturnType<typeof projectCardKaiAppearance> | null;
+  groves: ReturnType<typeof useNearbyWildsGroves>;
   resourceCompanionReady: boolean;
 }) {
   const {onCall,destination} = useContext(FieldContext) ?? {};
@@ -775,16 +800,11 @@ function WildsScene({
   // Distance selects the visible group. Stable sibling order keeps each
   // keyed R3F actor in place when two explorers pass one another.
   const visibleRemotePlayers = useMemo(() => orderFieldActors(remotePlayers), [remotePlayers]);
-  const activeAsset = useMemo(
-    () => trailCard(state.inventory, state.selectedAssetId) ?? null,
-    [state.inventory, state.selectedAssetId]
-  );
   const partyCanClimb = useMemo(() => Boolean(activeAsset && projectWildsTraversalCapabilities(activeAsset, state.adventureConditions[activeAsset.id] ?? emptyAdventureCondition(activeAsset.id)).capabilities.includes("climb")), [activeAsset, state.adventureConditions]);
   // Only the local equipped look comes from the verified wardrobe. The
   // Studio preview and other players' published looks never feed traversal.
   const wings=look?.wings;
   const wingBonusPercent=useMemo(()=>wings?craftsmanship(wings).flightBonusPercent:0,[wings]);
-  const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
   const swimming = aquaticPresentation.scubaVisible && aerialCapabilities.includes("swim");
   // Before the traversal frame has run, the admitted aquatic presentation
   // already identifies a water start. Expose just those materials to the
@@ -986,7 +1006,7 @@ function WildsScene({
         {burrowPreview && <WildsBurrowGhost preview={burrowPreview} player={state.player} elevation={activeFloorY} />}
         <WildsAmbientLife enabled={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player} qualityProfile={qualityProfile} siteRuntime={siteRuntime} terrainElevation={activeFloorY} compactBirds={hasAdmittedCreations} />
         <WildsEcologyEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} worldMode={worldMode} siteRuntime={siteRuntime} />
-        <WildsRegenerativeGroveEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} siteRuntime={siteRuntime} />
+        {groves.length > 0 && <WildsRegenerativeGroveEnvironment groves={groves} player={state.player} terrainElevation={activeFloorY} siteRuntime={siteRuntime} />}
         {creationSource && (creationEditing || creationPreview || creationSource.projections.length > 0) && creationWorldId ?<WildsCreations source={creationSource} worldId={creationWorldId} spaceId={siteSpace.spaceId} position={{x:state.player.x,y:activeFloorY,z:state.player.z}} profile={qualityProfile} reserveNearbyCreations/>:null}
         {creationEditing && !creationPreview && <CreationSurfacePreparation resolution={qualityProfile.tier==='low'?256:512} />}
         {creationPreview ? <WildsCreationPreview resolution={qualityProfile.tier==='low'?256:512} preview={creationPreview} viewer={{x:state.player.x,y:activeFloorY,z:state.player.z}} /> : null}

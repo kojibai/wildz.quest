@@ -142,6 +142,7 @@ import {
   type PlayState,
   type WildsInput
 } from "@/features/play/game-state";
+import { yieldOpeningPaint } from "./schedule-after-paint";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { warmMarketHeader } from "../market/wildz-market-header";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
@@ -594,13 +595,25 @@ const FieldCue = memo(function FieldCue({ cards, message }: {
 // admitted position. The live campaign still selects the current region,
 // applies construction and owns all movement and collision state.
 export function PlayCampaign(props: Parameters<typeof MountedCampaign>[0]) {
-  useState(() => {
-    if (!props.enabled || props.marketOnly) return;
+  const [mount, setMount] = useState(() => {
+    if (!props.enabled || props.marketOnly || typeof window === "undefined") return true;
     const player = (props.initialState ?? initialPlayState).player;
     const region = wildsDiscoverySiteRegionForPosition(player);
     appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z, player.origin));
+    return false;
   });
-  return <MountedCampaign {...props} />;
+  // A warm terrain cache can mean checkpoint restoration just populated
+  // it in this very frame. Separate the whole opening projection from HUD
+  // mount even when the final terrain lookup itself is inexpensive.
+  useEffect(() => {
+    if (mount) return;
+    let active = true;
+    void yieldOpeningPaint().then(() => {
+      if (active) startTransition(() => setMount(true));
+    });
+    return () => { active = false; };
+  }, [mount]);
+  return mount ? <MountedCampaign {...props} /> : null;
 }
 
 function MountedCampaign({

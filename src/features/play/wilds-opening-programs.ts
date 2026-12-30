@@ -1,9 +1,12 @@
 import { cloudLitGround } from "./wilds-cloud-light";
 import * as THREE from "three";
+import { yieldOpeningPaint } from "./schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { createWildsAmbientFishMaterial } from "./wilds-ambient-fish";
 import { createWildsAmbientBirdMaterial } from "./wilds-ambient-birds";
+import { blendWildsFoothills } from "./wilds-mountain-geometry";
+import { projectPortraitMark } from "./wilds-portrait-mark";
 import { wildsBarkRelief } from "./wilds-natural-material";
 import { weatherWildsStone } from "./wilds-rock-material";
 import { createWildsWaterSurface } from "./wilds-water-surface";
@@ -20,7 +23,16 @@ type Compile = THREE.Material["onBeforeCompile"];
 // Let the same renderer link common outdoor variants during React's render
 // slices. Three owns all program matching. No uniforms, pixels, inventory or
 // geometry from this scratch scene are used in the displayed world.
-function outdoorPrograms(coat: Compile) {
+export type OpeningFeatures = {
+  showcase?: boolean;
+  arena?: "standard" | "detailed";
+  grove?: boolean;
+  chest?: boolean;
+  forehead?: boolean;
+  wing?: Compile;
+};
+
+function outdoorPrograms(coat: Compile, features: OpeningFeatures) {
   const lighting = new THREE.Scene();
   lighting.fog = new THREE.Fog(0, 1, 2);
   const sun = new THREE.DirectionalLight();
@@ -70,15 +82,50 @@ function outdoorPrograms(coat: Compile) {
   add(standard({ map, vertexColors: true, bumpMap: map }));
   add(standard({ map, emissiveMap: map }));
   add(createWildsFaceMaterial(map, .68, 1).material);
-  add(createWildsFaceMaterial(map, .68, 1, false, true).material);
-  add(standard({ map, vertexColors: true, bumpMap: map }), "mesh", coat);
+  // A marking replaces the base shader for that surface. Prepare only
+  // the chosen version. The live actor supplies its own colors and motif.
+  const face = createWildsFaceMaterial(map, .68, 1, false, true).material;
+  if (features.forehead) projectPortraitMark(face, "constellation", "#ffffff", "forehead");
+  add(face);
+  const torso = standard({ map, vertexColors: true, bumpMap: map });
+  torso.onBeforeCompile = coat;
+  if (features.chest) projectPortraitMark(torso, "constellation", "#ffffff", "chest");
+  add(torso);
   add(standard({ map, vertexColors: true }), "mesh", coat);
   add(standard({ transparent: true }));
+
+  // These outdoor programs otherwise start linking together at the end
+  // of the scene commit. Match the live vertex and material flags only.
+  add(standard({ map, vertexColors: true, side, transparent: true, forceSinglePass: true, alphaTest: .001 }),
+    "mesh", blendWildsFoothills);
+  if (features.showcase) add(standard({ vertexColors: true }));
+  if (features.arena) {
+    add(standard({ map }), "instances");
+    add(standard({ vertexColors: true }), "colored");
+    if (features.arena === "detailed") add(standard({ vertexColors: true, side }), "colored");
+    add(standard(), "colored");
+  }
+  add(standard({ map }), "mesh", wildsBarkRelief);
+  if (features.grove) {
+    add(standard({ map, vertexColors: true }), "mesh", wildsBarkRelief);
+    add(standard({ map, vertexColors: true, side, alphaTest: .42 }));
+    add(new THREE.MeshPhysicalMaterial({ transparent: true }));
+  }
+  if (features.wing) add(standard({ map, vertexColors: true, side }), "mesh", features.wing);
+
+  // Three keys this program on the number and kinds of morph targets.
+  // Compile never draws or uploads the empty attributes.
+  const morph = new THREE.BufferGeometry();
+  const empty = new THREE.BufferAttribute(new Float32Array(0), 3);
+  morph.morphAttributes.position = [empty, empty];
+  morph.morphAttributes.normal = [empty, empty];
+  meshes.push(new THREE.Mesh(morph, standard({ vertexColors: true })));
   return { lighting, meshes, dispose() {
     for (const mesh of meshes) {
       mesh.material.dispose();
       if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
     }
+    morph.dispose();
     geometry.dispose();
     map.dispose();
   }};
@@ -93,7 +140,7 @@ export function releaseOpeningPrograms(renderer: Renderer) {
 }
 
 export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, coat: Compile,
-  yieldTask = yieldWildzForeground) {
+  yieldTask = yieldWildzForeground, features: OpeningFeatures = {}) {
   releaseOpeningPrograms(renderer);
   let batch: ReturnType<typeof outdoorPrograms> | undefined;
   let stopped = false;
@@ -110,13 +157,19 @@ export function startOpeningPrograms(renderer: Renderer, camera: THREE.Camera, c
     const context = renderer.getContext();
     await yieldTask();
     if (stopped || context.isContextLost()) return stop();
-    batch = outdoorPrograms(coat);
+    let paintAt = performance.now() + 9;
+    batch = outdoorPrograms(coat, features);
     let until = performance.now() + 3;
     for (const mesh of batch.meshes) {
       renderer.compile(mesh, camera, batch.lighting);
       if (performance.now() >= until) {
         context.flush();
-        await yieldTask();
+        // A chain of boosted continuations can starve the opening paint.
+        // The live scene may finish first and cancel the rest of this work.
+        if (performance.now() >= paintAt) {
+          await yieldOpeningPaint();
+          paintAt = performance.now() + 9;
+        } else await yieldTask();
         if (stopped || context.isContextLost()) return stop();
         until = performance.now() + 3;
       }

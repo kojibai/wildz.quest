@@ -42,18 +42,21 @@ function createGroveMaterials(bark: THREE.Texture, leaves: THREE.Texture) {
 type GroveGeometry = ReturnType<typeof createGroveGeometry>;
 type GroveMaterials = ReturnType<typeof createGroveMaterials>;
 
-export function WildsRegenerativeGroveEnvironment({ livingWorld, player, terrainElevation, siteRuntime }: {
-  livingWorld?: WildsWorldProjection | null;
-  player: Readonly<{ x: number; z: number }>;
-  terrainElevation: number;
-  siteRuntime?: WildsSiteRuntimeProjection;
-}) {
+export function useNearbyWildsGroves(livingWorld: WildsWorldProjection | null | undefined, player: { x: number; z: number }) {
   const query = useMemo(() => indexWildsPoints(Object.values(livingWorld?.groves ?? {}), grove => grove.position), [livingWorld?.groves]);
-  const groves = useMemo(() => query({ x: player.x, z: player.z }, 72)
+  return useMemo(() => query({ x: player.x, z: player.z }, 72)
     .map((grove) => ({ grove, distance: Math.hypot(grove.position.x - player.x, grove.position.z - player.z) }))
     .filter(({ distance }) => distance <= 72)
     .sort((left, right) => left.distance - right.distance || left.grove.groveId.localeCompare(right.grove.groveId))
     .slice(0, 4), [query, player.x, player.z]);
+}
+
+export function WildsRegenerativeGroveEnvironment({ groves, player, terrainElevation, siteRuntime }: {
+  groves: ReturnType<typeof useNearbyWildsGroves>;
+  player: Readonly<{ x: number; z: number }>;
+  terrainElevation: number;
+  siteRuntime?: WildsSiteRuntimeProjection;
+}) {
   const geometry = useMemo(createGroveGeometry, []);
   const bark = useWildsNaturalTexture("trunk"), leaves = useWildsNaturalTexture("canopy");
   const materials = useMemo(() => createGroveMaterials(bark,leaves), [bark,leaves]);

@@ -133,10 +133,16 @@ import {useRouter} from "next/navigation";
 // Keep the campaign in the entry bundle for offline opening. Evaluate its
 // module in a separate task while the local database is opening.
 const campaign = createPrewarmedPanel(async () => {
-  // The campaign also imports the renderer. Give its module graph a
-  // separate task instead of evaluating both in one blocking stack.
+  // Fiber pulls in Three and its reconciler. Separate that cold work
+  // from registering the world components, using the same offline bundle.
+  let start = performance.now();
+  await import(/* webpackMode: "eager" */ "@react-three/fiber");
+  if (performance.now() - start >= 10) {
+    await yieldOpeningPaint();
+    start = performance.now();
+  }
   await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
-  await yieldOpeningPaint();
+  if (performance.now() - start >= 10) await yieldOpeningPaint();
   return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
 });
 const PlayCampaign = campaign.Panel;

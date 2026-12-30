@@ -208,6 +208,9 @@ test("early outdoor programs overlap assembly and only live programs hold the fi
   scene.add(new Mesh());
   const context = f.renderer.getContext();
   let released = 0, submitted = 0, live = 0;
+  let morphPrograms = 0, disposedMorphs = 0, coloredFoliage = 0;
+  const { blendWildsFoothills } = await import("../src/features/play/wilds-mountain-geometry");
+  let ridgePrograms = 0;
   const renderer = {
     ...f.renderer,
     getContext: () => ({ ...context, flush() {} }),
@@ -217,6 +220,16 @@ test("early outdoor programs overlap assembly and only live programs hold the fi
       assert.ok(source instanceof Mesh);
       assert.equal(source.parent, null);
       assert.equal(scene.children.length, 1);
+      const morph = source.geometry.morphAttributes;
+      if (morph.position) {
+        assert.equal(morph.position.length, 2);
+        assert.equal(morph.normal?.length, 2);
+        assert.equal(morph.position[0].count, 0);
+        morphPrograms++;
+        source.geometry.addEventListener("dispose", () => { disposedMorphs++; });
+      }
+      if (source.material.onBeforeCompile === blendWildsFoothills) ridgePrograms++;
+      if ("instanceColor" in source && source.instanceColor && source.material.vertexColors) coloredFoliage++;
       const entry = { program: {} };
       f.renderer.info.programs.push(entry);
       submitted++;
@@ -227,9 +240,13 @@ test("early outdoor programs overlap assembly and only live programs hold the fi
       });
     }
   } as unknown as WebGLRenderer;
-  const stop = startOpeningPrograms(renderer, camera, () => {}, () => Promise.resolve());
+  const stop = startOpeningPrograms(renderer, camera, () => {}, () => Promise.resolve(), { arena: "detailed", grove: true, showcase: true });
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(submitted > 0);
+  assert.equal(morphPrograms, 1);
+  assert.equal(ridgePrograms, 1);
+  assert.ok(coloredFoliage > 0);
+  assert.equal(disposedMorphs, 0);
   assert.equal(released, 0);
   f.handles.forEach(handle => f.ready.add(handle));
   const outcomes: boolean[] = [];
@@ -238,6 +255,7 @@ test("early outdoor programs overlap assembly and only live programs hold the fi
   assert.deepEqual(f.queries, f.handles);
   assert.deepEqual(outcomes, [true]);
   stop();
+  assert.equal(disposedMorphs, 1);
   assert.equal(released, submitted);
 });
 
@@ -337,4 +355,30 @@ test("pending shader frames upload shared live data maps once without delaying r
   f.runNext();
   assert.deepEqual(f.outcomes, [true]);
   assert.equal(f.tasks.length, 0);
+});
+
+test("distant scenery does not submit arena, showcase or grove programs on reopen", async () => {
+  const { startOpeningPrograms } = await import("../src/features/play/wilds-opening-programs");
+  const { visibleArenaDetail } = await import("../src/features/play/wilds-landmarks");
+  const measure = async (features: NonNullable<Parameters<typeof startOpeningPrograms>[4]>) => {
+    const f = fixture();
+    let programs = 0;
+    const renderer = {
+      ...f.renderer, compile() { programs++; },
+      getContext: () => ({ ...f.renderer.getContext(), flush() {} })
+    } as unknown as WebGLRenderer;
+    const stop = startOpeningPrograms(renderer, new Camera(), () => {}, () => Promise.resolve(), features);
+    await new Promise(resolve => setImmediate(resolve));
+    stop();
+    return programs;
+  };
+  const away = await measure({arena: visibleArenaDetail(26.01, true)});
+  assert.equal(away, await measure({}));
+  assert.equal(await measure({arena: visibleArenaDetail(26, true)}), away + 3);
+  assert.equal(await measure({arena: visibleArenaDetail(18, false)}), away + 3);
+  assert.equal(await measure({arena: visibleArenaDetail(18, true)}), away + 4);
+  assert.equal(await measure({chest:true, forehead:true}), away, "markings replace the base surface program");
+  assert.equal(await measure({grove:true}), away + 3);
+  assert.equal(await measure({showcase:true}), away + 1);
+  assert.equal(await measure({wing: () => {}}), away + 1);
 });

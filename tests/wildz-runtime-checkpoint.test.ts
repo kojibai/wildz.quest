@@ -107,3 +107,29 @@ test("refresh cannot replace a newer durable player ledger with an older runtime
   writeWildzRuntimeCheckpoint(storage, { keyId: "runtime-key", actorId: "runtime_keeper", playState: { ...base, player: { x: 1, z: 1 }, actionHistory: history(100) } });
   assert.equal(readWildzRuntimeCheckpoint(storage, { keyId: "runtime-key", actorId: "runtime_keeper", playState: newer }), newer);
 });
+
+test("an idle owner checkpoint needs neither placeholder ID tables nor an encounter name roster", () => {
+  const actorId = "runtime_projection_keeper", keyId = "runtime-projection-key";
+  const base = createOwnerBoundInitialPlayState(actorId);
+  const storage = new MemoryStorage();
+  writeWildzRuntimeCheckpoint(storage, {keyId, actorId, playState: {...base, player:{x:4, z:7}}});
+  const inventory = base.inventory;
+  assert.ok(inventory.length);
+  const map = inventory.map.bind(inventory);
+  let redundant = 0;
+  Object.defineProperty(inventory, "map", {value: (visit: Parameters<typeof map>[0]) => {
+    const results = map(visit);
+    if (results.every((result, i) => {
+      const asset = inventory[i]!;
+      return result === asset.manifest.name.toLowerCase() ||
+        (Array.isArray(result) && result[0] === asset.id && result[1] === asset.id);
+    })) redundant++;
+    return results;
+  }});
+  const restored = readWildzRuntimeCheckpoint(storage, {keyId, actorId, playState:base});
+  assert.deepEqual(restored.player, {x:4, z:7});
+  assert.equal(restored.inventory, inventory);
+  assert.equal(restored.selectedAssetId, base.selectedAssetId);
+  assert.deepEqual(restored.livingProgress, base.livingProgress);
+  assert.equal(redundant, 0);
+});

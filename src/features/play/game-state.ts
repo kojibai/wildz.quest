@@ -789,7 +789,10 @@ function restorePlayStateSource(
     const ownerScopedInventory = ownerReceizId && !sameSessionInventory
       ? restoredInventory.map((asset) => reissuePlaceholderAsset(asset, ownerReceizId))
       : restoredInventory;
-    const migratedAssetIds = new Map(restoredInventory.map((asset, index) => [asset.id, ownerScopedInventory[index]?.id ?? asset.id]));
+    // Only placeholder reissue can change an ID here. On ordinary reopens
+    // both directions would map every admitted card back to itself.
+    const migratedAssetIds = ownerScopedInventory === restoredInventory ? undefined :
+      new Map(restoredInventory.map((asset, index) => [asset.id, ownerScopedInventory[index]?.id ?? asset.id]));
     // The admitted session already has the exact list. Only legacy recovery
     // needs family membership, including quarantined and newly sealed entries.
     const transferredFamilyIds = new Set(Array.isArray(saved.transferredFamilyIds)
@@ -815,15 +818,15 @@ function restorePlayStateSource(
     const restoredHearttreeReceipts = Array.isArray(saved.hearttreeReceipts)
       ? saved.hearttreeReceipts.filter((receipt): receipt is HearttreeReceipt => Boolean(receipt) && verifyHearttreeReceipt(receipt as HearttreeReceipt).ok).slice(-512)
       : [];
-    const originalAssetIds = new Map<string, string>();
-    for (const [originalId, migratedId] of migratedAssetIds) {
+    const originalAssetIds = migratedAssetIds && new Map<string, string>();
+    if (migratedAssetIds && originalAssetIds) for (const [originalId, migratedId] of migratedAssetIds) {
       if (!originalAssetIds.has(migratedId)) originalAssetIds.set(migratedId, originalId);
     }
     const pendingIds = (Array.isArray(saved.pendingSyncAssetIds) && saved.pendingSyncAssetIds.length)
       || (Array.isArray(saved.pendingTravelGrowthEvents) && saved.pendingTravelGrowthEvents.length)
       ? new Set(migratedInventory.map(asset => asset.id)) : null;
     const adventureConditions: Record<string, AdventureCardCondition> = Object.fromEntries(migratedInventory.map((asset) => {
-      const originalId = originalAssetIds.get(asset.id) ?? asset.id;
+      const originalId = originalAssetIds?.get(asset.id) ?? asset.id;
       if (isLivingCardAsset(asset) && asset.manifest.history) {
         const sealed = currentCreatureHistoryProjection(asset).condition;
         validateAdventureCondition(sealed);
@@ -873,12 +876,9 @@ function restorePlayStateSource(
     const civicProjection = projectWildsCivicHistory(Array.isArray(saved.civicEvents) ? saved.civicEvents.slice(-2_048) : []);
     const ecologyProjection = projectWildsEcologyHistory(Array.isArray(saved.ecologyEvents) ? saved.ecologyEvents.slice(-2_048) : []);
     const raidProjection = projectWildsRaidHistory(Array.isArray(saved.raidEvents) ? saved.raidEvents.slice(-4_096) : []);
-    const restoredEncounter = restoreEncounter(
-      saved.encounter,
-      new Set(migratedInventory.map((asset) => asset.manifest.name.toLowerCase()))
-    );
+    const restoredEncounter = restoreEncounter(saved.encounter, migratedInventory);
     const requestedSelectedAssetId = typeof saved.selectedAssetId === "string"
-      ? migratedAssetIds.get(saved.selectedAssetId) ?? saved.selectedAssetId
+      ? migratedAssetIds?.get(saved.selectedAssetId) ?? saved.selectedAssetId
       : "";
     const livingInventory = migratedInventory.filter((asset) => {
       if (adventureConditions[asset.id]?.life === "dead") return false;
@@ -947,7 +947,7 @@ function restorePlayStateSource(
       selectedCardId: livingInventory.find((asset) => asset.id === restoredSelectedAssetId)?.manifest.familyId ?? "",
       supportAssetIds: normalizeWildsSupportAssetIds(
         Array.isArray(saved.supportAssetIds)
-          ? saved.supportAssetIds.map((id) => typeof id === "string" ? migratedAssetIds.get(id) ?? id : id)
+          ? saved.supportAssetIds.map((id) => typeof id === "string" ? migratedAssetIds?.get(id) ?? id : id)
           : EMPTY_WILDS_SUPPORT_ASSET_IDS,
         migratedInventory,
         restoredSelectedAssetId
@@ -962,14 +962,14 @@ function restorePlayStateSource(
       pendingSyncAssetIds: Array.isArray(saved.pendingSyncAssetIds)
         ? saved.pendingSyncAssetIds
           .filter((id): id is string => typeof id === "string")
-          .map((id) => migratedAssetIds.get(id) ?? id)
+          .map((id) => migratedAssetIds?.get(id) ?? id)
           .filter((id) => pendingIds?.has(id))
         : migratedInventory.filter((asset) => asset.status === "sealed_local").map((asset) => asset.id),
       pendingTravelGrowthEvents: Array.isArray(saved.pendingTravelGrowthEvents)
         ? saved.pendingTravelGrowthEvents.flatMap((value) => {
             if (!value || typeof value !== "object") return [];
             const pending = value as { assetId?: unknown; event?: Partial<GrowthEvent> };
-            const assetId = typeof pending.assetId === "string" ? migratedAssetIds.get(pending.assetId) ?? pending.assetId : "";
+            const assetId = typeof pending.assetId === "string" ? migratedAssetIds?.get(pending.assetId) ?? pending.assetId : "";
             const event = pending.event;
             const eventPrefix = `active_travel:${assetId}:`;
             if (!assetId
@@ -1005,12 +1005,12 @@ function restorePlayStateSource(
         ...(saved.companionProgress ?? {})
       },
       livingProgress: Object.fromEntries(migratedInventory.map((asset) => {
-        const originalId = originalAssetIds.get(asset.id) ?? asset.id;
+        const originalId = originalAssetIds?.get(asset.id) ?? asset.id;
         const savedProgress = saved.livingProgress?.[asset.id] ?? saved.livingProgress?.[originalId];
         if (isLivingCardAsset(asset) && asset.manifest.history && asset.manifest.history.events.length > 1)
           return [asset.id, currentCreatureHistoryProjection(asset).growth];
-        const admitted = isLivingCardAsset(asset) ? currentRevision(asset).growth : emptyLivingGrowth(0);
-        return [asset.id, savedProgress && Array.isArray(savedProgress.eventIds) ? savedProgress : admitted];
+        if (savedProgress && Array.isArray(savedProgress.eventIds)) return [asset.id, savedProgress];
+        return [asset.id, isLivingCardAsset(asset) ? currentRevision(asset).growth : emptyLivingGrowth(0)];
       })),
       ascensionCatalysts: Array.isArray(saved.ascensionCatalysts)
         ? saved.ascensionCatalysts.filter((id): id is string => typeof id === "string")
@@ -1103,7 +1103,7 @@ function restoredEncounterSiteContext(candidate: Record<string, unknown>, placem
   return canonicalEncounterSiteContext(context?.siteKey, context?.spaceId, placement);
 }
 
-function restoreEncounter(value: unknown, occupiedNames: ReadonlySet<string> = new Set()): EncounterState {
+function restoreEncounter(value: unknown, inventory: PlayState["inventory"]): EncounterState {
   if (!value || typeof value !== "object") return idleEncounterState;
   const candidate = value as Record<string, unknown>;
   if (candidate.phase === "idle") return idleEncounterState;
@@ -1139,7 +1139,7 @@ function restoreEncounter(value: unknown, occupiedNames: ReadonlySet<string> = n
       searchedAt: candidate.searchedAt,
       location: placement ? readWorldPoint(placement)! : restoredPoint,
       ownerReceizId: candidate.ownerReceizId
-    }, occupiedNames);
+    }, new Set(inventory.map(asset => asset.manifest.name.toLowerCase())));
   }
   const canonicalForm = discoveryIdentity ? discoveredFormForIdentity(discoveryIdentity) : undefined;
   return {

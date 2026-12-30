@@ -90,6 +90,11 @@ export function landmarkApproachPoint(landmark: WildsLandmarkDefinition) {
   };
 }
 
+export function visibleArenaDetail(distance: number, detail: boolean) {
+  if (!(distance <= 26)) return undefined;
+  return detail && distance <= 18 ? "detailed" : "standard";
+}
+
 export function projectVisibleLandmarkEntrances(player: { x: number; z: number }, renderDistance = WILDS_LANDMARK_RENDER_DISTANCE) {
   return WILDS_FLAGSHIP_LANDMARKS.map((landmark) => {
     const relative = { x: landmark.position.x - player.x, z: landmark.position.z - player.z };

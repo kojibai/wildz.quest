@@ -41,7 +41,7 @@ function measureOpening(receipt) {
   const key = "receiz.kai.resumption.v1";
   if (receipt && !localStorage.getItem(key)) localStorage.setItem(key, receipt);
   const t = {}, frames = [], tasks = [], now = () => Math.round(performance.now());
-  const stats = { draws: 0, triangles: 0, textures: 0, programs: 0, vaos: 0 };
+  const stats = { draws: 0, triangles: 0, textures: 0, programs: 0, releasedBeforeDraw: 0, vaos: 0 };
   // Keep the browser's animation timeline separate from callback execution
   // time. Late JS can run just before the next callback and obscure a miss.
   const ticks = [];
@@ -98,7 +98,7 @@ function measureOpening(receipt) {
   }
   const gl = WebGL2RenderingContext.prototype;
   for (const name of ["drawElements", "drawElementsInstanced", "drawArrays", "drawArraysInstanced",
-    "createTexture", "createVertexArray", "linkProgram"]) {
+    "createTexture", "createVertexArray", "linkProgram", "deleteProgram"]) {
     const original = gl[name];
     gl[name] = function(...args) {
       if (name.startsWith("draw")) {
@@ -114,6 +114,7 @@ function measureOpening(receipt) {
       } else if (!t.world) {
         if (name === "createTexture") stats.textures++;
         if (name === "createVertexArray") stats.vaos++;
+        if (name === "deleteProgram" && args[0] && t.draw === undefined) stats.releasedBeforeDraw++;
         if (name === "linkProgram") { t.link ??= now(); stats.programs++; }
       }
       return original.apply(this, args);

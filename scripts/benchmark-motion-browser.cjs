@@ -58,9 +58,10 @@ async function sample(browser, port, mobile, round) {
     await page.waitForTimeout(i===0 ? 750 : 160);
   }
   const result=await page.evaluate(()=>{
-    const {frames,stats,t,lost}=window.opening;
+    const {frames,ticks,stats,t,lost}=window.opening;
     const canvas=document.querySelector(".wilds-canvas-wrap canvas");
     return {frames:frames.filter(([at])=>at>t.world+1000).map(([,dt])=>dt),
+      ticks:ticks.filter(([at])=>at>t.world+1000),
       stats,lost,buffer:[canvas.width,canvas.height],heap:performance.memory.usedJSHeapSize};
   });
   assert.ok(!result.lost && result.stats.triangles>0 && result.buffer.every(n=>n>0));
