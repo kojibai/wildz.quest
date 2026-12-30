@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Crosshair, Target, Hammer, Undo2 } from 'lucide-react';
 import {wildsEquipmentHandLabel,type WildsEquipmentControls} from './wilds-equipment-controls';
+import {classifyHandStroke, type HandGuide} from "./wilds-player-actions";
 import {wildsPlayerActionKey} from "./player-action-key";
 
 export type WildsPlayerHand = "left" | "right";
@@ -32,24 +33,106 @@ function CrouchIcon({lowered}: {lowered: boolean}) {
 }
 
 /** One controller housing; pointer cancellation never becomes an action. */
-export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onHandAction, crouched, onCrouch, ledgeStage}: {
+export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onJumpKick, onHandAction, onHandGuide, crouched, onCrouch, ledgeStage}: {
   enabled: boolean;
   cancelSignal: number;
   onJump?: () => void;
+  onJumpKick?: (hand:WildsPlayerHand) => void;
   crouched?: boolean;
   onCrouch?: () => void;
+  onHandGuide?: (hand: WildsPlayerHand, guide: HandGuide) => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   equipment?:WildsEquipmentControls;
   ledgeStage?: 'hang' | 'mantle' | null;
 }) {
-  const presses = useRef<Record<WildsPlayerHand, {pointerId: number; startedAt: number} | null>>({left: null, right: null});
+  const presses = useRef<Record<WildsPlayerHand, {pointerId: number; startedAt: number; x:number; y:number; button:HTMLButtonElement; guide?:HandGuide} | null>>({left: null, right: null});
   const pointerClick = useRef<Record<WildsPlayerHand,boolean>>({left:false,right:false});
   const repeatFire=useRef<ReturnType<typeof setInterval>|null>(null);
   const currentAction=useRef(onHandAction);currentAction.current=onHandAction;
   const heldKeys=useRef(new Set<string>());
   const gearHolders=useRef({left:new Set<string>(),right:new Set<string>()});
   const ranged=equipment?.mode==='bow'||equipment?.mode==='rifle';
-  const stop=()=>{if(repeatFire.current!==null)clearInterval(repeatFire.current);repeatFire.current=null;heldKeys.current.clear();gearHolders.current.left.clear();gearHolders.current.right.clear();presses.current.left=null;presses.current.right=null;currentAction.current?.('left','cancel');};
+  const resetPress = (hand: WildsPlayerHand) => {
+    const press = presses.current[hand];
+    if (!press) return;
+    if (press.guide) press.guide.released = performance.now();
+    press.button.style?.removeProperty("--hand-x");
+    press.button.style?.removeProperty("--hand-y");
+    press.button.removeAttribute?.("data-guiding");
+    presses.current[hand] = null;
+  };
+  const arc = useRef<{
+    id:number; x:number; y:number; pad:HTMLElement; stage:"center"|"jump"; started:number;
+  } | null>(null);
+  const endArc = () => {
+    arc.current?.pad.style.removeProperty("--hub-x");
+    arc.current?.pad.style.removeProperty("--hub-y");
+    arc.current = null;
+  };
+  const startArc = (event:ReactPointerEvent<HTMLElement>, stage:"center"|"jump") => {
+    if (!enabled || event.button !== 0 || arc.current || equipment || ledgeStage) return;
+    const pad = stage==="jump" ? event.currentTarget.parentElement : event.currentTarget;
+    if (!pad) return;
+    event.preventDefault();
+    arc.current = {id:event.pointerId, x:event.clientX, y:event.clientY, pad, stage, started:performance.now()};
+    try {event.currentTarget.setPointerCapture(event.pointerId);} catch { /* Document listeners still own release. */ }
+  };
+  const moveArc = (event:PointerEvent) => {
+    const a = arc.current!;
+    const x=event.clientX-a.x, y=event.clientY-a.y;
+    const distance=Math.hypot(x,y);
+    if (!Number.isFinite(distance)) return;
+    const scale=11/Math.max(30,distance);
+    a.pad.style.setProperty("--hub-x",x*scale+"px");
+    a.pad.style.setProperty("--hub-y",y*scale+"px");
+    if (a.stage==="center") {
+      if (distance<17) return;
+      if (Math.abs(y)>Math.abs(x)) {
+        if (y>0) {endArc(); onCrouch?.(); return;}
+        a.stage="jump";
+        a.x=event.clientX;
+        a.started=performance.now();
+        onJump?.();
+        return;
+      }
+      // A lateral sweep selects the hand once, even if it crosses the pad.
+      const hand=x<0?"left":"right";
+      endArc();
+      if (!presses.current[hand] && onHandAction && onHandGuide) {
+        const button=a.pad.querySelector<HTMLButtonElement>(".wildz-player-hand.is-"+hand);
+        if (button) presses.current[hand]={button,pointerId:a.id,x:a.x,y:a.y,startedAt:a.started};
+      }
+      return;
+    }
+    // Only a deliberate turn after takeoff should kick. Steer with the other thumb.
+    if (Math.abs(x)>=27 && performance.now()-a.started<440) {
+      endArc();
+      onJumpKick?.(x<0?"left":"right");
+    }
+  };
+  const moveHand = (event: PointerEvent) => {
+    if (arc.current?.id===event.pointerId && enabled && !equipment && !ledgeStage) moveArc(event);
+    const hand = presses.current.left?.pointerId === event.pointerId ? "left"
+      : presses.current.right?.pointerId === event.pointerId ? "right" : null;
+    if (!hand || !enabled || equipment || ledgeStage || !onHandGuide) return;
+    const press = presses.current[hand]!;
+    const x = event.clientX - press.x, y = event.clientY - press.y;
+    const distance = Math.hypot(x,y);
+    if (!Number.isFinite(distance) || (!press.guide && distance < 7)) return;
+    if (!press.guide) {
+      press.guide = {side:hand==="left"?-1:1, x,y, started:performance.now()};
+      press.button.setAttribute("data-guiding","true");
+      onHandGuide(hand,press.guide);
+    }
+    press.guide.x=x;
+    press.guide.y=y;
+    const scale = 8 / Math.max(42, distance);
+    press.button.style.setProperty("--hand-x",x*scale+"px");
+    press.button.style.setProperty("--hand-y",y*scale+"px");
+  };
+  const pointerMove = useRef(moveHand);
+  pointerMove.current=moveHand;
+  const stop=()=>{endArc();if(repeatFire.current!==null)clearInterval(repeatFire.current);repeatFire.current=null;heldKeys.current.clear();gearHolders.current.left.clear();gearHolders.current.right.clear();resetPress("left");resetPress("right");currentAction.current?.('left','cancel');};
   const pressGear=(hand:WildsPlayerHand,holder:string)=>{
     if(!ranged)return false;
     const holders=gearHolders.current[hand];if(holders.has(holder))return true;const first=holders.size===0;holders.add(holder);if(!first)return true;
@@ -66,12 +149,18 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     return true;
   };
   const finishPointer = (pointerId: number, cancelled: boolean) => {
+    if (arc.current?.id===pointerId) endArc();
     const hand = presses.current.left?.pointerId === pointerId ? 'left'
       : presses.current.right?.pointerId === pointerId ? 'right' : null;
     if (!hand) return;
-    if (cancelled || !enabled) { stop(); return; }
+    if (cancelled || !enabled) { if (ranged) stop(); else resetPress(hand); return; }
     const press = presses.current[hand]!;
-    presses.current[hand] = null;
+    resetPress(hand);
+    if (press.guide) {
+      press.guide.stroke = classifyHandStroke(press.guide,performance.now()-press.startedAt);
+      if (press.guide.stroke) onHandAction?.(hand,"strike");
+      return;
+    }
     if (releaseGear(hand, `pointer:${pointerId}`)) return;
     const holding = performance.now() - press.startedAt >= 350;
     onHandAction?.(hand, holding ? 'grab' : equipment?.mode === 'tool' && equipment.hand === hand ? 'use' : 'strike');
@@ -85,10 +174,11 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   }, [enabled, cancelSignal,equipment?.mode,equipment?.hand,equipment?.id]);
   useEffect(() => {
     const cancel = () => stop();
-    const release = (event: PointerEvent) => pointerFinish.current(event.pointerId, false);
+    const release = (event: PointerEvent) => { pointerMove.current(event); pointerFinish.current(event.pointerId, false); };
     const cancelPointer = (event: PointerEvent) => pointerFinish.current(event.pointerId, true);
     const recoverMouse = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.buttons === 0) cancelPointer(event);
+      else pointerMove.current(event);
     };
     window.addEventListener("blur", cancel); document.addEventListener("visibilitychange", cancel);
     // These listeners also cover releases when capture is refused or an overlay consumes the event.
@@ -126,9 +216,12 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     window.addEventListener('keyup',keyup);
     return ()=>{window.removeEventListener("keydown",keydown);window.removeEventListener('keyup',keyup);};
   }, []);
-  return <div className={`wildz-player-action-pad${onCrouch ? " has-stance" : ""}`} role="group" aria-label={onCrouch ? "Jump, stance and hand controls" : "Jump and hand controls"}>
+  return <div className={`wildz-player-action-pad${onCrouch ? " has-stance" : ""}`} role="group"
+    onPointerDown={event=>{if(event.target===event.currentTarget)startArc(event,"center");}}
+    onLostPointerCapture={event=>finishPointer(event.pointerId,true)}
+    aria-label={onCrouch ? "Jump, stance and hand controls" : "Jump and hand controls"}>
     <button className="wildz-player-jump" aria-label={ledgeStage === 'hang' ? 'Pull up' : 'Jump'} aria-keyshortcuts="Space" title={ledgeStage === 'hang' ? 'Pull up · Space' : 'Jump · Space'} disabled={!enabled || !onJump || ledgeStage === 'mantle'}
-      onPointerDown={event => {if (event.button === 0) {event.preventDefault(); onJump?.();}}}
+      onPointerDown={event => {if (event.button === 0) {event.preventDefault(); startArc(event,"jump"); onJump?.();}}}
       onClick={event => {if (event.detail === 0) onJump?.();}} type="button">
       <JumpIcon />
     </button>
@@ -136,10 +229,10 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
       title={ledgeStage === 'hang' ? 'Drop from ledge · C' : 'Crouch · C'} disabled={!enabled || ledgeStage === 'mantle'}
       onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onCrouch(); } }}
       onClick={event => { if (event.detail === 0) onCrouch(); }} type="button"><CrouchIcon lowered={Boolean(crouched && !ledgeStage)} /></button> : null}
-    {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}
+    {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} aria-description={equipment ? undefined : "Drag to reach. Flick up, across, or down to strike. Flick during a jump to kick."} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}
       onPointerDown={event => {
         if (!enabled || event.button !== 0 || presses.current[hand]) return;
-        event.preventDefault(); pointerClick.current[hand]=true; presses.current[hand] = {pointerId: event.pointerId, startedAt: performance.now()};
+        event.preventDefault(); pointerClick.current[hand]=true; presses.current[hand] = {pointerId: event.pointerId, startedAt: performance.now(), x:event.clientX, y:event.clientY, button:event.currentTarget};
         try {event.currentTarget.setPointerCapture(event.pointerId);} catch { /* Release still binds the same pointer. */ }
         pressGear(hand,`pointer:${event.pointerId}`);
       }}
@@ -149,7 +242,8 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
       onBlur={stop}
       onKeyDown={()=>{pointerClick.current[hand]=false;}}
       onClick={event => {if(pointerClick.current[hand]){pointerClick.current[hand]=false;return;}if(enabled&&event.detail===0){if(ranged){onHandAction?.(hand,hand==='left'?'aim':'shoot');if(hand==='left')onHandAction?.(hand,'release-aim');}else onHandAction?.(hand,event.shiftKey?'grab':equipment?.mode==='tool'&&equipment.hand===hand?'use':'strike');}}}
-      type="button">{ranged?hand==='left'?<Crosshair size={22}/>:<Target size={22}/>:equipment?.mode==='tool'&&equipment.hand===hand?<Hammer size={22}/>:<HandIcon side={hand}/>}<small aria-hidden="true">{hand === "left" ? "L" : "R"}</small></button>)}
+      type="button">{ranged?hand==='left'?<Crosshair size={22}/>:<Target size={22}/>:equipment?.mode==='tool'&&equipment.hand===hand?<Hammer size={22}/>:<HandIcon side={hand}/>}</button>)}
+    <span aria-hidden="true" className="wildz-action-hub" />
     {equipment ? <div className="wildz-player-equipment-row">
       <span className="wildz-player-equipment-readout" role="status">{equipment.label} · {equipment.durability}/{equipment.capacity}</span>
       <button type="button" aria-label="Put gear back" title="Return gear to where you picked it up" disabled={!enabled || !onHandAction}

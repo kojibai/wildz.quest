@@ -94,3 +94,23 @@ test("a chamber or arena swap cannot kick the gait into a false sprint", () => {
   assert.equal(gait.distance,.125);
   assert.equal(gait.speed,0);
 });
+
+test("the sprint drives the knee, releases both boots and preserves accepted distance per cycle", async () => {
+  const {wildsFlightArc,wildsRecoveryLift} = await import("../src/features/play/wilds-explorer-gait");
+  const {WILDS_PAD_SPRINT_STEP} = await import("../src/features/play/wilds-movement");
+  assert.equal(wildsFlightArc(0,0),0);
+  assert.equal(wildsFlightArc(0,1),1);
+  assert.equal(wildsFlightArc(.9,1),0);
+  assert.equal(wildsFlightArc(-.9,1),0);
+  assert.equal(wildsRecoveryLift(-.8,-.3,1),0);
+  assert.ok(wildsRecoveryLift(.8,-.5,1)>wildsRecoveryLift(.8,.5,1));
+  for (const hz of [30,60,120]) {
+    const gait = createWildsExplorerGait();
+    const dt = 1000/hz;
+    for (let i=0;i<hz;i++) recordWildsExplorerStep(gait,WILDS_PAD_SPRINT_STEP*dt/45,i*dt,true,dt);
+    assert.ok(Math.abs(gait.runMix-1.42)<1e-8);
+    assert.ok(Math.abs((gait.phase+gait.pending)%1-(15*.44704/2.8)%1)<1e-8);
+    recordWildsExplorerStep(gait,WILDS_FOOT_PACE.walk.step*dt/45,1000,false,dt);
+    assert.equal(gait.runMix,0);
+  }
+});

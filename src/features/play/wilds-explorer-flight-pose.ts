@@ -1,6 +1,7 @@
 export type WildsWingRotationTarget = {
   rotation: { x: number; y: number; z: number };
   scale?: { x:number };
+  position?: { z:number };
 };
 
 export type WildsExplorerRotationTarget = {
@@ -36,7 +37,8 @@ export function writeWildsExplorerWingFlightPose(
   motionScale: number,
   verticalVelocity: number,
   custom = false,
-  dt?: number
+  dt?: number,
+  packMounted = false
 ) {
   if (custom) {
     // The worn plumes already fan out at rest. Extend the span on lift,
@@ -47,7 +49,13 @@ export function writeWildsExplorerWingFlightPose(
     const beat = airborne && !gliding ? motionScale : 0;
     const phase = elapsedSeconds*4.4;
     const lift = airborne ? .09 + Math.max(-.09,Math.min(.09,verticalVelocity*.04)) + Math.sin(phase)*.34*beat : 0;
-    const sweep = airborne ? .27 + Math.cos(phase)*.14*beat : 0;
+    // Keep the plume roots attached to the rear face of the pack. Fold
+    // the fan behind the elbow corridor before the next ground stride.
+    const sweep = airborne ? .27 + Math.cos(phase)*.14*beat : packMounted ? .68 : 0;
+    if (packMounted && left.position && right.position) {
+      left.position.z = right.position.z = .41;
+      if (!airborne) left.rotation.y = Math.max(left.rotation.y, .66);
+    }
     left.rotation.x = right.rotation.x = 0;
     left.rotation.z += (-lift-left.rotation.z)*blend;
     left.rotation.y += (sweep-left.rotation.y)*blend;

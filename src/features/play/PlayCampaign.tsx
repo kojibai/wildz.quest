@@ -49,7 +49,7 @@ import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
 import { requestWildsDive, requestWildsJump, WILDS_JUMP_GRAVITY } from "./wilds-vertical-traversal";
 import { createWildsPresenceMotion, recordWildsWaterEntry, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
-import {beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand,WILDS_GATHER_CONTACT_MS} from './wilds-player-actions';
+import {guideWildsHand, beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand,WILDS_GATHER_CONTACT_MS} from './wilds-player-actions';
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 import {prepareCreationHandAction} from './creation/hand-action';
 import {creationAimFromView} from './creation/equipment-aim';
@@ -4480,7 +4480,7 @@ export function PlayCampaign({
     if(!result.ok)showWorldFeedback(result.reason);
     return result.ok;
   };
-  const usePlayerHand = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent) => {
+  const usePlayerHand = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent, jumpKick=false) => {
     const controls=equipmentControlsRef.current;
     if(intent==='cancel'){equipmentGestureGeneration.current++;clearWildsEquipmentControlState(controls);return;}
     if(intent==='release-aim'){controls.aiming=false;return;}
@@ -4500,6 +4500,9 @@ export function PlayCampaign({
     }
     const handPoseStarted=beginWildsHandAction(handActionsRef.current,hand,intent==='unequip'?'grab':intent,now);
     if(!handPoseStarted&&intent!=='unequip')return;
+    const strike = handActionsRef.current[hand];
+    if (handPoseStarted && intent==="strike" && strike && (jumpKick || strike.guide?.stroke) && vertical.jumpVelocity!==undefined && !vertical.passiveFall)
+      strike.kick=true;
     const actionKai=readActionKaiUPulse(), position={x:state.player.x,y:verticalTraversalRef.current.worldY,z:state.player.z};
     const actor={...position,spaceId:state.siteSpace.spaceId,heading:playerFacingRef.current};
     const candidates:Array<{id:string;x:number;y:number;z:number;spaceId:string;qualified:boolean;run:()=>void}>=[];
@@ -6185,6 +6188,15 @@ export function PlayCampaign({
               ledgeNearby={ledgeNearby}
               crouched={quietStance}
               onCrouch={togglePlayerStance}
+              onJumpKick={hand => {
+                const vertical = verticalTraversalRef.current;
+                if (!heldCreationEquipment && !vertical.ledge && !vertical.passiveFall && vertical.jumpVelocity!==undefined)
+                  usePlayerHand(hand,"strike",true);
+              }}
+              onHandGuide={(hand,guide) => {
+                if (canUseWorldStage() && !state.battle && !verticalTraversalRef.current.ledge && !heldCreationEquipment)
+                  guideWildsHand(handActionsRef.current,hand,guide);
+              }}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
               onOpenCreation={() => openWorldCreationPanel()}
               onOpenCrew={() => { if (canUseWorldStage()) setRequestedCommand("crew"); }}

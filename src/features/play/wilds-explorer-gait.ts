@@ -97,3 +97,18 @@ export function wildsStrideReach(distance: number, running: boolean) {
   const load = Math.min(1, distance / (running ? WILDS_FOOT_PACE.run.step : WILDS_FOOT_PACE.walk.step));
   return (running ? .283 : .255) * (.76 + .24 * load) + (running ? .018 * load * load : 0);
 }
+
+// A run spends part of each half-cycle unsupported. At full pace the
+// planted interval covers about half a metre before the toe releases.
+export function wildsFlightArc(sway: number, intensity: number) {
+  if (intensity <= 0) return 0;
+  const t = Math.max(0, 1 - (sway / (.38 + .34 * intensity)) ** 2);
+  return t * t * intensity;
+}
+
+// Positive swing is the recovering leg. Fold the heel behind the hip
+// before driving the knee forward, then unfold to meet the ground.
+export function wildsRecoveryLift(swing: number, forward: number, intensity: number) {
+  const free = Math.max(0, swing);
+  return free * (.032 + intensity * (.092 - .082 * forward)) + free * free * intensity * .036;
+}

@@ -90,3 +90,40 @@ test('hand targets respect actual qualification, space, height and forward reach
  assert.equal(selectWildsHandTarget(actor,candidates,3)?.id,'food');
  assert.equal(selectWildsHandTarget(actor,candidates,1),null);
 });
+
+import { classifyHandStroke, guideWildsHand, writeWildsJumpKick } from '../src/features/play/wilds-player-actions';
+
+test('a slow reach relaxes without a strike and fast flicks mirror across the body', () => {
+ for (const side of [-1,1] as const) {
+  const hand = side===-1?'left':'right';
+  const state=createWildsHandActionState();
+  const guide={side,x:-side*59,y:0,started:100,released:500};
+  guideWildsHand(state,hand,guide);
+  assert.equal(sampleWildsHandPose(state[hand],400).weight,1);
+  assert.equal(sampleWildsHandPose(state[hand],650).weight,0);
+  assert.equal(classifyHandStroke(guide,400),undefined);
+  assert.equal(classifyHandStroke({...guide,x:18},50),undefined);
+  assert.equal(classifyHandStroke(guide,110),'hook');
+  assert.equal(classifyHandStroke({...guide,x:side*59},110),'backhand');
+  assert.equal(classifyHandStroke({...guide,y:-70},110),'uppercut');
+  assert.equal(classifyHandStroke({...guide,y:70},110),'downstroke');
+  guideWildsHand(state,hand,{...guide,stroke:'hook'});
+  assert.ok(beginWildsHandAction(state,hand,'strike',501));
+  assert.ok(sampleWildsHandPose(state[hand],660).yaw*side>0,'hook travels inward');
+  assert.ok(beginWildsHandAction(state,side===1?'left':'right','strike',715));
+  assert.equal(state[side===1?'left':'right']?.cross,true);
+  assert.equal(beginWildsHandAction(state,hand,'strike',750),false);
+ }
+});
+
+test('a jump kick folds then extends and yields to the landing pose', () => {
+ const pose = (time:number,phase:number) => {
+  const lead={x:.1}, shin={x:-.2}, boot={x:0}, other={x:.1}, tuck={x:-.2};
+  writeWildsJumpKick(lead,shin,boot,other,tuck,time,phase,1);
+  return [lead.x,shin.x,boot.x,other.x,tuck.x];
+ };
+ const folded=pose(76,.3), extended=pose(152,.44);
+ assert.ok(folded[1]<-1.4 && extended[1]>-.25 && extended[0]>1.5 && extended[4]<-1);
+ assert.deepEqual(pose(152,.97),pose(0,0));
+ assert.deepEqual(pose(390,.7),pose(0,0));
+});

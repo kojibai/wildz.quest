@@ -1,7 +1,25 @@
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 
+export type HandStroke = "jab" | "hook" | "backhand" | "uppercut" | "downstroke";
+export type HandGuide = {
+  side: -1 | 1; x: number; y: number; started: number;
+  released?: number; stroke?: HandStroke;
+};
+
+export function classifyHandStroke(guide: HandGuide, duration: number): HandStroke | undefined {
+  const {x,y,side} = guide;
+  const distance = Math.hypot(x,y);
+  if (duration < 0 || duration > 275 || distance < 26 || distance < duration * .28) return;
+  if (Math.abs(y) > Math.abs(x)) return y < 0 ? "uppercut" : "downstroke";
+  return x * side < 0 ? "hook" : "backhand";
+}
+
 export type WildsHandAction = {
- intent: WildsPlayerHandIntent;
+ intent: WildsPlayerHandIntent | "guide";
+ guide?: HandGuide;
+ kick?: boolean;
+ side?: -1 | 1;
+ cross?: boolean;
  startedAt: number;
  heading?: number;
  target?: Readonly<{ x: number; y: number; z: number }>;
@@ -12,7 +30,7 @@ export const createWildsHandActionState = (): WildsHandActionState => ({left:nul
 export const WILDS_UPPER_ARM_LENGTH = .29;
 export const WILDS_FOREARM_LENGTH = .30;
 export const WILDS_GATHER_CONTACT_MS = 340;
-const idleHandPose = { weight: 0, shoulderX: 0, elbowX: 0, wristY: 0 };
+const idleHandPose = { weight: 0, shoulderX: 0, elbowX: 0, wristY: 0, yaw: 0, grip: 0 };
 /** Presentation preference only; equipped custody still comes from the admitted source. */
 export function readWildsEquipmentHand(ownerId:string):WildsPlayerHand{
  try{const hand=globalThis.sessionStorage.getItem(`wildz:equipment-hand:v1:${ownerId}`);return hand==='left'?'left':'right';}catch{return 'right';}
@@ -22,19 +40,65 @@ export function rememberWildsEquipmentHand(ownerId:string,hand:WildsPlayerHand){
 }
 export function beginWildsHandAction(state:WildsHandActionState, hand:WildsPlayerHand, intent:WildsPlayerHandIntent, now:number) {
  const current=state[hand],duration=current?.intent==='grab'?680:440;
- if (!Number.isFinite(now) || current && now-current.startedAt<duration) return false;
- state[hand]={intent,startedAt:now};return true;
+ if (!Number.isFinite(now) || current && current.intent!=="guide" && now-current.startedAt<duration) return false;
+ const guide = current?.intent==="guide" && current.guide?.stroke && current.guide.released!==undefined &&
+   now-current.guide.released<50 && intent==="strike" ? current.guide : undefined;
+ const other=state[hand==="left"?"right":"left"];
+ const cross=intent==="strike" && other?.intent==="strike" && !other.kick && now-other.startedAt>=90 && now-other.startedAt<460;
+ state[hand]={intent,startedAt:now,guide,cross,side:hand==="left"?-1:1};return true;
+}
+export function guideWildsHand(state: WildsHandActionState, hand: WildsPlayerHand, guide: HandGuide) {
+ const previous = state[hand];
+ if (previous && previous.intent!=="guide" && guide.started-previous.startedAt < (previous.intent==="grab"?680:440)) return;
+ state[hand] = {intent:"guide", startedAt:guide.started, guide};
 }
 export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
- const duration=action?.intent==='grab'?680:440, t=action?(now-action.startedAt)/duration:1;
- if(t<0||t>=1||!Number.isFinite(t))return idleHandPose;
- // Anticipation, extension and recovery are continuous; idle orientation is untouched.
- const weight=Math.sin(Math.PI*t), extension=action?.intent==='grab'?Math.sin(Math.PI*t)**.55:Math.sin(Math.PI*Math.min(1,t*1.3));
- if(action?.gather){
+ if(!action || action.kick) return idleHandPose;
+ const guide=action.guide;
+ if (guide && action.intent==="guide" && guide.released!==undefined && now-guide.released>=150) return idleHandPose;
+ const duration=action.intent==="grab"?680:440, t=(now-action.startedAt)/duration;
+ if(t<0 || !Number.isFinite(t) || (action.intent!=="guide" && t>=1))return idleHandPose;
+ if(action.gather){
   const reach=Math.max(0,1-Math.abs(t-.5)*2);
-  return {weight:reach*reach*(3-2*reach),shoulderX:0,elbowX:0,wristY:.27*weight};
+  return {...idleHandPose, weight:smoothUnit(reach),wristY:.27*Math.sin(Math.PI*t)};
  }
- return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?.23*weight:.60*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
+ if(action.intent==="guide" && guide) {
+  const reach = Math.min(1, Math.hypot(guide.x,guide.y)/74);
+  const x = Math.max(-.28,Math.min(.28,guide.x*.004));
+  const y = Math.max(-.46,Math.min(.37,-.13-guide.y*.006));
+  const angles = wildsHandReachAngles(x,y,-.32-.21*reach);
+  const weight = (.24+.76*smoothUnit((now-guide.started)/85)) *
+    (guide.released===undefined?1:1-smoothUnit((now-guide.released)/150));
+  return {weight,shoulderX:angles.pitch,elbowX:angles.elbow,wristY:.21*weight,yaw:angles.yaw,grip:.13};
+ }
+ const grabbing=action.intent==="grab";
+ const strike=action.intent==="strike";
+ if (!strike && !grabbing) {
+  const weight=Math.sin(Math.PI*t), extension=Math.sin(Math.PI*Math.min(1,t*1.3));
+  return {weight,shoulderX:1.45*extension,elbowX:.21+.60*(1-extension),wristY:1.15*weight,yaw:0,grip:.67};
+ }
+ // Lead with the shoulder, then unfold the elbow. A swipe starts from
+ // its last guided wrist point and returns to the current gait on release.
+ const stroke = guide?.stroke ?? "jab";
+ const drive = smoothUnit(t/(grabbing?.52:.35));
+ const back = smoothUnit((t-(grabbing?.58:.4))/(grabbing?.42:.6));
+ const extension = drive * (1-back);
+ const weight = (guide ? 1 : smoothUnit(t/.18)) * (1-back);
+ const side=guide?.side ?? action.side ?? 1;
+ const hook=stroke==="hook" || stroke==="backhand";
+ const cross=stroke==="hook"?-1:1;
+ let x=hook ? side*cross*(.53*extension-.21) : action.cross ? -side*.16*extension : 0;
+ let y=grabbing ? -.16 : stroke==="uppercut" ? -.24+.49*extension
+   : stroke==="downstroke" ? .25-.52*extension : -.09+.12*extension;
+ let z=-.24-(hook?.17:stroke==="uppercut"?.12:.344)*extension;
+ if(guide && drive<1) {
+   x+=(Math.max(-.28,Math.min(.28,guide.x*.004))-x)*(1-drive);
+   y+=(Math.max(-.46,Math.min(.37,-.13-guide.y*.006))-y)*(1-drive);
+   z+=(-.32-.21*Math.min(1,Math.hypot(guide.x,guide.y)/74)-z)*(1-drive);
+ }
+ const angles=wildsHandReachAngles(x,y,z);
+ return {weight,shoulderX:angles.pitch,elbowX:angles.elbow,yaw:angles.yaw,
+   wristY:weight*(grabbing?.3:.48+.57*extension),grip:grabbing?.12+.67*smoothUnit((t-.38)/.2):.93};
 }
 
 export function createWildsExplorerJumpArms() {
@@ -83,4 +147,20 @@ export function selectWildsHandTarget<T extends WildsHandTarget>(actor:{x:number
   selected=target;nearest=distance;
  }
  return selected;
+}
+
+/** Fold the knee before driving the boot. The other leg counterbalances.
+ * Release before contact so the terrain solver owns both feet on landing. */
+export function writeWildsJumpKick(lead:{x:number}, shin:{x:number}, boot:{x:number},
+  other:{x:number}, otherShin:{x:number}, elapsed:number, phase:number, motion:number) {
+ const chamber = smoothUnit(elapsed/78) * (1-smoothUnit((elapsed-195)/150))
+   * (1-smoothUnit((phase-.7)/.24)) * motion;
+ if (!chamber) return 0;
+ const extend = smoothUnit((elapsed-54)/89) * (1-smoothUnit((elapsed-173)/105));
+ lead.x += (1.31 + .38*extend - lead.x)*chamber;
+ shin.x += (-1.78 + 1.62*extend - shin.x)*chamber;
+ boot.x += (.42-.72*extend)*chamber;
+ other.x += (.48-other.x)*chamber;
+ otherShin.x += (-1.32-otherShin.x)*chamber;
+ return chamber;
 }

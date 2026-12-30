@@ -96,3 +96,14 @@ describe("Wilds explorer powered-flight wing pose", () => {
     assert.deepEqual(right.rotation, reduced.right);
   });
 });
+
+it("keeps the mounted pair behind the arm swing from the first grounded frame", () => {
+  const left=new THREE.Object3D(),right=new THREE.Object3D();
+  for(const air of [false,true,true,false,false]) {
+    writeWildsExplorerWingFlightPose(left,right,air,false,1,1,0,true,1/60,true);
+    assert.equal(left.position.z,.41);
+    assert.equal(right.position.z,left.position.z);
+    assert.equal(right.rotation.y,-left.rotation.y);
+    if (!air) assert.ok(left.rotation.y>=.66);
+  }
+});

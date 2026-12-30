@@ -105,3 +105,35 @@ test('an outside release ends the same bow draw once, and a missed rifle release
   assert.deepEqual(rifle.actions, ['shoot', 'cancel']);
  } finally { rifle.cleanup(); }
 });
+
+test('one thumb can arc up into a kick, change stance or guide a hand independently of steering',()=>{
+ const saved=['window','document'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+ const doc=new EventTarget();
+ Object.defineProperties(globalThis,{window:{configurable:true,value:new EventTarget()},document:{configurable:true,value:doc}});
+ const panel=mountPanelComponent(WildsPlayerActionPad);
+ try{
+  const log:string[]=[];
+  const tree=panel.render({enabled:true,cancelSignal:0,onJump:()=>log.push('jump'),
+    onCrouch:()=>log.push('lower'),onJumpKick:hand=>log.push(hand+' kick'),
+    onHandGuide:hand=>log.push(hand+' reach'),onHandAction:(hand,action)=>log.push(hand+' '+action)});
+  panel.flushEffects();
+  log.length=0;
+  const group=panelElements(tree).find(node=>node.props.role==='group')!;
+  const pad={setPointerCapture(){},style:{setProperty(){},removeProperty(){}},setAttribute(){},querySelector(){return this;}};
+  const start=()=> (group.props.onPointerDown as (event:unknown)=>void)({button:0,pointerId:2,clientX:0,clientY:0,target:pad,currentTarget:pad,preventDefault(){}});
+  const move=(clientX:number,clientY:number,type='pointermove',pointerId=2)=>
+    doc.dispatchEvent(Object.assign(new Event(type),{pointerId,clientX,clientY,pointerType:'touch'}));
+  start();move(0,-27);move(-60,-10,'pointermove',1);move(40,0);move(-46,0);move(0,0,'pointerup');
+  assert.deepEqual(log,['jump','right kick']);
+  start();move(0,32);move(0,0,'pointerup');
+  start();move(0,-23);move(0,0,'pointercancel');move(-52,0);
+  assert.deepEqual(log,['jump','right kick','lower','jump']);
+  start();move(-24,0);move(-50,0,'pointercancel');move(-52,0,'pointerup');
+  assert.equal(log.at(-1),'left reach');
+  start();move(38,0);move(60,0,'pointerup');
+  assert.deepEqual(log.slice(-2),['right reach','right strike']);
+ }finally{
+  panel.unmount();
+  for(const [key,descriptor] of saved)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);
+ }
+});
