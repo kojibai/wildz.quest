@@ -80,11 +80,11 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
   mesh.setAttribute("ridgeRise", new THREE.BufferAttribute(rise, 1));
   mesh.setIndex(new THREE.BufferAttribute(triangles, 1));
   mesh.computeVertexNormals();
-  const flat = mesh.toNonIndexed();
-  mesh.dispose();
+  // Shade and project each shared vertex once. The skirt already owns
+  // separate vertices, so its hard edges keep their independent normals.
   // Keep the mountain's mineral tint in cliff faces. The same upward
   // triangles that carry footsteps collect moss, then pale scree and snow.
-  const normal = flat.getAttribute('normal'), pos = flat.getAttribute('position');
+  const normal = mesh.getAttribute('normal'), pos = mesh.getAttribute('position');
   const colors = new Uint8Array(pos.count * 3);
   const rock = new THREE.Color(surface.rockTone).lerp(new THREE.Color('#c7b798'), .41);
   const meadow = new THREE.Color('#a7bc72').lerp(rock, .21);
@@ -99,8 +99,11 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
     colors[i * 3 + 1] = shade.g * 255;
     colors[i * 3 + 2] = shade.b * 255;
   }
-  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
-  return applyWildsRockUV(flat);
+  mesh.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+  applyWildsRockUV(mesh);
+  const flat = mesh.toNonIndexed();
+  mesh.dispose();
+  return flat;
 }
 
 // Draw over the actual weathered ground before water and other transparent

@@ -223,8 +223,14 @@ export function prepareWildsFirstDraw(
         else {
           // Never wait for optional work. A fast link may complete and
           // trigger the real draw before this continuation gets a turn.
-          if (subsequent) primeLinkedLocations();
-          else void yieldSubmission().then(primeLinkedLocations).catch(() => {});
+          // With depth and display links queued together, even an older
+          // completed program's getUniforms() can synchronize the driver
+          // behind the pending batch. Use the existing completion slice
+          // above for that scene. Single-pass scenes can still overlap.
+          if (!releaseShadows) {
+            if (subsequent) primeLinkedLocations();
+            else void yieldSubmission().then(primeLinkedLocations).catch(() => {});
+          }
           subsequent = true;
           cancelScheduled = schedule(check);
         }

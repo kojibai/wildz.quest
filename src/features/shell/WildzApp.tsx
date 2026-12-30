@@ -142,6 +142,8 @@ const campaign = createPrewarmedPanel(async () => {
     start = performance.now();
   }
   await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
+  const { prepareWildsPlantTextures } = await import(/* webpackMode: "eager" */ "../play/wilds-natural-material");
+  prepareWildsPlantTextures();
   if (performance.now() - start >= 10) await yieldOpeningPaint();
   return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
 });

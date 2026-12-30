@@ -237,7 +237,7 @@ async function exerciseLedger(page, touch) {
   }, {begin,start});
 }
 
-async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger) {
+async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger, direction = 1) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -284,8 +284,8 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
     }
     await page.evaluate(()=>{ window.travel.end=performance.now(); });
   } else {
-    await touch("touchStart", 31);
-    await touch("touchMove", 36);
+    await touch("touchStart", direction * 31);
+    await touch("touchMove", direction * 36);
   }
   if (travel || fixedHold) {
     // Keep input duration independent of travel speed. A fractional step can
@@ -359,9 +359,14 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
+  const reopen = options.includes("--repeat-offline");
+  if (reopen) {
+    assert.ok(options.includes("--fixed-hold") && !noHead && !visitor && !options.includes("--travel") && !options.includes("--ledger"),
+      "Use --repeat-offline with --fixed-hold on a restored launch run");
+  }
   assert.ok(!(visitor && noHead));
   assert.ok(Number.isSafeInteger(+count) && +count > 0);
   mkdirSync(directory, { recursive: true });
@@ -394,8 +399,14 @@ async function main() {
         return url.origin === origin && !url.pathname.startsWith("/api/")
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
-      for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
-        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"));
+      // Repeated forward holds eventually reach a non-climbable slope.
+      // Retrace the same path on alternate reopens. Each page must still
+      // restore the previous coordinate and move with a single real press.
+      const modes = noHead ? ["no-head"] : visitor ? ["visitor"] :
+        ["new", "cold", ...Array(reopen ? 10 : 1).fill("offline")];
+      for (const [step, mode] of modes.entries()) {
+        const direction = reopen && mode === "offline" && step % 2 === 0 ? -1 : 1;
+        const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction);
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();

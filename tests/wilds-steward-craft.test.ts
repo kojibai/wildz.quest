@@ -7,7 +7,9 @@ import {
   projectWildsStewardPlacement
 } from "../src/features/play/wilds-steward-craft";
 import type { WildsMaterialLotV1 } from "../src/features/play/wilds-steward-construction";
-import { projectWildsResourceRegion } from "../src/features/play/wilds-resource-authority";
+import { wildsTerrainObstaclesForTile } from "../src/features/play/wilds-terrain-obstacles";
+import { WILDS_TERRAIN_TILE_SIZE } from "../src/features/play/wilds-terrain-authority";
+import { projectWildsResourceSourceForObstacle, wildsResourceRegionForPosition, projectWildsResourceRegion } from "../src/features/play/wilds-resource-authority";
 
 function lot(kind: "hay" | "timber" | "stone", index: number): WildsMaterialLotV1 {
   return { kind, lotId: `${kind}:${index}` } as WildsMaterialLotV1;
@@ -26,6 +28,29 @@ describe("Steward Craft player projection", () => {
     assert.equal(second, first);
     assert.equal(first.length <= 24, true);
     assert.equal(first.every((source) => Math.hypot(source.position.x - 18, source.position.z + 6) <= 11), true);
+  });
+
+  it("preserves full regional and terrain lookup order across source, tile and region seams", () => {
+    for (const [x,z] of [[0,0],[127,128],[-129,-128],[6176,-34860],[512,12],[-34,53]] as const) {
+      const cell = {x: Math.floor(x/4)*4+2, z: Math.floor(z/4)*4+2};
+      const region = wildsResourceRegionForPosition(cell);
+      const sources: ReturnType<typeof projectWildsResourceSourceForObstacle>[] = [];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        for (const source of projectWildsResourceRegion(region.x+i, region.z+j)) {
+          if (["hay","timber","stone"].includes(source.kind)) sources.push(source);
+        }
+      }
+      const tx = Math.floor(cell.x/WILDS_TERRAIN_TILE_SIZE), tz = Math.floor(cell.z/WILDS_TERRAIN_TILE_SIZE);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        for (const candidate of wildsTerrainObstaclesForTile(tx+i,tz+j)) {
+          if (candidate.kind === "rock" || candidate.kind === "tree") sources.push(projectWildsResourceSourceForObstacle(candidate));
+        }
+      }
+      const distance = (s: typeof sources[number]) => Math.hypot(s.position.x-cell.x,s.position.z-cell.z);
+      const expected = sources.filter(s => distance(s) <= 11)
+        .sort((a,b) => distance(a)-distance(b) || a.sourceId.localeCompare(b.sourceId)).slice(0,24);
+      assert.deepEqual(constructionSourcesNear({x,z}), expected);
+    }
   });
 
   it("includes a canonical hay patch when its stable visible neighborhood reaches it", () => {

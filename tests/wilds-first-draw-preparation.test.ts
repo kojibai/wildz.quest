@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, DataTexture, Group, Mesh, MeshBasicMaterial, Scene, type Object3D, type WebGLRenderer } from "three";
+import { Camera, DataTexture, DirectionalLight, PCFShadowMap, Group, Mesh, MeshBasicMaterial, Scene, type Object3D, type WebGLRenderer } from "three";
 import * as preparation from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
@@ -477,4 +477,41 @@ test("a cold location slice hands off once without another RAF and cannot reveal
     assert.equal(tasks.length, 0);
     stop();
   }
+});
+
+test("a combined shadow and display batch avoids driver reads and texture uploads while links are pending", async () => {
+  const f = fixture();
+  const sun = new DirectionalLight();
+  sun.castShadow = true;
+  const map = new DataTexture(new Uint8Array(16), 2, 2);
+  map.needsUpdate = true;
+  const tree = new Mesh(undefined, new MeshBasicMaterial({map}));
+  tree.castShadow = true;
+  f.scene.add(sun, tree);
+  const reflected: object[] = [];
+  for (const owner of f.renderer.info.programs) {
+    Object.assign(owner, { usedTimes: 1, getUniforms() { reflected.push(owner.program); } });
+  }
+  let uploads = 0;
+  const renderer = {
+    ...f.renderer, compile() {}, shadowMap: { enabled:true, type:PCFShadowMap },
+    getRenderTarget() { return null; }, setRenderTarget() {}, initTexture() { uploads++; }
+  };
+  const stop = preparation.prepareWildsFirstDraw(renderer as unknown as WebGLRenderer,
+    f.scene, f.camera, f.schedule, linked => f.outcomes.push(linked), () => 0, () => Promise.resolve());
+  f.ready.add(f.handles[0]!);
+  f.runNext();
+  await Promise.resolve();
+  f.runNext();
+  assert.deepEqual(reflected, []);
+  assert.equal(uploads, 0);
+  assert.deepEqual(f.outcomes, []);
+  f.ready.add(f.handles[1]!);
+  f.runNext();
+  await Promise.resolve();
+  assert.deepEqual(reflected, f.handles);
+  assert.equal(uploads, 1);
+  assert.deepEqual(f.outcomes, [true]);
+  assert.equal(f.tasks.length, 0);
+  stop();
 });

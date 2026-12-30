@@ -6,7 +6,7 @@ import { blendWildsPool, cavePoolSurface } from "./wilds-soft-banks";
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, type ReactElement } from "react";
 import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
@@ -73,6 +73,12 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   const portalsBySite = useMemo(() => new Map(runtime.physical.portals.map((portal) => [portal.siteKey, portal])), [runtime]);
   const readVisuals = useMemo(createWildsSiteVisualReader, []);
   const visualsBySite = useMemo(() => readVisuals(runtime.physical), [readVisuals, runtime.physical]);
+  // Distant sites have no active cues or water. Translate the whole site
+  // layer as the player moves and reuse the same distant JSX while the
+  // underlying site, surface projections and materials are unchanged.
+  const distantSites = useMemo(() => ({
+    materials, visualsBySite, elements: new WeakMap<WildsDiscoverySiteProjection, ReactElement>()
+  }), [materials, visualsBySite]);
   const interiorGeometry = useMemo(() => ({
     walls: Object.freeze(runtime.physical.solids.filter(s=>s.spaceId===space.spaceId && s.id.startsWith("burrow-wall:"))),
     floors: Object.freeze(runtime.physical.surfaces.filter((surface) => surface.spaceId === space.spaceId && !surface.id.startsWith("wildz.support.component:"))),
@@ -119,12 +125,16 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   let habitat:WildsDiscoverySiteProjection|undefined;
   let range=sightingRange;
   return <group name="wilds-discovery-sites">
+    <group position={[-player.x, -elevation, -player.z]}>
     {runtime.sites.map((site) => {
       const x = site.entrance.x - player.x;
       const z = site.entrance.z - player.z;
       const distance = Math.hypot(x, z);
       const approach = projectWildsDiscoverySiteApproach(site, distance);
-      const mountainScaleClass = site.mountain?.scaleClass;
+      if (approach.lod === "distant") {
+        const existing = distantSites.elements.get(site);
+        if (existing) return existing;
+      }
       const portal = portalsBySite.get(site.key);
       const portalDistance = portal ? Math.hypot(portal.position.x - player.x, portal.position.z - player.z) : Number.POSITIVE_INFINITY;
       const portalCue = projectWildsSitePortalCue(portalDistance);
@@ -133,9 +143,9 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       if(distance<range && !dug && !site.waterfall?.hiddenEntrance && !site.crossing){
         habitat=site;range=distance;
       }
-      const visuals = visualsBySite.get(site.key)!;
-      return <group key={site.key} name={`discovery-site:${site.key}`} position={[x, site.entrance.y - elevation, z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
-        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
+      const visuals = distantSites.visualsBySite.get(site.key)!;
+      const element = <group key={site.key} name={`discovery-site:${site.key}`} position={[site.entrance.x, site.entrance.y, site.entrance.z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
+        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={distantSites.materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
           <ringGeometry args={[.32, .48, 20]} /><meshBasicMaterial color="#7fe8c4" opacity={.58} side={2} transparent /></mesh> : null}
         {crossing && distance < 118 ? <FernveilCrossing site={site} physical={runtime.physical} material={materials.stone} /> : null}
         {crossing && !portalCue && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
@@ -160,7 +170,10 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
             : null}
         </> : null}
       </group>;
+      if (approach.lod === "distant") distantSites.elements.set(site, element);
+      return element;
     })}
+    </group>
     <WildsSiteWildlife key="visitors" site={habitat} runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
     {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} reducedMotion={reducedMotion} />)}
   </group>;

@@ -1,0 +1,13 @@
+build,material,action,shaderLinks,missed,draws,worstDraw,drawStalls,creditMs,postCreditWorst,longTasks,frames,p95,max,over50,touch,moved
+reference,timber,timber,3,103,103,50,0,135,50,0,103,35,50,0,8,True
+reference,timber,bond,0,107,107,36,0,,,0,107,34,36,0,6,True
+updated,timber,timber,3,103,103,49,0,150,49,0,103,35,49,0,9,True
+updated,timber,bond,0,107,107,36,0,,,0,107,35,36,0,5,True
+updated,stone,stone,2,103,103,50,1,123,50,0,103,35,50,0,7,True
+updated,stone,bond,0,107,107,37,0,,,0,107,34,37,0,5,True
+reference,stone,stone,2,106,106,49,0,159,49,0,106,34,49,0,9,True
+reference,stone,bond,0,107,107,37,0,,,0,107,34,36,0,5,True
+reference,hay,hay,3,103,103,44,0,135,44,0,103,35,44,0,7,True
+reference,hay,bond,0,107,107,36,0,,,0,107,35,36,0,6,True
+updated,hay,hay,3,103,103,46,0,137,46,0,103,34,46,0,7,True
+updated,hay,bond,0,106,106,36,0,,,0,106,34,37,0,4,True

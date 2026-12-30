@@ -7,6 +7,7 @@ import { selectWildsTrailBridgeRotation } from "./wilds-steward-construction";
 import { WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
 import { wildsTerrainObstaclesForTile } from "./wilds-terrain-obstacles";
 import {
+  WILDS_RESOURCE_REGION_SIZE,
   projectWildsResourceRegion,
   projectWildsResourceSourceForObstacle,
   wildsResourceRegionForPosition,
@@ -69,6 +70,15 @@ const CONSTRUCTION_SOURCE_LIMIT = 24;
 const CONSTRUCTION_SOURCE_CACHE_LIMIT = 128;
 const constructionSourceCache = new Map<string, readonly WildsResourceSource[]>();
 
+const obstacleSources = new WeakMap<Parameters<typeof projectWildsResourceSourceForObstacle>[0], WildsResourceSource>();
+
+// Candidate coordinates stay inside their region or terrain tile. Reject
+// disjoint boxes before asking the terrain and resource readers for them.
+function outsideSourceWindow(cell: WorldPoint, x: number, z: number, size: number) {
+  return x * size > cell.x + CONSTRUCTION_SOURCE_RADIUS || (x + 1) * size < cell.x - CONSTRUCTION_SOURCE_RADIUS ||
+    z * size > cell.z + CONSTRUCTION_SOURCE_RADIUS || (z + 1) * size < cell.z - CONSTRUCTION_SOURCE_RADIUS;
+}
+
 function constructionSourceCell(position: Readonly<WorldPoint>) {
   const x = Math.floor(position.x / CONSTRUCTION_SOURCE_CELL_SIZE);
   const z = Math.floor(position.z / CONSTRUCTION_SOURCE_CELL_SIZE);
@@ -95,6 +105,7 @@ export function constructionSourcesNear(
   const region = wildsResourceRegionForPosition(cell);
   const sources = new Map<string, WildsResourceSource>();
   for (let dx = -1; dx <= 1; dx += 1) for (let dz = -1; dz <= 1; dz += 1) {
+    if (cacheable && !position.origin && outsideSourceWindow(cell, region.x + dx, region.z + dz, WILDS_RESOURCE_REGION_SIZE)) continue;
     let regionSources: readonly WildsResourceSource[];
     try {
       regionSources = projectRegion(region.x + dx, region.z + dz,position.origin);
@@ -108,9 +119,17 @@ export function constructionSourcesNear(
   const tileX = Math.floor(cell.x / WILDS_TERRAIN_TILE_SIZE);
   const tileZ = Math.floor(cell.z / WILDS_TERRAIN_TILE_SIZE);
   for (let x = tileX - 2; x <= tileX + 2; x += 1) for (let z = tileZ - 2; z <= tileZ + 2; z += 1) {
+    if (!position.origin && outsideSourceWindow(cell, x, z, WILDS_TERRAIN_TILE_SIZE)) continue;
     for (const obstacle of wildsTerrainObstaclesForTile(x, z,position.origin)) {
       if (obstacle.kind !== "tree" && obstacle.kind !== "rock") continue;
-      const source = projectWildsResourceSourceForObstacle(obstacle);
+      if (worldDistance(obstacle.position, cell) > CONSTRUCTION_SOURCE_RADIUS) continue;
+      // Adjacent cells share frozen tile obstacles. Reuse the static source,
+      // never its harvested capacity or the active interaction.
+      let source = obstacleSources.get(obstacle);
+      if (!source) {
+        source = projectWildsResourceSourceForObstacle(obstacle);
+        obstacleSources.set(obstacle, source);
+      }
       sources.set(source.sourceId, source);
     }
   }

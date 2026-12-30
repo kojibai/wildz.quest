@@ -28,3 +28,26 @@ test("role-specialized natural maps retain every original RGBA byte", () => {
     assert.deepEqual(createWildsNaturalTextureData(role), originalNaturalTextureData(role), role);
   }
 });
+
+test("the plant worker transfers the exact four shared maps without a world or account", async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "self");
+  let calls = 0;
+  Object.defineProperty(globalThis, "self", {configurable:true, value:{
+    postMessage(data: Record<string,Uint8Array>, options: {transfer: ArrayBuffer[]}) {
+      calls++;
+      assert.deepEqual(Object.keys(data).sort(), ["canopy", "grass", "petal", "trunk"]);
+      for (const key of ["grass","canopy","petal","trunk"] as const) {
+        assert.deepEqual(data[key],createWildsNaturalTextureData(key));
+        assert.ok(options.transfer.includes(data[key]!.buffer as ArrayBuffer));
+      }
+      assert.equal(options.transfer.length,4);
+    }
+  }});
+  try {
+    await import("../src/features/play/wilds-plant-pixels.worker.js");
+    assert.equal(calls,1);
+  } finally {
+    if (prior) Object.defineProperty(globalThis,"self",prior);
+    else Reflect.deleteProperty(globalThis,"self");
+  }
+});
