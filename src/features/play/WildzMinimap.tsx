@@ -40,6 +40,12 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
     exit: physical.portals.find(p => p.toSpaceId === spaceId)
   } : null,[physical,spaceId]);
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
+  // Only an origin rebase changes a landmark's local coordinates. Keep
+  // projecting the current player, crew and destination at every step.
+  const landmarks = useMemo(() => WILDS_FLAGSHIP_LANDMARKS.flatMap(landmark => {
+    const local = projectWorldPoint(landmark.position, origin);
+    return local ? [{x:local.x, z:local.z, accent:landmark.accent}] : [];
+  }), [origin]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const terrain = useRef<{canvas:HTMLCanvasElement; context:CanvasRenderingContext2D | null; image:ImageData; grid:ReturnType<typeof createMapGround>} | null>(null);
   const roundedX = Math.round(x), roundedZ = Math.round(z);
@@ -103,10 +109,8 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
         context.stroke();
       }
     }
-    for (const landmark of WILDS_FLAGSHIP_LANDMARKS) {
-      const local = projectWorldPoint(landmark.position,origin);
-      if(!local)continue;
-      const projected = mapPoint(local.x, local.z, x, z, size);
+    for (const landmark of landmarks) {
+      const projected = mapPoint(landmark.x, landmark.z, x, z, size);
       if (projected.x < -8 || projected.x > size + 8 || projected.y < -8 || projected.y > size + 8) continue;
       context.fillStyle = landmark.accent;
       context.beginPath(); context.arc(projected.x, projected.y, 4, 0, Math.PI * 2); context.fill();
@@ -157,7 +161,7 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
       context.fillText(split ? rowZ : `${rowX} · ${rowZ}`, 90, 151, 106);
       context.restore();
     }
-  }, [x, z, origin, crewMarkers, destination, plan, lit, chart, east, south]);
+  }, [x, z, origin, crewMarkers, destination, plan, lit, chart, east, south, landmarks]);
   return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
     <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
     <span aria-hidden="true" className="wildz-minimap-heading" style={{ transform: `translate(-50%, -50%) rotate(${heading}rad)` }}>▲</span>

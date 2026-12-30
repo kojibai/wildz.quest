@@ -89,7 +89,7 @@ import type { BattleFighter } from "@/features/play/battle-engine";
 import { createWildsHabitatCover, habitatTones, stoneCover } from "./wilds-habitat-cover";
 import { createBubbleFilm, createClueBubbles } from "./wilds-bubbles";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { useWildsRockTexture } from "./wilds-rock-material";
+import { prepareWildsRockMap, useWildsRockTexture } from "./wilds-rock-material";
 import type { HotspotCover } from "@/features/play/hidden-hotspots";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
@@ -101,7 +101,9 @@ import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
 import { ExplorerContact, WildsWalkingCrowd } from "./WildsWalkingCrowd";
 import type { CrowdPose } from "./wilds-walking-crowd";
-import { WildsExplorer } from "@/features/play/WildsExplorer";
+import { warmOpeningMaps } from "./wilds-opening-maps";
+import { prepareWildsCharacterMap } from "./wilds-character-material";
+import { prepareWildsPackBadge, WildsExplorer } from "@/features/play/WildsExplorer";
 import { useWildsCelestialKey, WildsAtmosphere } from "@/features/play/WildsAtmosphere";
 import { createDiveSample, localWaterFlow } from "./wilds-dive";
 import { WildsUnderwaterAtmosphere } from "@/features/play/WildsUnderwaterAtmosphere";
@@ -494,6 +496,14 @@ function OpeningScene({ children, ...opening }: {
 }) {
   const { gl, camera } = useThree();
   const initial = useRef(opening);
+  useLayoutEffect(() => {
+    const { outdoor, anatomy } = initial.current;
+    if (!outdoor) return;
+    const maps = [prepareWildsRockMap(), prepareWildsCharacterMap("cloth"),
+      prepareWildsCharacterMap("leather"), prepareWildsCharacterMap("fur"), prepareWildsPackBadge()];
+    if (anatomy?.surface === "scale" || anatomy?.surface === "shell") maps.push(prepareWildsCharacterMap("scales"));
+    return warmOpeningMaps(gl, maps);
+  }, [gl]);
   useLayoutEffect(() => {
     const { outdoor, player, detailed, showcase, grove, anatomy } = initial.current;
     if (!outdoor) return;

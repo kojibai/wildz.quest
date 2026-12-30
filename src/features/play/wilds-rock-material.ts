@@ -41,6 +41,12 @@ async function loadRockTexture(target: THREE.Texture) {
   finally { loaded?.dispose(); }
 }
 
+export function prepareWildsRockMap() {
+  const texture = getRockTexture();
+  loading ??= loadRockTexture(texture);
+  return loading.then(() => texture);
+}
+
 export function useWildsRockTexture() {
   const texture = getRockTexture();
   useEffect(() => {

@@ -51,6 +51,10 @@ function requestCharacterTexture(role: WildsCharacterSurface) {
   return request;
 }
 
+export function prepareWildsCharacterMap(role: WildsCharacterSurface) {
+  return requestCharacterTexture(role).then(() => characterTexture(role));
+}
+
 // Public profiles know the explorer's surfaces before WebGL measures the
 // stage. Share the same textures and promises as the in-world character.
 export function prepareExplorerTextures() {

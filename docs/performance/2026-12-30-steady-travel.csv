@@ -1,0 +1,7 @@
+build,case,duration_ms,world_draw_samples,distinct_headings,minimap_moves,worst_draw_gap_ms,draw_gaps_over_50,missed_callbacks_est
+reference,new,12089,725,352,719,46.39,0,1
+reference,cold,12065,725,354,647,27.99,0,1
+reference,offline,12072,726,354,680,23.84,0,0
+updated,new,12207,734,353,729,29.87,0,0
+updated,cold,12193,733,355,655,18.41,0,0
+updated,offline,12147,730,354,689,25.37,0,1

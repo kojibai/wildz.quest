@@ -409,3 +409,72 @@ test("fast links can use the intervening task for maps without holding up the dr
     stop();
   }
 });
+
+test("location cache only primes completed live programs within the spare time slice", () => {
+  let now = 0, lost = false;
+  const hits:number[] = [];
+  const entries = [0,1,2,3].map(id=>({
+    usedTimes:1,program:{id},
+    getUniforms() { hits.push(id); now+=2; }
+  }));
+  const renderer = {info:{programs:entries}} as unknown as WebGLRenderer;
+  let ready = 0;
+  const gl = {
+    isContextLost:()=>lost,
+    getProgramParameter(handle:{id:number}, status:number) {
+      assert.equal(status,0x91b1);
+      assert.ok(entries[handle.id]!.usedTimes>0);
+      return handle.id<=ready;
+    }
+  } as unknown as WebGLRenderingContext;
+  const warm = preparation.openingLocationWarmup(renderer,gl,0x91b1,()=>now);
+  warm();
+  assert.deepEqual(hits,[0]);
+  warm();
+  assert.deepEqual(hits,[0]);
+  ready=3;
+  entries[1]!.usedTimes=0;
+  warm();
+  assert.deepEqual(hits,[0,2]);
+  lost=true;
+  warm();
+  lost=false;
+  renderer.info.programs = [...renderer.info.programs!];
+  warm();
+  assert.deepEqual(hits,[0,2]);
+});
+
+test("a cold location slice hands off once without another RAF and cannot reveal a retired renderer", async () => {
+  for (const mode of ["live", "cancelled", "lost", "replaced"]) {
+    const f = fixture();
+    const reflected: object[] = [];
+    for (const owner of f.renderer.info.programs) {
+      Object.assign(owner, { usedTimes: 1, getUniforms() {
+        assert.ok(f.ready.has(owner.program));
+        reflected.push(owner.program);
+      } });
+    }
+    const tasks: (() => void)[] = [];
+    const stop = preparation.prepareWildsFirstDraw(f.renderer as unknown as WebGLRenderer,
+      f.scene, f.camera, f.schedule, linked => f.outcomes.push(linked), () => 0,
+      () => new Promise<void>(resolve => tasks.push(resolve)));
+    f.runNext();
+    f.ready.add(f.handles[0]!);
+    tasks.shift()!();
+    await Promise.resolve();
+    assert.deepEqual(reflected, [f.handles[0]]);
+    f.ready.add(f.handles[1]!);
+    f.runNext();
+    assert.deepEqual(reflected, f.handles);
+    assert.deepEqual(f.outcomes, []);
+    assert.equal(f.tasks.length, 0);
+    if (mode === "cancelled") stop();
+    if (mode === "lost") f.loseContext();
+    if (mode === "replaced") f.renderer.info.programs = [...f.renderer.info.programs];
+    tasks.shift()!();
+    await Promise.resolve();
+    assert.deepEqual(f.outcomes, mode === "cancelled" ? [] : [mode === "live"]);
+    assert.equal(tasks.length, 0);
+    stop();
+  }
+});

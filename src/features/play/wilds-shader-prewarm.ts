@@ -93,8 +93,38 @@ function pollLinks(renderer: Pick<WebGLRenderer, "info">, context: WebGLRenderin
   return true;
 }
 
+// Three lazily builds the program's uniform/attribute location tables on
+// its first use. The completion probe works backwards from the newest link.
+// Use idle time in the opposite order, only for older, completed programs.
+// Never wait on a location or read a material’s values.
+export function openingLocationWarmup(renderer: Pick<WebGLRenderer, "info">, context: WebGLRenderingContext,
+  status: number, now: () => number) {
+  const generation = renderer.info.programs;
+  let cursor = 0;
+  return () => {
+    if (!generation || cursor >= generation.length) return false;
+    let primed = false;
+    const until = now() + 2;
+    while (cursor < generation.length && generation === renderer.info.programs && !context.isContextLost()) {
+      const owner = generation[cursor]!;
+      const handle = owner.program as WebGLProgram | undefined;
+      if (handle && owner.usedTimes > 0 && typeof owner.getUniforms === "function") {
+        if (context.getProgramParameter(handle, status) !== true) break;
+        if (context.isContextLost() || generation !== renderer.info.programs) return;
+        if (generation[cursor] === owner && owner.program === handle && owner.usedTimes > 0) {
+          owner.getUniforms();
+          primed = true;
+        }
+      }
+      cursor++;
+      if (now() >= until) break;
+    }
+    return primed;
+  };
+}
+
 /** Prepare only the initial display programs, between paints. Poll native GPU
- * completion without reflecting uniforms or reading mutable material state.
+ * completion without reading pending programs or mutable material state.
  * The normal renderer still owns the first full draw and world readiness. */
 export function prepareWildsFirstDraw(
   renderer: Pick<WebGLRenderer, "extensions" | "compile" | "getContext" | "info" | "shadowMap" | "getRenderTarget" | "setRenderTarget"> & Partial<Pick<WebGLRenderer, "initTexture">>,
@@ -159,6 +189,15 @@ export function prepareWildsFirstDraw(
       });
       canUpload = more;
     };
+    let reflected = false;
+    let warmLocations: ReturnType<typeof openingLocationWarmup> | undefined = openingLocationWarmup(renderer, context, extension.COMPLETION_STATUS_KHR, now);
+    const primeLinkedLocations = () => {
+      if (cancelled || finished || context.isContextLost() || renderer.info.programs !== generation) return;
+      try { if (warmLocations?.()) reflected = true; } catch { warmLocations = undefined; }
+      if (canUpload && !cancelled && !finished && renderer.info.programs === generation && !context.isContextLost()) {
+        try { upload(); } catch { canUpload = false; }
+      }
+    };
     let subsequent = false;
     const check = () => {
       cancelScheduled = undefined;
@@ -166,20 +205,26 @@ export function prepareWildsFirstDraw(
       try {
         if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
         if (!pollLinks(renderer, context, extension.COMPLETION_STATUS_KHR, pending)) { finish(); return; }
-        if (pending.length === 0) finish(true);
-        else if (now() >= pollDeadline) finish();
-        else {
-          if (canUpload && subsequent) {
-            try { upload(); } catch { canUpload = false; }
-          } else if (canUpload) {
-            // Fast links may complete by the very next paint. Use the
-            // intervening task without adding a frame or waiting for it.
-            void yieldSubmission().then(() => {
-              if (cancelled || finished || !canUpload || context.isContextLost() ||
-                  renderer.info.programs !== generation) return;
-              upload();
-            }).catch(() => { canUpload = false; });
+        if (pending.length === 0) {
+          // A cold program set can finish linking on a late animation
+          // frame. Finish its bounded cache slice here, then let input
+          // and paint run before the full draw. No extra RAF or timer.
+          if (!subsequent || !generation?.some(owner => owner.usedTimes > 0 && typeof owner.getUniforms === "function")) {
+            finish(true);
+            return;
           }
+          primeLinkedLocations();
+          if (!reflected) { finish(true); return; }
+          void yieldSubmission().then(() => {
+            if (cancelled || finished) return;
+            finish(!context.isContextLost() && renderer.info.programs === generation);
+          }).catch(() => finish());
+        } else if (now() >= pollDeadline) finish();
+        else {
+          // Never wait for optional work. A fast link may complete and
+          // trigger the real draw before this continuation gets a turn.
+          if (subsequent) primeLinkedLocations();
+          else void yieldSubmission().then(primeLinkedLocations).catch(() => {});
           subsequent = true;
           cancelScheduled = schedule(check);
         }

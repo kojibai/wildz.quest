@@ -22,9 +22,18 @@ async function loadShell() {
       await yieldOpeningPaint();
       start = performance.now();
     }
-    // The shell already imports this graph. Evaluate its static dependencies
-    // separately on a cold load. This performs no ownership read or admission.
+    // Ownership already imports the world reducer through the Vault.
+    // Split cold evaluation at that boundary. No extra network chunk,
+    // reducer call or ownership read. Warm reopens share the original slice.
+    await import(/* webpackMode: "eager" */ "../play/wilds-world-state");
+    if (performance.now() - start >= 10) {
+      await yieldOpeningPaint();
+      start = performance.now();
+    }
     await import(/* webpackMode: "eager" */ "../../lib/receiz/wildz-published-ownership");
+    // Evaluate this existing static shell dependency in the smaller
+    // ownership slice. It mounts and reads data only when opened.
+    await import(/* webpackMode: "eager" */ "../market/WildzMarketSheet");
     if (performance.now() - start >= 10) await yieldOpeningPaint();
   }
   const { WildzApp } = await import(/* webpackMode: "eager" */ "./WildzApp");

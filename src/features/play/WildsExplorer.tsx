@@ -102,6 +102,12 @@ async function loadPackBadgeTexture(target: THREE.Texture) {
   finally { loaded?.dispose(); }
 }
 
+export function prepareWildsPackBadge() {
+  const texture = getPackBadgeTexture();
+  packBadgeLoading ??= loadPackBadgeTexture(texture);
+  return packBadgeLoading.then(() => texture);
+}
+
 type ExplorerLimbShape = "sleeve" | "forearm" | "calf";
 const limbProfiles: Record<ExplorerLimbShape, readonly number[]> = {
   sleeve: [.49, .87, 1, .97, .88, .76, .70],
@@ -395,7 +401,7 @@ export function WildsExplorer({
   const tiredness = 1 - Math.max(0, Math.min(100, bodyReadiness)) / 100;
   const proofRender = useMemo(() => character ? projectWildzExplorerRender(character) : null, [character]);
   const renderStyle = proofRender?.style ?? style;
-  const baseAppearance: WildsExplorerAppearance = proofRender?.appearance ?? {
+  const baseAppearance = useMemo<WildsExplorerAppearance>(() => proofRender?.appearance ?? {
     skin: palette.skin,
     hair: palette.hair,
     hairProfile: renderStyle === "female" ? "river-braid" : "canopy-crop",
@@ -407,8 +413,8 @@ export function WildsExplorer({
     trail: "mint-ripple",
     signatureMark: "sprout",
     signatureSeed: 0.5
-  };
-  const appearance = look ? dress(baseAppearance, look) : baseAppearance;
+  }, [proofRender, renderStyle]);
+  const appearance = useMemo(() => look ? dress(baseAppearance, look) : baseAppearance, [look, baseAppearance]);
   const panels=look?.outfit && look.outfit.pattern>=firstPattern ? look.outfit : undefined;
   const brooch=look?.trim && look.trim.pattern>=firstPattern ? look.trim : undefined;
   // Remote looks already contain only the public, bounded proportions.
@@ -1311,7 +1317,9 @@ export function WildsExplorer({
   }, eyePoseRef ? -.4 : 0);
 
 
-  return (
+  // The frame callbacks above own movement, contact, breathing and gestures.
+  // An accepted step alone does not change any mesh, binding or material.
+  return useMemo(() => (
     <group name={sleeping ? "wilds-explorer-sleeping" : `wilds-explorer-${renderStyle}`} ref={root} scale={.82*anatomy.height}>
       <group name="hips" position={[0, 0.72, 0]} ref={hips}>
         <primitive object={trousers.mesh} />
@@ -1360,7 +1368,11 @@ export function WildsExplorer({
         <meshStandardMaterial vertexColors roughness={.51} metalness={.05} />
       </instancedMesh> : null}
     </group>
-  );
+  ), [sleeping, renderStyle, anatomy, trousers.mesh, shoes, calf, look, appearance, trouserColor,
+    torsoWidth, torsoDepth, jacket, clothTexture, torsoGeometry, readability.actorEmissive,
+    readability.motionScale, firstPerson, flightWings, panels, brooch, slim, remote, aerialPalette,
+    showMark, chestMark, sleeve, handLight, heldCreationEquipment, fruitGeometry, handGeometry,
+    handMaterial, onCall, faceGeometry, faceSurface.material, hair, hairTexture, finGeometry, opensInWater]);
 }
 
 export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null,
