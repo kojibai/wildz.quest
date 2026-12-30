@@ -1,9 +1,9 @@
 "use client";
 
 import { defaultContinuityDatabase } from "@/lib/receiz/wildz-active-identity";
+import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { lazy } from "react";
 import { observeReceizKai, prepareReceizKai } from "@receiz/sdk";
-import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
 
 // Begin the SDK's own shared preparation before the game modules execute.
 // Never await a remote observation here. The shell retains its normal
@@ -15,7 +15,7 @@ async function loadShell() {
     void defaultContinuityDatabase.prepare?.().catch(() => undefined);
     const kai = observeReceizKai();
     if (kai.status === "unavailable" && !kai.refreshing) void prepareReceizKai().catch(() => undefined);
-    await yieldWildzForeground();
+    await yieldOpeningPaint();
   }
   const { WildzApp } = await import(/* webpackMode: "eager" */ "./WildzApp");
   return { default: WildzApp };

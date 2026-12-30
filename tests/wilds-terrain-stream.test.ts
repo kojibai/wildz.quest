@@ -61,7 +61,7 @@ test("large farms retain exact 72-unit cutoff, tie order, space and resident ide
   }
 });
 
-test("quicker footwork tracks accepted travel with no extra movement ticks", () => {
+test("walking and running footfalls track accepted travel with no extra movement ticks", () => {
   for (const running of [false, true]) {
     const gait = createWildsExplorerGait();
     const pose = { stride: 0, weight: 0, footPlant: 0, moving: false, sway: 0 };
@@ -72,7 +72,7 @@ test("quicker footwork tracks accepted travel with no extra movement ticks", () 
       if (previous * pose.sway < 0) steps++;
       previous = pose.sway;
     }
-    assert.ok(running ? steps >= 19 && steps <= 21 : steps >= 14 && steps <= 15);
+    assert.equal(steps, running ? 20 : 10);
   }
 });
 

@@ -7,6 +7,7 @@ import { verifyCreatureHistoryCooperatively, resumeCreatureHistoryVerification }
 import type { CreatureHistoryChain } from "../play/creature-history-types";
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
 import { pinPlainProofData, isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
+import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
@@ -54,6 +55,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   let count = 0;
   const batch: Promise<string>[] = [];
   let started = performance.now();
+  let paintAt = started + 20;
   for (const card of inventory) {
     let pending = cardDigests.get(card);
     if (!pending) {
@@ -76,7 +78,14 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
       count += batch.length;
       batch.length = 0;
       if (count < inventory.length && performance.now() - started >= 4) {
-        await yieldWildzForeground();
+        // Scheduler continuations can keep winning over the loading screen
+        // for an entire Vault. Use an existing batch boundary to let it paint.
+        // All ordered bytes still have to match before any card is admitted.
+        if (pinForRestore && performance.now() >= paintAt && typeof document !== "undefined" &&
+            document.visibilityState === "visible") {
+          await yieldOpeningPaint();
+          paintAt = performance.now() + 20;
+        } else await yieldWildzForeground();
         started = performance.now();
       }
     }

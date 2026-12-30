@@ -9,7 +9,7 @@ import { createWildsKaiWeatherSample } from "../src/features/play/wilds-kai-wind
 import { buildWildsObstacleIndex } from "../src/features/play/wilds-terrain-obstacles";
 import { initialPlayState } from "../src/features/play/game-state";
 import { readWildsCrewCondition } from "../src/features/play/wilds-crew-policy";
-import { trailCharacter } from "../src/features/play/companion-presence";
+import { trailCharacter, trailFormation } from "../src/features/play/companion-presence";
 import { canWildsCrewTravel } from "../src/features/play/wilds-crew-physical-navigation";
 
 const card = initialPlayState.inventory[0]!;
@@ -74,7 +74,7 @@ test("mounted support follows the same body without reaction during pause, reduc
   field.weather=weather;
   let motionScale=1, dispatched=false;
   const mounted = mountFrameComponent("src/features/play/WildsWorldCanvas.tsx",["SupportCompanion"],{
-    createSupportPresence,writeSupportPresence,trailCharacter,readWildsCrewCondition,canWildsCrewTravel,
+    createSupportPresence,writeSupportPresence,trailCharacter,trailFormation,readWildsCrewCondition,canWildsCrewTravel,
     projectCardKaiAppearance:()=>({palette:{}}), projectWildsTraversalCapabilities:()=>({capabilities:[]}),
     useWildsReadability:()=>({motionScale}), performance:{now:()=>1600}, wildsFieldForScene:()=>field, recordWildsPassage,
     useCrewFollower:()=>({group:{current:actor},gait:{current:{speed:1}}}),WildsCreatureActor:"actor"

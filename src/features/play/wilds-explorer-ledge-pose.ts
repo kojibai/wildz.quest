@@ -1,5 +1,5 @@
 import { MathUtils, Matrix4, Quaternion, Vector3, type Group, type Mesh } from 'three';
-import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH } from './wilds-explorer-footing';
+import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_Y, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH } from './wilds-explorer-footing';
 import { WILDS_FOREARM_LENGTH, WILDS_UPPER_ARM_LENGTH } from './wilds-player-actions';
 import type { WildsLedgeTraversal } from './wilds-ledge-traversal';
 
@@ -9,7 +9,7 @@ const DOWN = new Vector3(0, -1, 0);
 const FORWARD_AXIS = new Vector3(0, 0, 1);
 const GRIP_SPACING = .189;
 const STANDING_HIPS_Y = .732;
-const STANDING_ANKLE_DROP = STANDING_HIPS_Y - .06 - WILDS_EXPLORER_BOOT_SOLE;
+const STANDING_ANKLE_DROP = STANDING_HIPS_Y + WILDS_EXPLORER_HIP_Y - WILDS_EXPLORER_BOOT_SOLE;
 // The skin side of the existing hand in the middle of the palm.
 const PALM_Y = -.049;
 const PALM_Z = .022;
@@ -72,7 +72,7 @@ export function writeWildsExplorerLedgePose(pose: LedgePose, ledge: WildsLedgeTr
   }
   if (stage > .62 && stage < .98) {
     const out = (ledge.actorX - ledge.x) * Math.sin(ledge.heading) + (ledge.actorZ - ledge.z) * Math.cos(ledge.heading);
-    const plantDrop = pose.hipY - .06 - WILDS_EXPLORER_BOOT_SOLE + (ledge.worldY - ledge.y) / scale;
+    const plantDrop = pose.hipY + WILDS_EXPLORER_HIP_Y - WILDS_EXPLORER_BOOT_SOLE + (ledge.worldY - ledge.y) / scale;
     const plantReach = (out + .24) / scale;
     const legLength = WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN;
     const reachable = 1 - MathUtils.smoothstep(Math.hypot(plantDrop, plantReach), legLength - .015, legLength + .045);

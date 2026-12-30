@@ -308,3 +308,23 @@ test("near and distant explorer noses have symmetric wings and recessed nostrils
     geometry.dispose();
   }
 });
+
+test("the visible trouser fork follows the raised hip socket with unchanged standing leg reach", async () => {
+  const {WILDS_EXPLORER_HIP_Y, WILDS_EXPLORER_THIGH, WILDS_EXPLORER_SHIN} =
+    await import("../src/features/play/wilds-explorer-footing");
+  assert.equal(WILDS_EXPLORER_HIP_Y, 0);
+  assert.ok(Math.abs(WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN - WILDS_EXPLORER_HIP_Y - .72) < 1e-8);
+  for (const slim of [false, true]) {
+    const rig = createWildsExplorerTrousers(slim);
+    assert.equal(rig.left.position.y, WILDS_EXPLORER_HIP_Y);
+    assert.equal(rig.right.position.y, WILDS_EXPLORER_HIP_Y);
+    const vertices = rig.mesh.geometry.getAttribute("position");
+    let fork = Infinity;
+    for (let i=0; i<vertices.count; i++) {
+      if (Math.abs(vertices.getX(i)) < 1e-6) fork = Math.min(fork, vertices.getY(i));
+    }
+    assert.ok(fork < WILDS_EXPLORER_HIP_Y && fork > WILDS_EXPLORER_HIP_Y - .1);
+    rig.mesh.skeleton.dispose();
+    rig.material.dispose();
+  }
+});

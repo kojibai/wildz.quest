@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { createWildsEnvironmentResponse, wildsAmbientResponse, writeWildsExplorerDisturbance } from "../src/features/play/wilds-environment-response";
-import { wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "../src/features/play/wilds-explorer-footing";
+import { WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "../src/features/play/wilds-explorer-footing";
 import { createWildsWaterSurface } from "../src/features/play/wilds-water-surface";
 
 test("wildlife responds within its own medium, quietly at rest, with no wake from deep dives or reduced motion", () => {
@@ -54,8 +54,10 @@ test("front and rear ankle heights follow the admitted grade within reach, with 
   assert.equal(wildsSlopingAnkleDrop(.59, .2, 0), .59);
   assert.ok(wildsSlopingAnkleDrop(.59, .2, .3) < .59);
   const downhill = wildsSlopingAnkleDrop(.59, -.2, .3);
+  const limit = wildsSlopingAnkleDrop(.69, -.2, .3);
+  assert.ok(Math.abs(Math.hypot(limit,.2) - (WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN - .001)) < 1e-8);
   assert.ok(downhill > .59);
-  assert.ok(Math.hypot(downhill,.2) <= .66);
+  assert.ok(Math.hypot(downhill,.2) <= WILDS_EXPLORER_SHIN + WILDS_EXPLORER_THIGH);
   const tilt = wildsPlantedLegTilt(.03, .04, .59, -1);
   assert.ok(Math.abs(.03 + Math.tan(tilt + .04) * .59) < .00001);
   assert.ok(Math.abs(wildsPlantedLegTilt(.03, .04, .59, 1)) < Math.abs(tilt));

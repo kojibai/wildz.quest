@@ -10,6 +10,15 @@ export type TrailCharacter = Omit<ReturnType<typeof trailCharacter>, "level" | "
   level?: number; rank?: number; cadence?: number; attentionSpan?:number;
 };
 
+// Body centres in world metres. Leave room for the lead step even when
+// moving toward the explorer. The traffic solver can tuck in at a doorway.
+export const trailFormation = {
+  active: { offsetX: -1.62, offsetZ: .6 },
+  careful: { offsetX: -1.36, offsetZ: .6 },
+  right: { offsetX: 1.48, offsetZ: .86 },
+  rear: { offsetX: 2.12, offsetZ: 1.84 }
+};
+
 /** Only the currently admitted, carried projection. No revision walk or network. */
 export function trailCharacter(asset: PortableCardAsset, condition: AdventureCardCondition) {
   const history = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : undefined;
@@ -35,7 +44,7 @@ export function trailCharacter(asset: PortableCardAsset, condition: AdventureCar
     temperament, quiet, curious, wins, losses, injuries, healing, tired, bond, confidence,
     healed: history?.scars.length ?? 0,
     attentionSpan,
-    side: careful ? -.85 : -1.08,
+    side: careful ? trailFormation.careful.offsetX : trailFormation.active.offsetX,
     lead: careful ? 0 : (curious ? .16 : .04) + stride*.08 + confidence*.08
   };
 }

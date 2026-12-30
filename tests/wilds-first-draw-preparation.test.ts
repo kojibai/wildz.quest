@@ -291,3 +291,23 @@ test("a null driver response leaves the ordinary first draw in control without r
   assert.deepEqual(f.outcomes, [false]);
   assert.equal(f.tasks.length, 0);
 });
+
+test("an indefinitely pending GPU probe hands off once to the normal draw without claiming success", () => {
+  const f = fixture();
+  let now = 3000;
+  const stop = preparation.prepareWildsFirstDraw(f.renderer as unknown as WebGLRenderer,
+    new Scene(), new Camera(), run => {
+      f.tasks.push({ run, cancelled: false });
+      return () => {};
+    }, linked => f.outcomes.push(linked), () => now);
+  f.renderer.compile = () => {};
+  f.runNext();
+  now += 1999;
+  f.runNext();
+  assert.deepEqual(f.outcomes, []);
+  now++;
+  f.runNext();
+  assert.deepEqual(f.outcomes, [false]);
+  assert.equal(f.tasks.length, 0);
+  stop();
+});

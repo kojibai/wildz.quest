@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sampleAfterPaint, scheduleAfterPaint } from "../src/features/play/schedule-after-paint";
+import { sampleAfterPaint, scheduleAfterPaint, yieldOpeningPaint } from "../src/features/play/schedule-after-paint";
 
 function clock() {
   let frame: FrameRequestCallback | undefined;
@@ -55,4 +55,31 @@ test("ambient sampling coalesces late ticks and cancelling on hide drops callbac
   tick(); runtime.frame(); stop(); runtime.task();
   assert.equal(tick, undefined);
   assert.equal(samples, 1);
+});
+
+test("large opening imports give the loader a paint and can continue when frames stop", async () => {
+  for (const paint of [true, false]) {
+    const frames = clock();
+    const tasks = new Map<number, () => void>();
+    const runtime = {
+      ...frames, document: { visibilityState: "visible" as const },
+      setTimeout(callback: () => void, delay: number) { tasks.set(delay, callback); return delay; },
+      clearTimeout(id: number) { tasks.delete(id); }
+    };
+    let resumed = false;
+    const opening = yieldOpeningPaint(runtime).then(() => { resumed = true; });
+    if (paint) frames.frame();
+    await Promise.resolve();
+    assert.equal(resumed, false);
+    const delay = paint ? 0 : 32;
+    const run = tasks.get(delay)!;
+    tasks.delete(delay);
+    run();
+    await opening;
+    frames.frame();
+    assert.equal(tasks.size, 0);
+    assert.ok(resumed);
+    await yieldOpeningPaint({ ...runtime, document: { visibilityState: "hidden" } });
+    assert.equal(tasks.size, 0);
+  }
 });

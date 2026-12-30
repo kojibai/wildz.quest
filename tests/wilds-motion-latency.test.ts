@@ -26,7 +26,7 @@ import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometr
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
 import { wildsStrideResponse, createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
-import { createWildsStance, writeWildsExplorerFoot, writeWildsStopPose } from '../src/features/play/wilds-explorer-footing';
+import { createWildsStance, WILDS_EXPLORER_HIP_Y, WILDS_EXPLORER_BOOT_SOLE, writeWildsExplorerFoot, writeWildsStopPose } from '../src/features/play/wilds-explorer-footing';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
@@ -39,9 +39,10 @@ import * as weather from '../src/features/play/wilds-kai-wind';
 
 test('the swinging knee flexes most as the boot passes the planted leg', () => {
   const clearance = .119;
+  const standingDrop = .732 + WILDS_EXPLORER_HIP_Y - WILDS_EXPLORER_BOOT_SOLE;
   const kneeAt = (sway: number, side: -1 | 1) => {
     const knee = new THREE.Euler();
-    writeWildsExplorerFoot(new THREE.Euler(), knee, new THREE.Euler(), .63 - wildsWalkingFootLift(sway, side, clearance), 0);
+    writeWildsExplorerFoot(new THREE.Euler(), knee, new THREE.Euler(), standingDrop - wildsWalkingFootLift(sway, side, clearance), 0);
     return knee.x;
   };
   assert.equal(wildsWalkingFootLift(-1, -1, clearance), clearance);

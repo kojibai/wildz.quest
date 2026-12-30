@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_THIGH } from './wilds-explorer-footing';
+import { WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_HIP_Y as HIP_Y, WILDS_EXPLORER_THIGH } from './wilds-explorer-footing';
 
 const SIDES = 20;
-const HIP_Y = -.06;
+const SADDLE_Y = HIP_Y - .038;
 const BIND_WAIST_Y = .20;
 const sharedGeometry = new Map<boolean, THREE.BufferGeometry>();
 export function wildsExplorerWaist(slim: boolean) {
@@ -37,9 +37,9 @@ function geometryFor(slim: boolean) {
   const rings = [
     { y: .218, x: waist, front, back, weight: 1 },
     { y: .151, x: waist * 1.012, front: .094, back: .095, weight: .93 },
-    { y: .064, x: .178, front: .104, back: .131, weight: .24 },
-    { y: -.025, x: .206, front: .107, back: .145, weight: 0 },
-    { y: -.092, x: .203, front: .093, back: .131, weight: 0 }
+    { y: .096, x: .178, front: .104, back: .131, weight: .24 },
+    { y: .028, x: .206, front: .107, back: .145, weight: 0 },
+    { y: SADDLE_Y, x: .203, front: .093, back: .131, weight: 0 }
   ].map((row, ring) => Array.from({ length: SIDES }, (_, i) => {
     const angle = i * 2 * Math.PI / SIDES - Math.PI / 2;
     const x = row.x * Math.cos(angle);
@@ -57,7 +57,7 @@ function geometryFor(slim: boolean) {
     if (!i) return saddle[0]!;
     if (i === half) return saddle[half]!;
     const t = i / half;
-    return vertex(0, -.092 - Math.sin(t * Math.PI) * .083, -.093 + t * .207, .5, 0, 0);
+    return vertex(0, SADDLE_Y - Math.sin(t * Math.PI) * .056, -.093 + t * .207, .5, 0, 0);
   });
 
   for (const side of [1, -1]) {
@@ -65,8 +65,8 @@ function geometryFor(slim: boolean) {
     const outer = Array.from({ length: half + 1 }, (_, i) => saddle[(first + i) % SIDES]!);
     const inner = side > 0 ? [...crotch].reverse() : crotch;
     const thighRows = [
-      { y: -.160, x: .090, z: .090, weight: .78 },
-      { y: -.224, x: .087, z: .085, weight: 1 },
+      { y: -.115, x: .090, z: .090, weight: .78 },
+      { y: -.205, x: .087, z: .085, weight: 1 },
       { y: -.294, x: .080, z: .078, weight: 1 },
       { y: HIP_Y - WILDS_EXPLORER_THIGH - .019, x: .064, z: .065, weight: 1 }
     ];

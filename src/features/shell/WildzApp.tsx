@@ -16,7 +16,7 @@ import { observeWildsKaiUPulse } from "../play/wilds-kai-runtime";
 import {createWildzCreationLibrary} from "@/lib/receiz/wildz-creation-library";
 import {featuredChanged,readFeaturedPrints} from "../profile/featured-prints";
 import {defaultContinuityDatabase} from "@/lib/receiz/wildz-active-identity";
-import { scheduleAfterPaint } from "../play/schedule-after-paint";
+import { scheduleAfterPaint, yieldOpeningPaint } from "../play/schedule-after-paint";
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { audioSilenceChanged } from "../play/wildz-soundtrack";
@@ -31,7 +31,6 @@ import { WildzMarketSheet } from "@/features/market/WildzMarketSheet";
 import type { WildzMarketServiceV128 } from "@/features/market/wildz-market-service-v128";
 import {createWildzMarketPublicBrowseService} from "@/features/market/wildz-market-public-browse";
 import { createPrewarmedPanel } from "@/features/play/prewarmed-panel";
-import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
 // React can suspend a movement commit behind stylesheet links added by
 // optional panel warmup. Ship their small CSS modules with the shell instead.
 import "../play/WildsCrewPanel.module.css";
@@ -137,7 +136,7 @@ const campaign = createPrewarmedPanel(async () => {
   // The campaign also imports the renderer. Give its module graph a
   // separate task instead of evaluating both in one blocking stack.
   await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
-  await yieldWildzForeground();
+  await yieldOpeningPaint();
   return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
 });
 const PlayCampaign = campaign.Panel;

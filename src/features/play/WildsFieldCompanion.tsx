@@ -440,16 +440,21 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
           voice.current?.abort();
           setLine(null);
           offerLight();
-        }}>Light up</button>}{offer && <button type="button" className={styles.track}
+        }}>Light up</button>}{offer && <button type="button" className={`${styles.track} ${styles.trailAction}`}
         aria-label={`Track ${route.label} with ${label}`}
-        onPointerDown={event=>event.stopPropagation()}
+        onPointerDown={event=>{
+          event.stopPropagation();
+          if (event.isPrimary && event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+        }}
         onClick={event=>{
           event.stopPropagation();
           if (!active || !field.track || performance.now() >= motion.end) return;
-          const site = trails(state.player).find(item=>item.key===route.companionSite);
+          // The discovery search radius applies when offering a trail. A
+          // moving player can cross that radius before lifting their thumb.
+          // Revalidate the same entrance in the current admitted scene.
+          const site = runtime.sites.find(item=>item.key===route.companionSite);
           const local = projectWorldPoint(route,state.player.origin);
           if (!site || !local || known.has(site.key) || Math.abs(site.entrance.x-local.x)>.000001 || Math.abs(site.entrance.z-local.z)>.000001 ||
-              Math.hypot(local.x-state.player.x,local.z-state.player.z)>32 ||
               !projectWildsDiscoveryAccess(site,field.capabilities).ready) return;
           memory.suggestedSite = route.companionSite;
           field.track(route);

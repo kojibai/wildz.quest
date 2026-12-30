@@ -7,22 +7,17 @@ export function normalizeWildsMovementMode(value: unknown): WildsMovementMode {
   return value === "run" ? "run" : "walk";
 }
 
-// Keep the authored ratio of travel per input to travel per full animation
-// cycle. A .82 rig reaching .255 forward and back covers .418 m per
-// walking footfall. Running also has a flight phase between contacts.
-function footPace(cycle: number, authoredStep: number, authoredCycle: number) {
-  const step = cycle * (authoredStep / authoredCycle);
-  return {cycle, step, fullWeight: step * (.23 / authoredStep)};
-}
+// Input travels the same distance per 45 ms tick on existing maps.
+// Changing the visual cycle changes footfall spacing only.
 export const WILDS_FOOT_PACE = {
-  walk: footPace(.84, .42, 5.8),
-  run: footPace(1.6, .525, 5.2)
+  walk: { cycle: 1.2, step: .84 * (.42 / 5.8), fullWeight: .84 * (.23 / 5.8) },
+  run: { cycle: 1.6, step: 1.6 * (.525 / 5.2), fullWeight: 1.6 * (.23 / 5.2) }
 } as const;
 
 // Fractions of the usable pad radius. Keep a precise approach near the
 // centre, then blend from the authored walk through a jog to the full run.
 export const WILDS_PAD_WALK = .25;
-export const WILDS_PAD_SPRINT_STEP = 15 * .44704 * WILDS_MOVEMENT_REPEAT_MS / 1000;
+export const WILDS_PAD_SPRINT_STEP = 18 * .44704 * WILDS_MOVEMENT_REPEAT_MS / 1000;
 export function padFootDistance(radius: number, elapsedMs: number, mode: WildsMovementMode) {
   if (!Number.isFinite(radius) || !Number.isFinite(elapsedMs) || radius < .08 || elapsedMs <= 0) return 0;
   const walk = WILDS_FOOT_PACE.walk.step;

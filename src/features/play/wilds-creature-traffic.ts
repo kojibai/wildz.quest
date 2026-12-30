@@ -11,7 +11,7 @@ import { sameOrigin, type WorldPoint } from "./wilds-world-frame";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
-type Walk = { x:number; z:number; movingUntil:number; passing:boolean; opening?:ReturnType<typeof crossedCreationOpening> };
+type Walk = { x:number; z:number; movingUntil:number; passing:boolean; edge?:{ux:number;uz:number;remaining:number}; opening?:ReturnType<typeof crossedCreationOpening> };
 type Roam = Readonly<{heading:number;speed:number}>;
 type Detour = {x:number; z:number; heading:number; distance:number; retry:number; moving:boolean};
 type Body = Point & { constrained?: boolean; detour?: Detour; slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
@@ -166,7 +166,14 @@ export function createCreatureTraffic() {
             if (floor - ty > Math.hypot(tx - goal.x, tz - goal.z) * .4) return false;
             ty = floor;
           }
-          if (top>ty+radius*.4 || (!placing && ty-y>1.2)) return false;
+          if (top>ty+radius*.4) {
+            // A continuous grade rises in proportion to the footprint.
+            // A cliff either rises all at once or misses the inner sample.
+            if (preview || top>ty+radius*.75) return false;
+            const inner=wildsMountainFootprintTop(runtime,space,tx,tz,radius*.5);
+            if (!Number.isFinite(inner) || Math.abs(2*inner-top-ty)>radius*.1) return false;
+          }
+          if (!placing && ty-y>1.2) return false;
         }
       }
       if (navigation && (nearBuilding || hasNearbyCreationSolid(navigation,space,sx,sz) ||
@@ -362,8 +369,9 @@ export function createCreatureTraffic() {
     }
     const dx=goal.x-x,dz=goal.z-z,d2=dx*dx+dz*dz;
     const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18,walking && travel<1 ? travel+.08 : 0)) : dt*2.4;
-    if (d2<=reach*reach && (!fauna || Math.abs(goalY-y)<=.55) && clear(x,z,goal.x,goal.z,goalY)) {
+    if (d2<=reach*reach && ((!fauna && (fresh || !onRock)) || Math.abs(goalY-y)<=.55) && clear(x,z,goal.x,goal.z,goalY)) {
       settle(goal.x,goalY,goal.z); b.turned=false;
+      if (b.walk) b.walk.edge=undefined;
       return b;
     }
     // If the shoulder is occupied, settle beside the explorer instead of
@@ -402,7 +410,49 @@ export function createCreatureTraffic() {
     const distance=Math.sqrt(d2);
     const stride=Math.min(distance,leader ? Math.max(.06,dt*(walking ? 15 : 10)) : dt*1.8);
     let vx=dx/distance*stride,vz=dz/distance*stride;
-    if (!b.detour && step(x+vx,z+vz)) return b;
+    // A blocked shoulder on a ledge needs several consecutive strides
+    // along one edge. Re-aiming at the slot after each sidestep makes the
+    // next step undo the last one. Recheck each foothold against live bodies.
+    const walk = b.walk;
+    let turningEdge = false;
+    if (walk?.edge) {
+      const edge=walk.edge;
+      const ahead=Math.min(1, (radius*2+stride)/distance);
+      turningEdge = !!onRock && (edge.remaining>0 || !step(x+dx*ahead,z+dz*ahead,false,true) ||
+        !step(x+dx*ahead*.5,z+dz*ahead*.5,false,true));
+      if (turningEdge && edge.remaining>0 && step(x+edge.ux*stride,z+edge.uz*stride)) {
+        edge.remaining-=stride;
+        return b;
+      }
+      if (!onRock) walk.edge=undefined;
+    }
+    if (!turningEdge && !b.detour && step(x+vx,z+vz)) {
+      if (walk) walk.edge=undefined;
+      return b;
+    }
+    if (onRock && walk && !fresh && dt && !walk.opening &&
+        (walk.edge || Number.isFinite(wildsMountainFootprintTop(runtime,space,x+vx,z+vz,radius)))) {
+      const probe=Math.max(stride,Math.min(.4,radius));
+      const fx=walk.edge?.ux ?? dx/distance, fz=walk.edge?.uz ?? dz/distance;
+      let best=-Infinity, ux=0, uz=0;
+      if (turningEdge && step(x+fx*probe,z+fz*probe,false,true)) {
+        best=(fx*dx+fz*dz)/distance+.8;
+        ux=fx; uz=fz;
+      }
+      for (const [c,s] of turns) for (const sign of [1,-1]) {
+        const ax=fx*c-fz*s*sign, az=fz*c+fx*s*sign;
+        const alignment=walk.edge ? ax*walk.edge.ux+az*walk.edge.uz : 0;
+        const score=(ax*dx+az*dz)/distance+alignment*.8;
+        if (alignment<-.4 || score<=best || !step(x+ax*probe,z+az*probe,false,true) ||
+            !step(x+ax*probe*2,z+az*probe*2,false,true)) continue;
+        ux=ax; uz=az; best=score;
+      }
+      if (best!==-Infinity && step(x+ux*stride,z+uz*stride)) {
+        walk.edge={ux,uz,remaining:Math.max(.6,2*radius)-stride};
+        return b;
+      }
+      if (walk.edge) return b;
+    }
     if (fauna) {
       // Commit to a reachable stretch of ground instead of retrying a
       // blocked bearing every frame. Keep following the same contour until

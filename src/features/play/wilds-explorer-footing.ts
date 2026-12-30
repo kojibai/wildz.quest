@@ -1,5 +1,8 @@
 export const WILDS_EXPLORER_HIP_HALF_WIDTH = .12;
-export const WILDS_EXPLORER_THIGH = .32;
+// Joint and cloth share the pelvis origin. The extra thigh length
+// offsets the raised pivot, keeping the standing ankle at the same height.
+export const WILDS_EXPLORER_HIP_Y = 0;
+export const WILDS_EXPLORER_THIGH = .38;
 export const WILDS_EXPLORER_SHIN = .34;
 export const WILDS_EXPLORER_BOOT_SOLE = .61 * .07;
 

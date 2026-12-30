@@ -109,17 +109,17 @@ test("the sprint drives the knee, releases both boots and preserves accepted dis
     const dt = 1000/hz;
     for (let i=0;i<hz;i++) recordWildsExplorerStep(gait,WILDS_PAD_SPRINT_STEP*dt/45,i*dt,true,dt);
     assert.ok(Math.abs(gait.runMix-1.42)<1e-8);
-    assert.ok(Math.abs((gait.phase+gait.pending)%1-(15*.44704/3.8)%1)<1e-8);
+    assert.ok(Math.abs((gait.phase+gait.pending)%1-(18*.44704/4.52)%1)<1e-8);
     recordWildsExplorerStep(gait,WILDS_FOOT_PACE.walk.step*dt/45,1000,false,dt);
     assert.equal(gait.runMix,0);
   }
 });
 
-test("pad cadence grows gradually as the airborne reach lengthens, preserving the walk", () => {
+test("pad cadence and reach grow continuously from a relaxed walk to a sprint", () => {
   const {walk,run}=WILDS_FOOT_PACE;
   const stride={stride:0,footPlant:0,moving:false,weight:0,sway:0};
   let previousReach=0, previousCadence=0;
-  for (const step of [walk.step,(walk.step+run.step)/2,run.step,15*.44704*.045]) {
+  for (const step of [walk.step,(walk.step+run.step)/2,run.step,18*.44704*.045]) {
     const running=step>walk.step;
     const gait=createWildsExplorerGait();
     recordWildsExplorerStep(gait,step,0,running,45);
@@ -131,15 +131,34 @@ test("pad cadence grows gradually as the airborne reach lengthens, preserving th
     if (!running) {
       assert.equal(reach,wildsStrideReach(step,false));
       assert.equal(gait.cycle,walk.cycle);
-    } else {
-      // At center the planted ankle moves back at the same rate as the root advances.
-      gait.phase=.0001; gait.pending=0;
-      writeWildsExplorerGait(stride,gait,10);
-      const travel=wildsLegReach(stride.stride,gait,true,.82)*.82;
-      assert.ok(Math.abs(travel-gait.phase*gait.cycle)<1e-8);
+      assert.ok(cadence>134 && cadence<136);
+      assert.ok(reach * 2 * .82 > .56);
     }
+    // At center the planted ankle moves back at the same rate as the root advances.
+    gait.phase=.0001; gait.pending=0;
+    writeWildsExplorerGait(stride,gait,10);
+    const travel=wildsLegReach(stride.stride,gait,running,.82)*.82;
+    assert.ok(Math.abs(travel-gait.phase*gait.cycle)<1e-8);
     previousReach=reach;
     previousCadence=cadence;
   }
   assert.ok(previousReach>.4 && previousCadence>210);
+});
+
+test("sprint interpolation stays one display tick behind accepted travel across uneven frames", async () => {
+  const { wildsAirborneReach } = await import("../src/features/play/wilds-explorer-gait");
+  const gait = createWildsExplorerGait();
+  const speed = 18 * .44704 / 1000;
+  let now = 0;
+  for (const dt of [17, 33, 17, 21, 35, 19, 25, 20, 40, 17]) {
+    now += dt;
+    recordWildsExplorerStep(gait, speed * dt, now, true, dt);
+    assert.ok(Math.abs((gait.phase + gait.pending) * gait.cycle - speed * now) < 1e-8);
+    assert.ok(Math.abs(gait.pending * gait.cycle - speed * 1000 / 60) < 1e-8);
+  }
+  const reach = wildsLegReach(1, gait, true, .82);
+  assert.equal(wildsAirborneReach(reach, 0), reach);
+  assert.equal(wildsAirborneReach(-reach, 0), -reach);
+  const lead = wildsAirborneReach(reach, 1), rear = -wildsAirborneReach(-reach, 1);
+  assert.ok(lead < rear && rear < .55 && (lead + rear) * .82 > .82);
 });

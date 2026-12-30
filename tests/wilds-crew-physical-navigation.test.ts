@@ -539,3 +539,45 @@ test("the other moving shoulder is not a stationary obstruction several steps ah
     }
   }
 });
+
+test("open trail formation leaves room for a full lead step toward the explorer and for both pack mates", async () => {
+  const { trailFormation, writeTrailLead } = await import("../src/features/play/companion-presence");
+  const { active, careful, right, rear } = trailFormation;
+  const lead = { x: 0, z: 0 };
+  for (let i=0; i<120; i++) writeTrailLead(lead, -active.offsetX, -active.offsetZ,
+    Math.hypot(active.offsetX, active.offsetZ), .32);
+  assert.ok(Math.hypot(active.offsetX + lead.x, active.offsetZ + lead.z) > 1.38);
+  assert.ok(Math.hypot(careful.offsetX, careful.offsetZ) > 1.4);
+  assert.ok(Math.hypot(right.offsetX, right.offsetZ) > 1.5);
+  assert.ok(Math.hypot(right.offsetX - rear.offsetX, right.offsetZ - rear.offsetZ) > 1.1);
+});
+
+test("a companion follows the edge to a walkable descent instead of pacing at the lip", async () => {
+  const { createCreatureTraffic } = await import("../src/features/play/wilds-creature-traffic");
+  const { wildsSiteRuntimeGroundY } = await import("../src/features/play/wilds-site-runtime");
+  const space = "wildz.space.outer.v1";
+  // A tall ledge at z=0 tapers to ground at the two ends.
+  const ridge = { id:"shelf", siteKey:"mountain", spaceId:space as typeof space, center:{x:-2,y:5,z:0},
+    halfExtents:{x:2,y:5,z:4}, columns:2, rows:3,
+    nodes:[-4,0,4].flatMap(z=>[-4,0].map(x=>({x,z,baseY:0,topY:wildsTerrainElevation(x,z)+(z ? 0 : 2)}))) };
+  const shelf = prepareWildsSiteRuntime({...runtime.physical, mountainFields:[ridge], climbingLandmarks:[]});
+  const ground = (x:number,z:number) => ({x,z,y:wildsSiteRuntimeGroundY(shelf,space,x,z,wildsTerrainElevation(x,z))});
+  const traffic = createCreatureTraffic();
+  let p = ground(-1.1,0);
+  traffic.move("buddy",p,.45,1.2,0,shelf,space,undefined,ground(-2.7,0));
+  const goal = ground(1,0), leader = ground(2.62,-.6);
+  let reversals = 0, last = 0;
+  for (let i=1;i<=120;i++) {
+    const q = traffic.move("buddy",goal,.45,1.2,i*20,shelf,space,undefined,leader);
+    assert.ok(q);
+    assert.ok(Math.abs(q.y-p.y)<=.55, "no cliff drop");
+    assert.ok(Math.hypot(q.x-p.x,q.z-p.z)<=.45+1e-6,"no teleport");
+    if (Math.abs(q.z-p.z)>.01) {
+      if ((q.z-p.z)*last<0) reversals++;
+      last = q.z-p.z;
+    }
+    p = {...q};
+  }
+  assert.ok(reversals<=2, String(reversals)+" reversals on one shelf");
+  assert.ok(Math.hypot(p.x-goal.x,p.z-goal.z)<.01, JSON.stringify(p));
+});

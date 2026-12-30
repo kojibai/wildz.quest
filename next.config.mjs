@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workerDeploymentPlugin } from "./scripts/worker-deployment-plugin.mjs";
-import { groupGameEntryModules } from "./scripts/game-entry-chunks.mjs";
+import { compactGameScripts, groupGameEntryModules } from "./scripts/game-entry-chunks.mjs";
 import {isolateMarketValueWorker} from './scripts/market-value-worker-bundle.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -91,6 +91,7 @@ const nextConfig = {
     }));
     if (!isServer) {
       if (config.mode === "production") groupGameEntryModules(config.optimization?.splitChunks);
+      if (config.mode === "production") config.plugins.push(compactGameScripts());
       isolateMarketValueWorker(config.optimization?.splitChunks);
       config.module.rules.push({
         test: /[\\/]phonemizer[\\/]dist[\\/]phonemizer\.js$/,

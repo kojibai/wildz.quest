@@ -26,8 +26,8 @@ import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { wildsFlightArc, wildsRecoveryLift, wildsStrideResponse, wildsLegReach, writeWildsWingClearance, createWildsExplorerGait, recordWildsExplorerStep, wildsStepClearance, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
-import { createWildsStance, writeWildsStance, WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop, wildsSoleGap, wildsSeamTilt, wildsAnkleCorrection, wildsLandingApproach, type WildsFootSurface } from "./wilds-explorer-footing";
+import { wildsAirborneReach, wildsFlightArc, wildsRecoveryLift, wildsStrideResponse, wildsLegReach, writeWildsWingClearance, createWildsExplorerGait, recordWildsExplorerStep, wildsStepClearance, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
+import { createWildsStance, writeWildsStance, WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_HIP_Y, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsPelvisDrop, wildsSoleGap, wildsSeamTilt, wildsAnkleCorrection, wildsLandingApproach, type WildsFootSurface } from "./wilds-explorer-footing";
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from './wilds-explorer-trousers';
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds-explorer-swim-pose";
@@ -648,6 +648,13 @@ export function WildsExplorer({
     load.bounce = motion ? THREE.MathUtils.damp(load.bounce, remote ? Math.abs(legTravel) : sway * sway, 34, dt) : 0;
     const effort = walking && moving ? Math.min(1, runMix / 1.42) * motion * (1 - stance) * (1 - compression) : 0;
     const flightArc = effort ? wildsFlightArc(sway, effort) : 0;
+    // One continuous rise per push-off. Using the narrow toe-off window
+    // for the whole body made the hips dip twice as each leg straightened.
+    const runningRise = effort * (.070 * (1 - sway * sway) - .065);
+    // Lower the pelvis gradually into double support before the longer
+    // walking leg reaches its limit. Keep the run's flight curve intact.
+    const walkWeight = walking ? Math.max(0, 1 - runMix * 2) : 0;
+    const walkDrop = .034 * legTravel * legTravel * walkWeight;
     const armFreedom = (1 - stance * .52) * (1 - slide);
     const swing = load.armSwing * (.48 + .28 * runMix) * armFreedom;
     const forearmSwing = load.forearmSwing * (.42 + .21 * runMix) * armFreedom;
@@ -706,7 +713,7 @@ export function WildsExplorer({
     writeWildsExplorerOrientation(root.current.rotation, sleepPose?.heading ?? facing.current, nextPitch, gather ? 1 - Math.exp(-22 * dt) : turnBlend);
     root.current.position.x = sleepPose?.position[0] ?? 0;
     root.current.position.z = sleepPose?.position[2] ?? 0;
-    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : (load.bounce * .016 * (1 - effort) + flightArc * .065 - effort * .019) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
+    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : (load.bounce * .016 * (1 - effort) + runningRise - walkDrop) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
     if (wet) {
       swimPivot.set(0, .72, 0).applyEuler(root.current.rotation).multiplyScalar(root.current.scale.x * wet);
       root.current.position.sub(swimPivot);
@@ -730,7 +737,7 @@ export function WildsExplorer({
       // Banking the pitched root feeds roll back into the next frame's steering yaw.
       spine.current.rotation.y = grounded ? -load.armSwing * .20 * armFreedom - load.turn * .39 + toolDrive * .22 : swim.bank * wet + strokeTwist;
       spine.current.position.x = ledgePose ? 0 : counter * .020;
-      spine.current.position.y = ledgePose?.spineY ?? (.92 - launch * .064 - stop.sink * .86 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
+      spine.current.position.y = ledgePose?.spineY ?? (.92 + .012 * legTravel * legTravel * walkWeight - launch * .064 - stop.sink * .86 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
       spine.current.position.z = ledgePose?.spineZ ?? 0;
       spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (.055 + .07 * runMix) + braking * .105 - stop.sink * 1.55 - incline * .25 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) - .14 * launch
           : airborne ? motion * THREE.MathUtils.clamp(verticalVelocity * .035, -.12, .09) : 0);
@@ -770,7 +777,7 @@ export function WildsExplorer({
         rightBoot.current.rotation.x += .19 * (1 - ledgePose.crest);
       } else if (slide) {
         pose.reach = NaN;
-        const drop = hips.current.position.y - .06 - WILDS_EXPLORER_BOOT_SOLE;
+        const drop = hips.current.position.y + WILDS_EXPLORER_HIP_Y - WILDS_EXPLORER_BOOT_SOLE;
         writeWildsExplorerFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, drop, .43 * slide);
         writeWildsExplorerFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, drop, .23 * slide);
         leftBoot.current.rotation.x += .18 * slide;
@@ -806,13 +813,13 @@ export function WildsExplorer({
             contact.surface = groundSurfaceAt;
           }
         }
-        const hipY = hips.current.position.y - .06 + root.current.position.y / scale;
+        const hipY = hips.current.position.y + WILDS_EXPLORER_HIP_Y + root.current.position.y / scale;
         const rollHeight = WILDS_EXPLORER_HIP_HALF_WIDTH * Math.sin(hips.current.rotation.z);
         const reach = stop.stagger + wildsLegReach(legTravel, groundGait, running, scale) * (1 - stance * .5 - Math.abs(incline) * .24);
         const planted = !flightArc;
         writeWildsStance(support, x, z, floor, heading, scale, reach, sway, walking && moving && planted && !stanceTarget && !gather);
-        const leftReach = support.left, rightReach = support.right;
-        const extension = Math.max(Math.abs(leftReach), Math.abs(rightReach));
+        const leftReach = wildsAirborneReach(support.left, flightArc);
+        const rightReach = wildsAirborneReach(support.right, flightArc);
         const clearance = ((.106 + .054 * runMix) + Math.max(0, incline) * .07) * (1 - stance * .48);
         // Sway changes sign at double support. The new load-bearing boot
         // drives presentation only. Wildlife still hears actual travelled distance.
@@ -865,14 +872,16 @@ export function WildsExplorer({
           left = Math.max(0, left - air);
           right = Math.max(0, right - air);
         }
-        const lift = wildsStepClearance(sway, clearance, stop.lead, stop.lift);
+        // Keep the swinging toe clear until the heel reaches its landing.
+        const lift = wildsStepClearance(sway, clearance, stop.lead, stop.lift)
+          + .049 * sway * (1 - Math.abs(sway)) * walkWeight;
         // Let the heel follow through behind the hip while the opposite
         // knee drives forward. Release the tilt before the sole is loaded.
-        const airLift = .15 * flightArc;
+        const airLift = .068 * flightArc + .14 * Math.sqrt(flightArc * effort);
         const leftTrail = flightArc * Math.max(0, legTravel);
         const rightTrail = flightArc * Math.max(0, -legTravel);
-        const leftLift = Math.max(0, -lift) + airLift + .105 * leftTrail + (moving ? wildsRecoveryLift(-sway, -legTravel, effort) : 0);
-        const rightLift = Math.max(0, lift) + airLift + .105 * rightTrail + (moving ? wildsRecoveryLift(sway, legTravel, effort) : 0);
+        const leftLift = Math.max(0, -lift) + airLift + .158 * leftTrail + (moving ? wildsRecoveryLift(-sway, -legTravel, effort) : 0);
+        const rightLift = Math.max(0, lift) + airLift + .158 * rightTrail + (moving ? wildsRecoveryLift(sway, legTravel, effort) : 0);
         let leftTarget = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - left - leftLift;
         let rightTarget = hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - right - rightLift;
         const shift = hips.current.position.x;
@@ -884,7 +893,11 @@ export function WildsExplorer({
         // Recheck the posed sole there after pelvis and ankle rotation.
         const recheck = approaching || Math.abs(grade) > .45 || Math.abs(bank) > .24 || Math.abs(left - right) > .12;
         for (let pass = 0; pass < 3; pass++) {
-          settle = wildsPelvisDrop(leftTarget, rightTarget, extension);
+          // Each ankle has its own reach. The folded rear leg must never
+          // lower the pelvis as if the front foot were that far away.
+          settle = flightArc
+            ? Math.max(wildsPelvisDrop(leftTarget, leftTarget, leftReach), wildsPelvisDrop(rightTarget, rightTarget, rightReach))
+            : wildsPelvisDrop(leftTarget, rightTarget, Math.max(Math.abs(leftReach), Math.abs(rightReach)));
           hips.current.position.y = pelvisY - settle;
           const leftDrop = leftTarget - settle, rightDrop = rightTarget - settle;
           const changed = pose.leftReach !== leftReach || pose.rightReach !== rightReach || pose.reach !== reach || pose.sway !== sway || pose.running !== running || pose.grade !== grade;
@@ -935,7 +948,9 @@ export function WildsExplorer({
           if (!pass || l < -compressionY) leftTarget += wildsAnkleCorrection(l, compressionY, scale, leftLift, leftTarget, approaching);
           if (!pass || r < -compressionY) rightTarget += wildsAnkleCorrection(r, compressionY, scale, rightLift, rightTarget, approaching);
         }
-        if (spine.current) spine.current.position.y -= settle;
+        // Take up small leg-extension corrections through the waist. Keep
+        // the full pelvis and sole solution, including on split terrain.
+        if (spine.current) spine.current.position.y -= settle - effort * Math.min(.012, settle * .72);
       } else {
         pose.reach = NaN;
         leftBoot.current.rotation.x = swim.left.ankle * wet;
@@ -1391,7 +1406,7 @@ function wildsExplorerBootGeometry() {
 const Leg = memo(function Leg({ shoes, calf, boots, side, knee, shin, boot, trousers, rank=0 }: { shoes:THREE.BufferGeometry; calf?:THREE.BufferGeometry; boots: string; rank?:number; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; boot: React.RefObject<THREE.Group | null>; trousers: string }) {
   const leather = useWildsCharacterTexture("leather");
   return (
-    <group name={side < 0 ? "leftKnee" : "rightKnee"} position={[side * WILDS_EXPLORER_HIP_HALF_WIDTH, -0.06, 0]} ref={knee}>
+    <group name={side < 0 ? "leftKnee" : "rightKnee"} position={[side * WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_HIP_Y, 0]} ref={knee}>
       <group name={side < 0 ? "leftShin" : "rightShin"} position={[0, -WILDS_EXPLORER_THIGH, 0]} ref={shin}>
         <LimbSegment shape="calf" fabric={calf} color={trousers} length={0.35} radius={0.078} />
         <group name={side < 0 ? "leftBoot" : "rightBoot"} ref={boot} position={[0, -WILDS_EXPLORER_SHIN, 0]}>

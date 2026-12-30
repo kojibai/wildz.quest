@@ -7,16 +7,16 @@ import { presentWildsInputFrame } from "../src/features/play/wilds-first-frame";
 import { worldInputForKeyboardEvent } from "../src/features/play/world-keyboard-routing";
 import { yieldWildzForeground } from "../src/lib/performance/wildz-foreground-yield";
 
-test("accepted map travel matches physical footfalls without changing full-input cadence or the dead zone", () => {
+test("accepted map travel matches physical footfalls without changing ground speed or the dead zone", () => {
   const state = {...initialPlayState, player: {x:0,z:0}};
   for (const mode of ["walk","run"] as const) {
     const pace = WILDS_FOOT_PACE[mode];
-    const cadence = mode === "run" ? .525/5.2 : .42/5.8;
-    assert.equal(pace.cycle / 2, mode === "run" ? .8 : .42);
+    const distance = mode === "run" ? 1.6 * .525/5.2 : .84 * .42/5.8;
+    assert.equal(pace.cycle / 2, mode === "run" ? .8 : .6);
     for (const [x,z] of [[1,0],[1,1],[0,-1],[.6,.8],[.1,0],[.07,0]] as const) {
       const next = applyWildsInput(state,{type:"move-vector",mode,x,z,onFoot:true});
       const amount = Math.hypot(x,z);
-      const expected = amount < .08 ? 0 : Math.min(1, amount) * cadence * pace.cycle;
+      const expected = amount < .08 ? 0 : Math.min(1, amount) * distance;
       assert.ok(Math.abs(Math.hypot(next.player.x,next.player.z)-expected) < .000001);
     }
   }
@@ -87,7 +87,7 @@ test("analog foot travel is continuous and matches real distances on all heading
   const state = {...initialPlayState, player:{x:0,z:0}};
   const walk = WILDS_FOOT_PACE.walk.step / .045;
   const run = WILDS_FOOT_PACE.run.step / .045;
-  for (const [r,speed] of [[.07,0],[.25,walk],[.5,(walk+run)/2],[.75,run],[1,15*.44704],[1.5,15*.44704]]) {
+  for (const [r,speed] of [[.07,0],[.25,walk],[.5,(walk+run)/2],[.75,run],[1,18*.44704],[1.5,18*.44704]]) {
     for (const hz of [30,60,90,120,144]) for (const [dx,dz] of [[0,-1],[.6,.8],[-1,0]]) {
       const next = applyWildsInput(state,{type:"move-vector",mode:r>.25?"run":"walk",x:r*dx,z:r*dz,onFoot:true,padMs:1000/hz});
       // The world stores each axis to six decimal places.

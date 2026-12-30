@@ -126,6 +126,10 @@ export function prepareWildsFirstDraw(
     if (!extension) { finish(); return stop; }
     const context = renderer.getContext();
     const generation = renderer.info.programs;
+    // Some drivers keep returning pending even after the shader is usable.
+    // Bound only the optional probe, starting after the final submission.
+    // The normal renderer must still draw before revealing any controls.
+    let pollDeadline = Infinity;
     const check = () => {
       cancelScheduled = undefined;
       if (cancelled || finished) return;
@@ -133,6 +137,7 @@ export function prepareWildsFirstDraw(
         if (context.isContextLost() || renderer.info.programs !== generation) { finish(); return; }
         if (!pollLinks(renderer, context, extension.COMPLETION_STATUS_KHR, pending)) { finish(); return; }
         if (pending.length === 0) finish(true);
+        else if (now() >= pollDeadline) finish();
         else cancelScheduled = schedule(check);
       } catch { finish(); }
     };
@@ -183,7 +188,10 @@ export function prepareWildsFirstDraw(
         }
         // No draw is scheduled while the GPU is preparing. Submit now
         // instead of relying on the browser to flush on another frame.
-        if (pending.length) context.flush?.();
+        if (pending.length) {
+          context.flush?.();
+          pollDeadline = now() + 2000;
+        }
         check();
       } catch { finish(); }
     };

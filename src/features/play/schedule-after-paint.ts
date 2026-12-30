@@ -37,3 +37,21 @@ export function sampleAfterPaint(sample: () => void, period: number,
     cancelPaint?.();
   };
 }
+
+// scheduler.yield() can run both halves of a heavy import before Chrome
+// paints. Separate those imports on visible launches only. A tab hidden
+// after scheduling must still be able to continue without another frame.
+export function yieldOpeningPaint(runtime: PaintRuntime & {document: Pick<Document, "visibilityState">} | undefined =
+  typeof window === "undefined" ? undefined : window): Promise<void> {
+  if (!runtime || runtime.document.visibilityState !== "visible") return Promise.resolve();
+  return new Promise(resolve => {
+    const cancel = scheduleAfterPaint(() => {
+      runtime.clearTimeout(deadline);
+      resolve();
+    }, runtime);
+    const deadline = runtime.setTimeout(() => {
+      cancel();
+      resolve();
+    }, 32);
+  });
+}

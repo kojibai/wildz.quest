@@ -17,7 +17,7 @@ import { createSupportPresence, writeSupportPresence } from "./wilds-support-pre
 import { createTrailWeather, shelterGlance, trailWeatherAt } from "./wilds-fauna-weather";
 import { wildsEcologyView } from "./wilds-nearby-ecology";
 import { createTrailPause, writeTrailPause } from "./trail-pause";
-import { trailCharacter, trailCheckIn, trailOutlook, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
+import { trailFormation, trailCharacter, trailCheckIn, trailOutlook, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
 import { FlightWake, GroveVine, WildsAbilityWake } from "./WildsAbilityWake";
 import { WildsWalkingLights } from "./WildsWalkingLights";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
@@ -1830,7 +1830,7 @@ function ActiveCompanion({ companionLight, traffic, homeVisit, cover, asset, app
   const {expression, lookout} = useMemo(createLeaderExpression, [selectedAssetId, siteSpace.spaceId]);
   const field = useContext(FieldContext);
   const friend = groundedFollow && enabled && readability.motionScale && field?.enabled && !field.talking && !onCall ? character : undefined;
-  const { group, gait, targetFloor } = useCrewFollower({ friend, attention:presenceMotion?.attention, speech:expression, traffic, cover, bodyScale: .82, suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
+  const { group, gait, targetFloor } = useCrewFollower({ friend, attention:presenceMotion?.attention, speech:expression, traffic, cover, bodyScale: .82, suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? trailFormation.active.offsetX : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: groundedFollow ? trailFormation.active.offsetZ : .42, workSource: activeWorkSource });
   const anchor = useWildsCompanionAnchor();
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -2024,7 +2024,7 @@ function SupportCompanion({ traffic, presence, cover, suspended = false, world, 
   const travelerCanClimb = useMemo(() => {
     try { return Boolean(currentCondition && projectWildsTraversalCapabilities(card, currentCondition).capabilities.includes("climb")); } catch { return false; }
   }, [card, currentCondition]);
-  const { group, gait } = useCrewFollower({ traffic, cover, bodyScale: index === 0 ? .62 : .54, suspended, world, travelerCanClimb, partyCanClimb, assetId: card.id, proofDigest: card.proof.digest, crewTravelRuntime, crewRelocationKey, kaiUPulse, enabled, player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance.cadenceMs, seed, offsetX: index === 0 ? 1.05 : 1.62, offsetZ: index === 0 ? .72 : 1.34 });
+  const { group, gait } = useCrewFollower({ traffic, cover, bodyScale: index === 0 ? .62 : .54, suspended, world, travelerCanClimb, partyCanClimb, assetId: card.id, proofDigest: card.proof.digest, crewTravelRuntime, crewRelocationKey, kaiUPulse, enabled, player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance.cadenceMs, seed, ...(mode === "follow" ? (index === 0 ? trailFormation.right : trailFormation.rear) : { offsetX: index === 0 ? 1.05 : 1.62, offsetZ: index === 0 ? .72 : 1.34 }) });
   const character = useMemo(() => currentCondition ? trailCharacter(card,currentCondition) : undefined, [card,currentCondition]);
   const { motionScale } = useWildsReadability();
   const responsive = !!presence && !suspended && enabled && !!motionScale && mode === "follow" &&

@@ -59,3 +59,40 @@ test("startup sharing ignores fixture splits and preserves separate pages, lazy 
   assert.equal(key([...common, "lazy"]), null);
   assert.equal(key([...common, "wildz-market-value"]), null);
 });
+
+test("post-split opening scripts share exact public, async and worker consumers only", async () => {
+  const { compactGameScripts } = await import(pathToFileURL(resolve("scripts/game-entry-chunks.mjs")).href);
+  const page = (name:string) => ({name, isInitial:()=>true});
+  const game = [page("app/page"), page("app/market/page")];
+  const lazy = {name:"panel", isInitial:()=>false};
+  const chunk = (name:string, extras:typeof game = [], runtime="webpack", type="javascript/auto") => ({
+    name, groupsIterable:[...game,...extras], canBeInitial:()=>true, hasRuntime:()=>false, runtime, type
+  });
+  const original = chunk("original",[lazy]);
+  const fixture = chunk("fixture",[page("app/test-fixtures/bridge/page"),lazy]);
+  const separate = [
+    chunk("no-lazy"), chunk("different-lazy",[{...lazy}]),
+    chunk("worker",[lazy],"worker"), chunk("profile",[lazy,page("app/[username]/page")]),
+    chunk("styles",[lazy],"webpack","css/mini-extract"),
+    {...chunk("runtime",[lazy]), hasRuntime:()=>true}, chunk("entry",[lazy])
+  ];
+  const chunks = new Set([original,fixture,...separate]);
+  const merged: string[][] = [];
+  const namedChunks = new Map([...chunks].map(value=>[value.name,value]));
+  const compilation = {
+    namedChunks,
+    chunkGraph:{
+      getNumberOfEntryModules:(value:typeof original)=>Number(value.name==="entry"),
+      getChunkModulesIterable:(value:typeof original)=>[{type:value.type}],
+      canChunksBeIntegrated:()=>true,
+      integrateChunks:(a:typeof original,b:typeof original)=>merged.push([a.name,b.name])
+    },
+    hooks:{optimizeChunks:{tap:(_:unknown, fn:(input:typeof chunks)=>void)=>fn(chunks)}}
+  };
+  compactGameScripts().apply({hooks:{thisCompilation:{
+    tap:(_:unknown, fn:(input:typeof compilation)=>void)=>fn(compilation)
+  }}});
+  assert.deepEqual(merged,[["original","fixture"]]);
+  assert.deepEqual([...chunks],[original,...separate]);
+  assert.equal(namedChunks.has("fixture"),false);
+});

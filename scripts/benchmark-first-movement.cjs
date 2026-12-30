@@ -14,6 +14,10 @@ function report(results) {
   console.table([...new Set(results.map(run => run.mode))].map(mode => {
     const runs = results.filter(run => run.mode === mode);
     const gaps = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at < t.redraw).map(([, ms]) => ms));
+    // Exclude the React world mount after the snapshot is ready. This
+    // isolates repeated inventory batches on cold and offline restores.
+    const restoring = runs.flatMap(({t, frames}) => frames.filter(([at]) =>
+      at >= t[1] && at < t[3] && (mode === "cold" || mode === "offline")));
     const targetMs = mode === "offline" ? 400 : 650;
     const playable = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at >= t.world && at < t.world + 1000));
     return {
@@ -26,7 +30,8 @@ function report(results) {
       worstTouchMs: Math.max(...runs.map(({ t }) => t.redraw - t.touch)),
       over50: gaps.filter(ms => ms > 50).length, over100: gaps.filter(ms => ms > 100).length,
       worstGapMs: Math.max(...gaps), excessMs: gaps.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0),
-      playableOver50: playable.filter(([, ms]) => ms > 50).length
+      playableOver50: playable.filter(([, ms]) => ms > 50).length,
+      worstRestoreGapMs: restoring.length ? Math.max(...restoring.map(([, ms]) => ms)) : null
     };
   }));
 }
@@ -145,7 +150,7 @@ function measureOpening(receipt) {
   }, true);
 }
 
-async function sample(context, origin, mode, screenshot, fixedHold) {
+async function sample(context, origin, mode, screenshot, fixedHold, cellular) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -161,6 +166,13 @@ async function sample(context, origin, mode, screenshot, fixedHold) {
   });
   await page.addInitScript(measureOpening, visitor || noHead ? null : receipt);
   const session = await context.newCDPSession(page);
+  if (cellular && mode !== "offline") {
+    await session.send("Network.enable");
+    await session.send("Network.emulateNetworkConditions", {
+      offline: false, latency: 55, downloadThroughput: 2_000_000,
+      uploadThroughput: 1_000_000, connectionType: "cellular4g"
+    });
+  }
   await page.goto(origin, { waitUntil: "commit" });
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), mode === "offline");
   await page.waitForFunction(() => window.opening?.t.world);
@@ -225,7 +237,7 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head","--fixed-hold"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   assert.ok(!(visitor && noHead));
@@ -261,7 +273,7 @@ async function main() {
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
       for (const mode of noHead ? ["no-head"] : visitor ? ["visitor"] : ["new", "cold", "offline"]) {
-        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"));
+        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"));
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();
