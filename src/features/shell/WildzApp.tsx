@@ -137,7 +137,8 @@ const campaign = createPrewarmedPanel(async () => {
   // from registering the world components, using the same offline bundle.
   let start = performance.now();
   await import(/* webpackMode: "eager" */ "@react-three/fiber");
-  if (performance.now() - start >= 10) {
+  // Leave room for the owner read already in flight on an offline reopen.
+  if (performance.now() - start >= 6) {
     await yieldOpeningPaint();
     start = performance.now();
   }

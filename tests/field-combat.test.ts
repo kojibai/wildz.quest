@@ -266,3 +266,20 @@ test("a step and strike travel together once and replay from the accepted room s
     assert.ok(land(self===a?-1:1)>land(0));
   }
 });
+
+test("a quick hit, a chained cross and a standalone heavy load differently and release by contact", async () => {
+  const { strikeLoadFraction, strikeCompression } = await import("../src/features/play/timed-footwork");
+  for (const windup of [.13, .25, .32]) {
+    const light = strikeLoadFraction(windup, false, false);
+    const cross = strikeLoadFraction(windup, true, true);
+    const heavy = strikeLoadFraction(windup, true, false);
+    assert.ok(light < cross && cross < heavy);
+    for (const load of [light, cross, heavy]) {
+      assert.equal(strikeCompression(0, load), 0);
+      assert.equal(strikeCompression(load / 2, load), 1);
+      assert.equal(strikeCompression(load, load), 0);
+      assert.equal(strikeCompression(1, load), 0);
+      assert.ok(strikeCompression(load * .99, load) < .002);
+    }
+  }
+});

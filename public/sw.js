@@ -70,7 +70,7 @@ const WORLD_SURFACES = [
   "/images/market/forest-header.webp",
   "/brand/explorer-pack-badge.svg",
   "/brand/phi-network-rainbow.svg",
-  ...["forest-loam","limestone","cloth","leather","fur","scales"].map(name => "/textures/wilds-" + name + ".webp")
+  ...["forest-loam","limestone","cloth","leather","fur","scales","lantern"].map(name => "/textures/wilds-" + name + ".webp")
 ];
 const PUBLIC_DOCUMENT = /^\/(?:cards\/[^/]+|u\/[^/]+)\/?$/;
 // Bare public handles share the document policy with /u/ links. Keep

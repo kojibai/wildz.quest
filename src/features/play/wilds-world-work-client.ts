@@ -41,6 +41,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
   const performOnMain = async (work: WorkerWork, uncertain = false): Promise<unknown> => {
     // Yield once before hashing/replaying on the main realm; never dispatch a new command identity.
     await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (work.kind === "resource-region") return;
     if (work.kind === 'project') return projectWildsWorldOutboxCooperatively(work.base, work.actorId, work.entries);
     if (work.kind === 'prepare-persist') {
       const saved = uncertain ? await readExactWildsWorldOutboxEntry(work.entry, options.storage) : null;
@@ -124,6 +125,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
   const run = (work: WorkerWork): Promise<unknown> => {
     ensureWorker(false);
     if (!worker) {
+      if (work.kind === "resource-region") return Promise.resolve();
       const exact = cloneWildsWorldWorkerInput(work);
       return onMain(exact).then(value => prepareResult(exact, value));
     }
@@ -138,11 +140,19 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
       catch (cause) { pending.delete(id); clearTimeout(timer); reject(cause instanceof Error ? cause : new Error("wilds_world_worker_dispatch_failed")); }
     });
   };
-  return { run, close, warm: () => ensureWorker(true) };
+  const warmRegion = ({ x, z, origin }: import("./wilds-world-frame").WorldPoint) => {
+    if (pending.size) return;
+    ensureWorker(true);
+    if (worker) void run({ kind: "resource-region", position: { x, z, origin } }).catch(() => {
+      // Optional cache fill. The real action always resolves its own source.
+    });
+  };
+  return { run, close, warm: () => ensureWorker(true), warmRegion };
 }
 
 const client = createWildsWorldWorkerClient();
 export const warmWildsWorldWorker = client.warm;
+export const warmWildsResourceRegion = client.warmRegion;
 export const projectWildsWorldOutboxAsync = (base: WildsWorldProjection, actorId: string, entries: WildsWorldOutboxEntry[]) =>
   entries.length ? client.run({ kind: "project", base, actorId, entries }) as Promise<WildsWorldProjection> : Promise.resolve(base);
 export const prepareWildsWorldOutboxEntryAsync = (base: WildsWorldProjection, entry: WildsWorldOutboxEntry, anchorId?: string | null) =>

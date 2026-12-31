@@ -125,3 +125,20 @@ export function nearestSagaTrainer(
     .map((trainer) => ({ trainer, distance: trainerDistance(trainer, position) }))
     .sort((left, right) => left.distance - right.distance || left.trainer.id.localeCompare(right.trainer.id))[0] ?? null;
 }
+
+// A rematch changes tactics and roster, not the daily station. Only the field
+// presentation uses this anchor. Keep the actual settled opponent intact.
+export function projectResidentTrainers(saga: WildsSagaProjection, playerLevel: number,
+  trainers?: import("./wilds-world-state").WildsWorldProjection["trainers"]) {
+  return projectSagaTrainers({ saga, playerLevel, battleMemories: [] }).map(station => {
+    const live = trainers?.[station.id];
+    return live && live.id === station.id
+      ? { ...live as unknown as WildsTrainerProjection, position: station.position }
+      : station;
+  });
+}
+
+export function trainerRecognizes(memories: unknown, trainerId: string, owner?: string) {
+  return !!owner && Array.isArray(memories) && memories.some(memory =>
+    memory?.playerId === owner && memory.trainerId === trainerId && Number.isFinite(Date.parse(memory.settledAt)));
+}

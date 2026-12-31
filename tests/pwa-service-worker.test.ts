@@ -434,7 +434,7 @@ test("the arena and explorer retain each public surface offline without admittin
     if (offline) throw new Error("offline");
     return new Response(request.url,{headers:{"content-type":"image/webp"}});
   }});
-  const names = ["forest-loam","limestone","cloth","leather","fur","scales"];
+  const names = ["forest-loam","limestone","cloth","leather","fur","scales","lantern"];
   const load = (name:string) => worker.dispatchFetch({
     method:"GET",mode:"cors",url:"https://wildz.quest/textures/wilds-"+name+".webp"
   });

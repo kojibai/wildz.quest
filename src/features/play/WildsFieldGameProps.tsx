@@ -1,7 +1,42 @@
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { BufferGeometry, Float32BufferAttribute, SRGBColorSpace, Texture } from "three";
+import { loadWildsSurfaceImage } from "./wilds-surface-image";
+import { lanternTableLayout } from "./lantern-deck";
 import type { Mesh } from "three";
 import { writeTrailPace, type TrailRace, type FieldGameScene, type FieldPoint } from "./wilds-field-games";
+
+// The table, face-up hands and stock share one print sheet. Decode only
+// on visiting a table. The surface loader retains its image for GL restore.
+let print: Texture | undefined;
+function lanternTexture() {
+  if (print) return print;
+  const paper = document.createElement("canvas");
+  paper.width = paper.height = 1;
+  const ctx = paper.getContext("2d");
+  if (ctx) { ctx.fillStyle = "#fff8df"; ctx.fillRect(0,0,1,1); }
+  print = new Texture(paper);
+  print.colorSpace = SRGBColorSpace;
+  print.needsUpdate = true;
+  void loadWildsSurfaceImage("lantern", print);
+  return print;
+}
+
+function TableCards({hand, guestCards}: Pick<FieldGameScene,"hand" | "guestCards">) {
+  const geometry = useMemo(() => {
+    const {positions, uvs, indices} = lanternTableLayout(hand, guestCards);
+    const cards = new BufferGeometry();
+    cards.setAttribute("position", new Float32BufferAttribute(positions,3));
+    cards.setAttribute("uv", new Float32BufferAttribute(uvs,2));
+    cards.setIndex(indices);
+    cards.computeVertexNormals();
+    return cards;
+  }, [hand,guestCards]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry}>
+    <meshStandardMaterial map={lanternTexture()} roughness={.84} />
+  </mesh>;
+}
 
 function PaceLight({race, color}: {race: TrailRace; color:string}) {
   const light = useRef<Mesh>(null);
@@ -40,14 +75,7 @@ export function WildsFieldGameProps({game}: {game: FieldGameScene}) {
       </mesh>
       <mesh position={[-.45,.305,0]}><coneGeometry args={[.125,.09,6]}/><meshStandardMaterial color={color}/></mesh>
       <mesh position={[.43,.049,0]}><boxGeometry args={[.13,.09,.19]}/><meshStandardMaterial color="#e7c98d"/></mesh>
-      {hand && [hand.player,hand.dealer].map((row,r) => row.map((id,i) =>
-        <mesh key={id} position={[(i-(row.length-1)/2)*Math.min(.14,.57/row.length),.008+i*.002,r ? -.14 : .14]} rotation={[-Math.PI/2,0,(i-1)*.055]}>
-          <planeGeometry args={[.13,.19]}/><meshStandardMaterial color={r && i===1 && !hand.result ? color : "#fff8df"}/>
-        </mesh>))}
-      {game.guestCards?.map((id,i,row) =>
-        <mesh key={"guest"+id} position={[(i-(row.length-1)/2)*Math.min(.13,.54/row.length),.018+i*.002,hand ? .34 : .14]} rotation={[-Math.PI/2,0,(i-1)*.06]}>
-          <planeGeometry args={[.118,.17]}/><meshStandardMaterial color="#ffe1a6"/>
-        </mesh>)}
+      <TableCards hand={hand} guestCards={game.guestCards}/>
     </group>}
   </>;
 }

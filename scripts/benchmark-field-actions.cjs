@@ -21,6 +21,25 @@ async function run(browser, material, fixture, port) {
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(observeTravel);
     await page.addInitScript(measureOpening, readFileSync("tests/support/receiz-kai-receipt.json", "utf8"));
+    if (process.argv.includes("--trace-field")) await page.addInitScript(() => {
+      window.fieldTrace = [];
+      window.addEventListener("wildz:local-playtest-mark:v1", ({ detail }) => {
+        if (detail?.action?.startsWith("world-") && Number.isFinite(detail.durationMs)) {
+          window.fieldTrace.push({ at: performance.now(), phase: detail.action, ms: detail.durationMs });
+        }
+      });
+      if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) {
+        new PerformanceObserver(list => {
+          for (const frame of list.getEntries()) {
+            const scripts = frame.scripts.map(s => ({
+              file: s.sourceURL?.split("/").pop()?.split("?")[0], offset: s.sourceCharPosition,
+              invoker: s.invokerType, ms: s.duration
+            }));
+            window.fieldTrace.push({ at: frame.startTime, phase: "long-frame", ms: frame.duration, scripts });
+          }
+        }).observe({ type: "long-animation-frame" });
+      }
+    });
     const session = await context.newCDPSession(page);
     const button = name => page.getByRole("button", { name }).first();
     const pad = page.locator(".wildz-dpad");
@@ -106,6 +125,12 @@ async function run(browser, material, fixture, port) {
           over50: gaps.filter(ms => ms > 50).length, touch: t.redraw - t.touch, moved: !lost && opening.before !== after };
       });
       console.log(port, material, action, JSON.stringify(data));
+      if (process.argv.includes("--trace-field")) {
+        const trace = await page.evaluate(() => window.fieldTrace
+          .filter(item => item.at >= window.start || (item.phase === "long-frame" && item.at + item.ms >= window.start))
+          .map(item => ({ ...item, at: Math.round(item.at - window.press) })));
+        console.log("trace", port, material, action, JSON.stringify(trace));
+      }
       assert.ok(data.draws > 50, "expected sustained world draws during work and recovery");
       if (action !== "bond") assert.ok(Number.isFinite(data.creditMs) && Number.isFinite(data.pressToCreditMs),
         "satchel credit must appear after the gather press during the sample");

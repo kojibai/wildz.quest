@@ -359,7 +359,7 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline", "--interleave", "--reverse"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   const reopen = options.includes("--repeat-offline");
@@ -382,29 +382,44 @@ async function main() {
     const orders = builds.length === 3
       ? [[0,1,2], [2,1,0], [1,2,0], [0,2,1], [2,0,1], [1,0,2]]
       : builds.length === 2 ? [[0,1], [1,0]] : [[0]];
-    for (let i = 0; i < +count; i++) for (const index of orders[i % orders.length]) {
-      const { label: name, origin, results } = builds[index];
-      console.log(name, i + 1);
-      const context = await browser.newContext({
-        viewport: desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 },
-        isMobile: !desktop, hasTouch: true, deviceScaleFactor: desktop ? 1 : 2
-      });
-      await context.route("**/*", route => {
-        const url = new URL(route.request().url());
-        // Leave recovery unanswered for the life of this disposable page.
-        // The real joystick, player position and redraw must still progress.
-        if (noHead && url.pathname === "/api/kai/head") return;
-        if (visitor && url.origin === "https://receiz.com" && url.pathname === "/api/kai/head" &&
-          route.request().method() === "GET") return route.continue();
-        return url.origin === origin && !url.pathname.startsWith("/api/")
-          ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
-      });
+    const interleave = options.includes("--interleave");
+    if (interleave) assert.ok(reopen && builds.length === 2, "Interleave requires two builds and --repeat-offline");
+    for (let i = 0; i < +count; i++) {
+      const order = [...orders[i % orders.length]];
+      if (options.includes("--reverse")) order.reverse();
+      const profiles = new Map();
       // Repeated forward holds eventually reach a non-climbable slope.
       // Retrace the same path on alternate reopens. Each page must still
       // restore the previous coordinate and move with a single real press.
       const modes = noHead ? ["no-head"] : visitor ? ["visitor"] :
         ["new", "cold", ...Array(reopen ? 10 : 1).fill("offline")];
-      for (const [step, mode] of modes.entries()) {
+      // A long sequence can give one build a different thermal/load window.
+      // Alternate the launch order each step while keeping storage isolated.
+      const plan = interleave
+        ? modes.flatMap((_, step) => (step % 2 ? [...order].reverse() : order).map(index => [index, step]))
+        : order.flatMap(index => modes.map((_, step) => [index, step]));
+      for (const [index, step] of plan) {
+        const mode = modes[step];
+        const { label: name, origin, results } = builds[index];
+        if (!profiles.has(index)) {
+          console.log(name, i + 1);
+          const context = await browser.newContext({
+            viewport: desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 },
+            isMobile: !desktop, hasTouch: true, deviceScaleFactor: desktop ? 1 : 2
+          });
+          await context.route("**/*", route => {
+            const url = new URL(route.request().url());
+            // Leave recovery unanswered for the life of this disposable page.
+            // The real joystick, player position and redraw must still progress.
+            if (noHead && url.pathname === "/api/kai/head") return;
+            if (visitor && url.origin === "https://receiz.com" && url.pathname === "/api/kai/head" &&
+              route.request().method() === "GET") return route.continue();
+            return url.origin === origin && !url.pathname.startsWith("/api/")
+              ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
+          });
+          profiles.set(index, context);
+        }
+        const context = profiles.get(index);
         const direction = reopen && mode === "offline" && step % 2 === 0 ? -1 : 1;
         const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction);
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
@@ -425,8 +440,8 @@ async function main() {
           await session.send("Storage.clearDataForOrigin", { origin, storageTypes: "service_workers,cache_storage" });
           await empty.close();
         }
+        if (step === modes.length - 1) await context.close();
       }
-      await context.close();
     }
     for (const build of builds) {
       console.log(build.label);

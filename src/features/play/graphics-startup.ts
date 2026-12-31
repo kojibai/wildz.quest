@@ -56,9 +56,20 @@ export function createWorldRenderer(options: Options) {
   const canvas = options.canvas;
   const pending = !options.logarithmicDepthBuffer && typeof HTMLCanvasElement !== "undefined" &&
     canvas instanceof HTMLCanvasElement && canvas.isConnected && canvas.ownerDocument.visibilityState === "visible"
-    ? yieldOpeningPaint().then(() => {
+    ? yieldOpeningPaint().then(async () => {
       if (!canvas.isConnected) throw new DOMException("Canvas unmounted", "AbortError");
-      return construct(options);
+      const started = performance.now();
+      const renderer = await construct(options);
+      // Driver initialization and Fiber configuration can each fit a frame
+      // while their sum cannot. Share the same live renderer across the gap.
+      if (performance.now() - started >= 9) {
+        await yieldOpeningPaint();
+        if (!canvas.isConnected) {
+          renderer.dispose();
+          throw new DOMException("Canvas unmounted", "AbortError");
+        }
+      }
+      return renderer;
     })
     : construct(options);
   starting.set(options.canvas, pending);

@@ -14,7 +14,7 @@ I reviewed the [20 mechanics in the reference](https://github.com/luisMDev/game-
 | 6 | Synergy | Steering into a strike changes its drive. Leaning across it changes the arc. Both thumbs contribute to the resulting body movement. | Existing |
 | 7 | Counters | Dodging evades a committed hit, guarding reduces damage and a well-timed parry punishes commitment. Preserve independent recovery. | Existing |
 | 8 | One resource, two uses | A heavy strike and an evasive dash both consume energy. Spending it for damage leaves less for escape. | Existing |
-| 9 | Telegraph danger | Derive a shoulder load and weight shift from the attacker's existing start and impact ticks. Check readability from the side and behind. | Proposed animation review |
+| 9 | Telegraph danger | Torso rotation and weight shift follow the attack start and impact ticks. A cross uses less time to reset after the first hit. | Implemented, side and rear readability still needs a playtest |
 | 10 | Power spike | Focus builds up to three charges and a heavy strike consumes them. A longer visible exhale would signal the release. | Existing rule, proposed feedback |
 | 11 | Comeback | Make a late recovery visible when a runner erases a deficit. Keep every gate, distance and time unchanged. | Finish feedback |
 | 12 | Closing space | Use narrowing terrain on optional courses. A closing boundary around the open world would interfere with free exploration. | Course design only |
@@ -38,3 +38,9 @@ The next playtest I would run is a short route with a safe bend and a difficult 
 ## Local playtest
 
 In the Alderspan Manor browser fixture, a 4.376 s lap became the chase target. Retrying from the finish immediately started a fresh attempt at the same flags. A later chase finished in 4.652 s. It showed a 0.276 s deficit and identified 0.416 s lost between gates 3 and 4. The player had gained 0.140 s elsewhere. The test steered the actual movement pad and deliberately paused on that leg. These are local fixture results.
+
+## Field combat and table play
+
+The [motion check](../scripts/check-field-strike-motion.mjs) runs 60 simulation steps per second with actual Three.js groups. Quick and heavy hits land on ticks 10 and 21 in the test encounter. A quick hit followed by a cross lands on ticks 10 and 40. The check compares contacts and damage with reduced motion on and off. It also checks that rendering leaves combat state unchanged.
+
+[Returning trainers and Lantern 21](wildz-residents.md) use the same existing game rules. The new table print shows only public information. The next strategy test is whether a regular makes the same choice if the hidden cards are swapped.

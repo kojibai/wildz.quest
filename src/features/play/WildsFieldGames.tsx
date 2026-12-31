@@ -17,6 +17,7 @@ import type { WildsAudioCue } from "./wilds-audio";
 import { atFieldTable, dealLanternHand, fieldTableInView, handTotal, inShowcaseHall, passTrailGate, playingCard,
   playLanternHand, showcaseTable, startTrailRace, trailBest, trailFinish, trailGates, type FieldGameScene, type FieldTable,
   type LanternHand, type TrailRace } from "./wilds-field-games";
+import { lanternFace, lanternPrintPosition, LANTERN_BACK } from "./lantern-deck";
 import styles from "./WildsFieldGames.module.css";
 
 const courses = new Map(WILDS_BUILDING_SHOWCASES.map(b => [b.id,b.entrance] as const));
@@ -34,10 +35,15 @@ type Props = {
 };
 
 function Hand({cards, hidden = false}: {cards: readonly number[]; hidden?: boolean}) {
-  return <span className={styles.cards}>{cards.map((card,i) =>
-    hidden && i === 1 ? <b key={i} aria-label="Face down">✦</b> :
-    <b key={i} data-red={Math.floor(card/13)%2 === 1}>{playingCard(card)}</b>
-  )}</span>;
+  return <span className={styles.cards}>{cards.map((card,i) => {
+    const face = lanternFace(card, hidden && i === 1);
+    const label = face === LANTERN_BACK ? "Face down" : playingCard(face);
+    return <b key={i} role="img" aria-label={label} data-back={face === LANTERN_BACK}
+      data-red={Math.floor(face/13)%2 === 1}>
+      {face === LANTERN_BACK ? "✦" : label}
+      <i aria-hidden="true" style={{backgroundPosition: lanternPrintPosition(face)}}/>
+    </b>;
+  })}</span>;
 }
 
 function RaceClock({start}: {start: number}) {

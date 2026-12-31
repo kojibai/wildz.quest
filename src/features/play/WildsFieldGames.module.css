@@ -45,21 +45,39 @@
 .info, .hands > div { display: grid; gap: .22rem; }
 .info span { color: #d5ede1; }
 .hands { flex-basis: 100%; display: flex; justify-content: space-evenly; gap: .7rem; text-align: center; }
-.cards { display: flex; justify-content: center; flex-wrap: wrap; padding-left: .32rem; }
+.hands > div { min-width: 0; flex: 1; align-content: start; }
+.cards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding-left: .92rem;
+  row-gap: .16rem;
+}
 .cards b {
+  position: relative;
   display: grid;
-  place-items: start center;
-  margin-left: -.32rem;
-  min-width: 1.65rem;
-  min-height: 2.1rem;
-  padding: .14rem .18rem;
-  background: #fff8df;
+  place-items: center;
+  flex: 0 0 clamp(2.45rem, 12vw, 3.3rem);
+  aspect-ratio: 96 / 136;
+  margin-left: -.92rem;
+  background: #fff9e8;
   color: #122c28;
-  border: 1px solid #a7a88b;
-  border-radius: .31rem;
+  border-radius: .28rem;
+  box-shadow: -.07rem .08rem .15rem #00150e66, 0 .12rem .25rem #00150e44;
+}
+.cards i {
+  position: absolute;
+  inset: 0;
+  background-image: url("/textures/wilds-lantern.webp");
+  background-size: 800% 700%;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 .5px #60492c55;
 }
 .cards b[data-red="true"] { color: #a02536; }
-.cards b[aria-label] { background: #234c46; color: #ffd578; place-items: center; }
+.cards b[data-back="true"] { background: #234c46; color: #ffd578; }
+@media(max-height: 520px) {
+  .cards b { flex-basis: 2.35rem; }
+}
 /* Keep the finish readout clear of the right thumb on tall phones. */
 @media (orientation: portrait) {
   .strip[data-finished] { top: 54%; }

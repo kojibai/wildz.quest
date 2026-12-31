@@ -28,3 +28,17 @@ export function stepWeight(step: Footwork | undefined, tick: number) {
   const age = step ? tick - step.tick : -1;
   return age >= 0 && age < 12 ? Math.sin(Math.PI * (age + 1) / 13) : 0;
 }
+
+// Express the existing attack window as a fraction of start → impact.
+// A cross rotates out of the previous hit, with less time spent resetting.
+export function strikeLoadFraction(windup: number, heavy: boolean, cross: boolean) {
+  return heavy ? (cross ? .23 : .32) + windup * .6 : .14 + windup * .5;
+}
+
+// Ease into compression and release without snapping the torso at either end.
+export function strikeCompression(phase: number, load: number) {
+  if (phase <= 0 || phase >= load) return 0;
+  const t = phase / load;
+  const pulse = 4 * t * (1 - t);
+  return pulse * pulse;
+}

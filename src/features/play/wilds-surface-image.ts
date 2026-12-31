@@ -1,6 +1,6 @@
 import { TextureLoader, type Texture } from "three";
 
-type Surface = "limestone" | "cloth" | "leather" | "fur" | "scales";
+type Surface = "limestone" | "cloth" | "leather" | "fur" | "scales" | "lantern";
 
 /** Decode the same bundled, opaque WebPs outside the draw. WebGL ignores
  * unpack transforms for ImageBitmap, so apply the texture's Y orientation

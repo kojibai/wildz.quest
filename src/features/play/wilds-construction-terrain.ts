@@ -68,6 +68,14 @@ export function wildsConstructionTerrainSourceIsImmutable(world: WildsConstructi
     world?.consumedMaterialLots, world?.constructionComponents, world?.constructionMaterialContributions,
     world?.constructionWorkContributions, world?.buildingClearances].every(value => deeplyImmutable(value ?? emptyCollection));
 }
+// These are the three loops that can emit pads in the projector below.
+// Loose lots and contributions alone have no footing. Check every snapshot,
+// including mutable imports and the transition back to an empty landscape.
+export function hasConstructionTerrainInputs(world: WildsConstructionTerrainSource) {
+  return [world.creations, world.constructionComponents, world.buildingClearances]
+    .some(rows => rows && Object.keys(rows).length > 0);
+}
+
 /** Cheap render dependency only; the worker still verifies and projects the
  * exact admitted source. Frozen source collections share this token across
  * unrelated world updates; mutable sources include their snapshot identity. */

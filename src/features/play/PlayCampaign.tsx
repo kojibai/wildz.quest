@@ -57,8 +57,8 @@ import {creationWorldActorHead} from './creation/world-action';
 import {creationWorldSourceHead} from './creation/world-source';
 import {currentCreationEquipment,creationEquipmentProfile} from './creation/equipment';
 import {createWildsEquipmentControlState,clearWildsEquipmentControlState,type WildsEquipmentControls} from './wilds-equipment-controls';
-import {terrainPadsInFrame,wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
-import {projectWildsConstructionTerrainAsync,warmWildsWorldWorker} from './wilds-world-work-client';
+import {terrainPadsInFrame,hasConstructionTerrainInputs,wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
+import {projectWildsConstructionTerrainAsync,warmWildsResourceRegion,warmWildsWorldWorker} from './wilds-world-work-client';
 import {wildsBuildGroundPoint,sampleWildsBuildGround} from './wilds-build-ground';
 import {creationNodePoses} from './creation/projection';
 import {withWildsWorldCommandKai} from './wilds-world-authority';
@@ -235,7 +235,7 @@ import { projectWildsSaga } from "@/features/play/wilds-saga-director";
 import { projectMissionGraph, type WildsMissionContribution } from "@/features/play/wilds-saga-missions";
 import {
   projectCampaignOpponentFromTrainer,
-  projectSagaTrainers,
+  projectResidentTrainers,
   type WildsTrainerBattleMemory,
   type WildsTrainerProjection
 } from "@/features/play/wilds-saga-trainers";
@@ -2012,6 +2012,7 @@ function MountedCampaign({
     const warm=()=>{
       if (cancelled || warmed || document.hidden) return;
       warmed = true;
+      warmWildsResourceRegion(committedPlayerPose.current);
       warmMarketHeader();
       if (lazyMarket) void import('../market/wildz-market-warmup').then(({getWildzMarketWarmup}) => {
         if (!cancelled) return getWildzMarketWarmup(lazyMarket.service).prepareFirst();
@@ -2196,7 +2197,7 @@ function MountedCampaign({
       setTerrainView(previous => sameOrigin(previous.origin,terrainOrigin) && sameProofContents(previous.pads,pads)
         ? previous : {origin:terrainOrigin,pads});
     };
-    if (!world) { publish([]); return; }
+    if (!world || !hasConstructionTerrainInputs(world)) { publish([]); return; }
     void projectWildsConstructionTerrainAsync(world,terrainOrigin).then(publish).catch(error=>{
       if(!current)return;
       // The worker is an execution location only. If it is unavailable, project
@@ -2699,26 +2700,9 @@ function MountedCampaign({
     const sagaPrimaryProgress = sagaPrimaryNodes.reduce((total, node) => total + node.progress, 0);
     return { sagaMissions, sagaProgressPercent: sagaPrimaryTarget ? Math.round(sagaPrimaryProgress / sagaPrimaryTarget * 100) : 0 };
   }, [saga, sagaPlayer?.contributions, ownerReceizId]);
-  const sagaTrainers = useMemo(() => {
-    const worldTrainerValues = saga.chapter.trainers.flatMap(({ id }) => {
-      const trainer = livingWorld.snapshot?.trainers[id];
-      return trainer ? [trainer] : [];
-    });
-    const worldTrainerMemories = worldTrainerValues.flatMap((trainer) =>
-      Array.isArray(trainer.battleMemories) ? trainer.battleMemories as WildsTrainerBattleMemory[] : []
-    );
-    const projectedTrainers = projectSagaTrainers({
-      saga,
-      playerLevel: sagaPlayer?.trainerLevel ?? state.level,
-      battleMemories: worldTrainerMemories
-    });
-    const liveSagaTrainers = worldTrainerValues as unknown as WildsTrainerProjection[];
-    const liveSagaTrainerById = new Map(liveSagaTrainers.map((trainer) => [trainer.id, trainer]));
-    return projectedTrainers.map((projected) => {
-      const live = liveSagaTrainerById.get(projected.id);
-      return live ? { ...live, position: projected.position } : projected;
-    });
-  }, [saga, sagaPlayer?.trainerLevel, state.level, livingWorld.snapshot?.trainers]);
+  const sagaTrainers = useMemo(() => projectResidentTrainers(
+    saga, sagaPlayer?.trainerLevel ?? state.level, livingWorld.snapshot?.trainers
+  ), [saga, sagaPlayer?.trainerLevel, state.level, livingWorld.snapshot?.trainers]);
   const openTrainerEncounter = (trainer: WildsTrainerProjection, origin: "world" | "mission") => {
     const trainerActionAllowed = origin === "mission"
       ? modalOwner === "none" && worldOverlayState.panelKey === "mission"
