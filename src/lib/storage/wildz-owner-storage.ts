@@ -1,5 +1,5 @@
 import { exactHeldRow } from "../../features/play/wilds-held-archive";
-import { retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { retainedHistory, activityPrefixKey } from "../../features/play/wallet/wilds-activity-history";
 import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "../../features/play/immutable-proof-data";
 import type { WildzContinuityTransaction, WildzStoreName } from "./wildz-indexed-db";
 
@@ -55,28 +55,33 @@ function table(state:Fields,name:Section) {
   return name==="inventory" || name==="quarantinedInventory" || name==="actionHistory" ? state : state.ownedWorldAdditions as Fields;
 }
 
-// Stable physical pages of immutable actions. Appending travel changes only
-// the last page. A page's lifetime follows its first entry, with no global log.
+// The current action changes during travel. Isolate it from completed
+// pages so taking another step never rewrites its neighbors.
 const historyPages = new WeakMap<object,{entries:readonly unknown[]}>();
 const pageLists = new WeakMap<object,readonly object[]>();
 function pages(history:unknown[]) {
   const prior = pageLists.get(history);
   if (prior) return prior;
-  const result = [];
-  for (let start=0;start<history.length;start+=128) {
+  const prefix = activityPrefixKey(history);
+  const complete = Math.max(0, history.length - 1);
+  const previous = prefix && pageLists.get(prefix);
+  const result:object[] = previous ? previous.slice() : [];
+  for (let start = previous ? complete : 0; start < history.length;) {
     const first = history[start];
     if (!plain(first)) return;
+    const size = start === complete ? 1 : Math.min(128,complete - start);
     const held = historyPages.get(first);
-    if (held && held.entries.length===Math.min(128,history.length-start) &&
-        held.entries.every((entry,index)=>entry===history[start+index])) {
+    if (held && held.entries.length === size && held.entries.every((entry,index)=>entry===history[start+index])) {
       result.push(held);
     } else {
-      const entries = history.slice(start,start+128);
+      const entries = history.slice(start,start+size);
       const page = Object.freeze({entries:Object.freeze(entries)});
       if (entries.every(entry=>isDeeplyFrozenPlainProofData(entry))) historyPages.set(first,page);
       result.push(page);
     }
+    start += size;
   }
+  if (prefix && !previous) pageLists.set(prefix,result.slice(0,-1));
   if (retainedHistory(history)) pageLists.set(history,result);
   return result;
 }

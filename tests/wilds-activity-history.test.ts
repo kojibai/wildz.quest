@@ -54,3 +54,25 @@ test("coalesced travel preserves the preceding save and every earlier activity",
   assert.equal(moved.actionHistory[9999]!.uPulse, 10000);
   assert.match(moved.actionHistory[9999]!.detail, /^Moved to X /);
 });
+
+test("repeated travel carries only the last activity and never shares a modified prefix", async () => {
+  const {normalizeWildsActivityHistory,appendWildsActivity,sharedActivityCount,restoreActivityTail} =
+    await import("../src/features/play/wallet/wilds-activity-history");
+  const history = normalizeWildsActivityHistory(Array.from({length:10000},(_,i)=>({
+    kind:"activity",id:"act"+i,title:"Travel",detail:"step",authority:"local",uPulse:i
+  })));
+  let latest = history;
+  for (let i=0;i<12;i++) {
+    latest = appendWildsActivity(latest,{...latest.at(-1)!,uPulse:10000+i});
+    assert.equal(sharedActivityCount(history,latest),9999);
+  }
+  const recovered = restoreActivityTail(history,9999,structuredClone(latest.slice(-1)));
+  assert.deepEqual(recovered, latest);
+  assert.equal(sharedActivityCount(history,recovered),9999);
+  assert.equal(sharedActivityCount(recovered,recovered),10000);
+  const earlier = appendWildsActivity(latest,{...latest[8]!,detail:"updated"});
+  assert.equal(sharedActivityCount(history,earlier),8);
+  assert.equal(sharedActivityCount(history,structuredClone(history)),0);
+  assert.equal(history[8]!.detail,"step");
+  assert.equal(history.at(-1)!.uPulse,9999);
+});

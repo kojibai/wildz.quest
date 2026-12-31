@@ -1,4 +1,4 @@
-import { retainedActivity, retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { retainedActivity, retainedHistory, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
 import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
@@ -129,12 +129,8 @@ export function createWildzDurablePlayStateSaver(options: {
           const normalized = retainedHistory(history);
           const keepActions = Array.isArray(history) && history.length > 0 && (normalized || history.every(retainedActivity));
           if (keepActions) pending.actions = normalized ? history : history.slice();
-          let prefix = 0;
-          if (sameScope && lastVersion && Array.isArray(history)) {
-            if (history === lastHistory) prefix = history.length;
-            else while (prefix < history.length && lastHistory[prefix] === history[prefix] &&
-              (keepActions || retainedActivity(history[prefix]!))) prefix++;
-          }
+          const prefix = sameScope && lastVersion && Array.isArray(history)
+            ? sharedActivityCount(lastHistory, history) : 0;
           const body = { ...input, playState: { ...input.playState,
             ...(prefix ? {actionHistory:history.slice(prefix)} : {}),
             ...(reuseInventory || inventoryDelta ? { inventory: [] } : {}),

@@ -14,11 +14,16 @@ export type WildsActivityEntry = Readonly<{
 
 // Only reuse the exact immutable result of normalization. A copied or
 // changed row must pass the same field and duplicate checks as before.
-const normalizedHistories = new WeakSet<object>();
+// Only arrays created here share a prefix. The opaque key holds no player
+// data and never points back at a previous array or a superseded movement.
+const normalizedHistories = new WeakMap<object,object>();
+export function activityPrefixKey(history: object) {
+  return normalizedHistories.get(history);
+}
 export const retainedHistory = (history: unknown) => Array.isArray(history) && normalizedHistories.has(history);
-function retainHistory(entries: WildsActivityEntry[]) {
+function retainHistory(entries: WildsActivityEntry[], prefix: object = {}) {
   Object.freeze(entries);
-  normalizedHistories.add(entries);
+  normalizedHistories.set(entries,prefix);
   return entries;
 }
 const normalizedEntries = new WeakSet<object>();
@@ -52,14 +57,38 @@ export function normalizeWildsActivityHistory(value: unknown): WildsActivityEntr
 
 export function appendWildsActivity(history: readonly WildsActivityEntry[] | undefined, entry: WildsActivityEntry): WildsActivityEntry[] {
   if (!history || !retainedHistory(history)) return normalizeWildsActivityHistory([...(history ?? []), entry]);
-  const row = normalizeWildsActivityHistory([entry])[0];
+  const row = retainedActivity(entry) ? entry : normalizeWildsActivityHistory([entry])[0];
   if (!row) return history as WildsActivityEntry[];
   // Coalesced travel replaces the last entry. Keep insertion order for
   // duplicate events from other sources, without normalizing their neighbors.
   const at = history.at(-1)?.id === row.id ? history.length - 1 : history.findIndex(event => event.id === row.id);
   const result = [...history];
   result[at < 0 ? result.length : at] = row;
-  return retainedActivity(row) ? retainHistory(result) : result;
+  if (!retainedActivity(row)) return result;
+  return retainHistory(result, at >= 0 && at === history.length - 1 ? activityPrefixKey(history) : undefined);
+}
+
+// O(1) for repeated saves and coalesced travel, exact reference comparison
+// for independent immutable inputs. Mutable or deserialized rows never match.
+export function sharedActivityCount(previous: WildsActivityEntry[], next: WildsActivityEntry[]) {
+  const prefix = activityPrefixKey(previous);
+  if (prefix && prefix === activityPrefixKey(next)) {
+    return previous === next ? previous.length : Math.max(0,previous.length - 1);
+  }
+  let i = 0;
+  while (i < next.length && i < previous.length && previous[i] === next[i] && retainedActivity(next[i]!)) i++;
+  return i;
+}
+
+// Both workers validate the owner and base version before calling this.
+export function restoreActivityTail(previous: WildsActivityEntry[], count: number, tail: WildsActivityEntry[]) {
+  if (count === previous.length && tail.length === 0) return previous;
+  if (count === previous.length - 1 && tail.length === 1 && retainedHistory(previous)
+      && tail[0]?.id === previous[count]!.id) {
+    const row = normalizeWildsActivityHistory(tail)[0];
+    if (row) return appendWildsActivity(previous,row);
+  }
+  return normalizeWildsActivityHistory(previous.slice(0,count).concat(tail));
 }
 
 /** Retain each device's records and the newest version of coalesced travel. */

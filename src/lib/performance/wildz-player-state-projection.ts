@@ -1,4 +1,4 @@
-import { normalizeWildsActivityHistory } from "../../features/play/wallet/wilds-activity-history";
+import { restoreActivityTail } from "../../features/play/wallet/wilds-activity-history";
 import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
 import { admitWorkerCards } from "./wildz-worker-inventory";
@@ -65,8 +65,7 @@ export function createWildzPlayerProjection() {
     if (message.actionBase !== undefined || count !== 0) {
       if (!base || base.id !== message.actionBase || !Number.isSafeInteger(count) || count <= 0 ||
         count > base.history.length || !Array.isArray(actionHistory)) throw Error("wildz_player_projection_history_missing");
-      actionHistory = count === base.history.length && !actionHistory.length ? base.history
-        : normalizeWildsActivityHistory(base.history.slice(0,count).concat(actionHistory));
+      actionHistory = restoreActivityTail(base.history,count,actionHistory);
     }
     const playState = reuseArchive({...input.playState,actionHistory,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
     pinReceivedQuarantine(playState);

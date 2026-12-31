@@ -293,7 +293,9 @@ test("durable movement carries only the changed activity tail and never splices 
   assert.deepEqual(keys(),original);
   const next = normalizeWildsActivityHistory([...actions.slice(0,-1),{...actions.at(-1),uPulse:500,detail:"last move"}]);
   await save(next,1);
-  assert.equal(keys().filter(key=>!original.includes(key)).length,1);
+  const changed = dump("ownerBodies").filter(([key])=>!original.includes(key));
+  assert.equal(changed.length,1);
+  assert.deepEqual(changed[0]![1],{entries:[next.at(-1)]});
   await assert.rejects(process({...fake.messages.at(-1)!,actionBase:"old"}),/history_version|inventory_version/);
   saver.close();
   const recovered=await loadWildzRestoredOwnerState({database:createWildzContinuityDatabase({factory}),session});

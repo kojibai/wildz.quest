@@ -1,4 +1,4 @@
-import { retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { retainedHistory, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
 import type { StagePlayerRun } from "./wildz-player-runs";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { inventoryChanges } from "./wildz-inventory-delta";
@@ -146,11 +146,7 @@ export function createWildzPlayerStateSerializer(options: {
           }
           const history = input.playState?.actionHistory;
           const retained = retainedHistory(history);
-          let actionCount = 0;
-          if (base?.history && retained) {
-            if (base.history === history) actionCount = history.length;
-            else while (actionCount < history.length && base.history[actionCount] === history[actionCount]) actionCount++;
-          }
+          const actionCount = base?.history && retained ? sharedActivityCount(base.history,history) : 0;
           const playState = input.playState && {
             ...input.playState,
             ...(actionCount ? {actionHistory:history.slice(actionCount)} : {}),
