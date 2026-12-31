@@ -264,3 +264,38 @@ test("a second save avoids rechecking quarantined evidence and cannot activate a
   assert.deepEqual(reopened?.playState.quarantinedInventory,[quarantine]);
   assert.deepEqual(reopened?.playState.inventory,state.inventory);
 });
+
+test("durable movement carries only the changed activity tail and never splices a stale base",async()=>{
+  const {normalizeWildsActivityHistory} = await import("../src/features/play/wallet/wilds-activity-history");
+  const {createFakeIndexedDb} = await import("./support/fake-indexed-db");
+  const {createWildzContinuityDatabase} = await import("../src/lib/storage/wildz-indexed-db");
+  const {factory,dump}=createFakeIndexedDb();
+  const db = createWildzContinuityDatabase({factory});
+  const process = createWildzDurableSaveProcessor(db), fake = fakeWorker();
+  const saver = createWildzDurablePlayStateSaver({createWorker:()=>fake.worker});
+  const actions = normalizeWildsActivityHistory(Array.from({length:400},(_,i)=>({
+    id:"event-"+i,kind:"activity",authority:"local",uPulse:i,title:"Travel",detail:"position "+i
+  })));
+  const state = {...initial(),actionHistory:actions};
+  const save = async (history:typeof actions, count:number) => {
+    const pending = saver.save({session,playState:{...state,actionHistory:history}},async()=>{throw Error("unexpected fallback");});
+    const request = fake.messages.at(-1)!;
+    assert.equal(request.input.playState.actionHistory.length,count);
+    const result = await process(request);
+    assert.equal(result.playState.actionHistory.length,0);
+    fake.reply(result);
+    assert.deepEqual((await pending).actionHistory,history);
+  };
+  await save(actions,400);
+  const keys = ()=>dump("ownerBodies").map(([id])=>id);
+  const original = keys();
+  await save(actions,0);
+  assert.deepEqual(keys(),original);
+  const next = normalizeWildsActivityHistory([...actions.slice(0,-1),{...actions.at(-1),uPulse:500,detail:"last move"}]);
+  await save(next,1);
+  assert.equal(keys().filter(key=>!original.includes(key)).length,1);
+  await assert.rejects(process({...fake.messages.at(-1)!,actionBase:"old"}),/history_version|inventory_version/);
+  saver.close();
+  const recovered=await loadWildzRestoredOwnerState({database:createWildzContinuityDatabase({factory}),session});
+  assert.deepEqual(recovered?.playState.actionHistory,next);
+});

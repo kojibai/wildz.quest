@@ -509,7 +509,8 @@ export async function saveWildzRestoredPlayState(input: {
     // predecessor. Reuse that admitted source only if the transaction reads
     // the exact same owner and ordered pins. A concurrent change still goes
     // through storedOwnerState's normal validation and ledger comparison.
-    const current = storedOwnerState(await tx.get<unknown>("ownerStates", scope), input.session, committedInventory ?? input.playState.inventory,archive);
+    const previous = await (tx.ownerForSave ? tx.ownerForSave(scope) : tx.get<unknown>("ownerStates",scope));
+    const current = storedOwnerState(previous, input.session, committedInventory ?? input.playState.inventory,archive);
     const atlas = normalizeWildsExplorationAtlas(input.playState.explorationAtlas, input.playState.player);
     const incoming = atlas === input.playState.explorationAtlas ? input.playState : { ...input.playState, explorationAtlas: atlas };
     if (current && hasLaterWildsPlayerLedger(current.playState, incoming)) {

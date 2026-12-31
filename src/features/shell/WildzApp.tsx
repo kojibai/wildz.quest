@@ -21,7 +21,7 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { audioSilenceChanged } from "../play/wildz-soundtrack";
-import { isCurrentWildzGameplaySource } from "../identity/wildz-gameplay-source";
+import { createWildzLoginRead, isCurrentWildzGameplaySource } from "../identity/wildz-gameplay-source";
 import { validateWildsRoamingHandoffCard } from "../../lib/receiz/wilds-roaming-handoff";
 import { readWildzArtifactCrewCustody, transferredWildzCrewAssetIds, pruneWildzCrewCustody, mergeWildzCrewCustody, admitWildzUploadClaimCrewCustody, retainWildzCrewCustodyMemory } from "../../lib/receiz/wildz-artifact-codec";
 import { retainWildzProfilePage, type WildzProfilePageSeed } from "../profile/profile-page-seed";
@@ -261,6 +261,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const shellFocusFrameRef = useRef<number | null>(null);
   const priorShellOverlayOpenRef = useRef(Boolean(initialOverlay));
   const [identityActivationRevision, setIdentityActivationRevision] = useState(0);
+  const [loginRead] = useState(createWildzLoginRead);
   const [paintedWorldKey, setPaintedWorldKey] = useState<string | null>(null);
   const [continuity, setContinuity] = useState<WildzContinuitySnapshot | null>(null);
   const [marketService, setMarketService] = useState<WildzMarketServiceV128 | null>(null);
@@ -1293,6 +1294,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       }
       if(opened){setWorn(opened);setRestoredAvatar(opened.photo);}
       setProfileEdit(null);
+      loginRead.activate(next);
       setIdentityActivationRevision(revision => revision + 1);
     }
     resetCheckpointAfterRestore(next);
@@ -1318,7 +1320,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       channel.close();
     }
     return outcome;
-  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore]);
+  }, [acceptSnapshot, loginRead, resetCheckpointAfterRestore, runtimeCheckpointStore]);
 
   const restoreRoamingCapture = useCallback(async (file: File, currentCard: PortableCardAsset, currentPlayState: PlayState) => {
     const current = continuityRef.current;
@@ -1616,32 +1618,22 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     };
   }, [queueGlobalPlayerStateSync,continuity?.restoreEpoch]);
 
-  // A single post-paint catch-up on login, never a cold-start dependency.
-  // Reject account switches and new restores. Rebase signed additions over movement.
+  // Only an explicit Identity Record activation can request one full read.
+  // An ordinary app open, card import, reconnect or rerender cannot replay it.
   useEffect(()=>{
-    if(!worldPainted || !proofSessionConnected || standaloneMarket)return;
+    if(!identityActivationRevision || !worldPainted || !proofSessionConnected || standaloneMarket)return;
     const controller=new AbortController();
     const {signal}=controller;
-    let running=false;
-    let retry: number | undefined;
-    let retries = 0;
     const resume=async()=>{
-      if(running || navigator.onLine===false || signal.aborted)return;
       const source=continuityRef.current;
-      if(!source || source.session.localAuthority!=="verified")return;
-      window.clearTimeout(retry);
-      running=true;
-      let failedRead=false;
+      if(signal.aborted || !source || source.session.localAuthority!=="verified" ||
+          !loginRead.take(source) || navigator.onLine===false)return;
       const submittedBeforeRead=playerStateSubmittedMutationRef.current;
       const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source);
       try {
         const {readWildzLoginSave,prepareWildzLoginRecovery}=await import("../identity/wildz-resume-player");
-        const record=await readWildzLoginSave(signal,globalThis.fetch,source.playState).catch(error=>{
-          // A session can reconnect before its first authenticated GET
-          // succeeds. Retry only the read. Never replay a restore or seal.
-          failedRead=!(error instanceof Error && error.message==="wildz_login_rows_invalid");
-          throw error;
-        });
+        if(!current())return;
+        const record=await readWildzLoginSave(signal,globalThis.fetch,source.playState);
         if(!current())return;
         const delivered=record?.boundPlayer ?? record?.player;
         const localUploads=source.playerContinuity?.receipts.filter(row=>row.ownershipClaim) ?? [];
@@ -1679,15 +1671,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             ()=>continuityRef.current,identityActivationRevision > 0);
         }
       } catch { /* Offline play and verified local history remain available. */ }
-      finally {
-        running=false;
-        if(failedRead && current() && retries < 2) retry=window.setTimeout(resume,++retries * 2000);
-      }
     };
-    void resume();
-    window.addEventListener("online",resume);
-    return ()=>{controller.abort();window.clearTimeout(retry);window.removeEventListener("online",resume);};
-  },[worldPainted,proofSessionConnected,standaloneMarket,identity?.keyId,identity?.actorId,identityActivationRevision,continuity?.restoreEpoch,acceptSnapshot,queueGlobalPlayerStateSync]);
+    queueMicrotask(()=>{void resume();});
+    return ()=>controller.abort();
+  },[loginRead,worldPainted,proofSessionConnected,standaloneMarket,identity?.keyId,identity?.actorId,identityActivationRevision,continuity?.restoreEpoch,acceptSnapshot,queueGlobalPlayerStateSync]);
 
   const persistPlayState = useCallback((playState: PlayState, playerContinuity: NonNullable<WildzContinuitySnapshot["playerContinuity"]>, source: WildzContinuitySnapshot) => {
     const current = continuityRef.current;

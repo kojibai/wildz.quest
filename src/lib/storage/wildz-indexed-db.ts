@@ -1,6 +1,8 @@
+import { ownerStorage, type OwnerRowMemory } from "./wildz-owner-storage";
 export type WildzStoreName = "wrappingKeys" | "identities" | "ownerStates" | "meta" | "pendingRestores" | "artifacts";
 
 export interface WildzContinuityTransaction {
+  ownerForSave?(scope:string):Promise<unknown>;
   get<T>(store: WildzStoreName, key: IDBValidKey): Promise<T | null>;
   getAll<T>(store: WildzStoreName): Promise<T[]>;
   getAllKeys?(store: WildzStoreName): Promise<IDBValidKey[]>;
@@ -24,7 +26,10 @@ export interface WildzContinuityDatabase {
 }
 
 export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
-const DATABASE_VERSION = 4;
+// Older installs keep their complete v4 owner records until their next
+// atomic save. An older writer must never interpret a row index as a save.
+const DATABASE_VERSION = 5;
+const OWNER_BODIES = "ownerBodies";
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];
 
@@ -114,6 +119,7 @@ export function createWildzContinuityDatabase(options: {
   /** A paused mobile storage process must not hold gameplay indefinitely. */
   timeoutMs?: number;
 } = {}): WildzContinuityDatabase {
+  const memory:OwnerRowMemory = {scope:"",rows:new Map()};
   let openPromise: Promise<IDBDatabase> | null = null;
   const timeoutMs = options.timeoutMs ?? 20_000;
 
@@ -138,6 +144,7 @@ export function createWildzContinuityDatabase(options: {
         reject(cause);
       };
       request.addEventListener("upgradeneeded", () => {
+        if (!request.result.objectStoreNames.contains(OWNER_BODIES)) request.result.createObjectStore(OWNER_BODIES);
         for (const store of STORE_NAMES) {
           const created = !request.result.objectStoreNames.contains(store) ? request.result.createObjectStore(store) : null;
           if (store === "pendingRestores") {
@@ -181,7 +188,10 @@ export function createWildzContinuityDatabase(options: {
     ) {
       if (stores.length === 0) throw new Error("wildz_indexed_db_stores_required");
       const database = await open();
-      const transaction = database.transaction([...new Set(stores)], mode);
+      const owner = stores.includes("ownerStates");
+      const names = [...new Set<string>(stores)];
+      if (owner) names.push(OWNER_BODIES);
+      const transaction = database.transaction(names, mode);
       const completion = transactionCompletion(transaction);
       // Attach a rejection handler immediately, including when a request itself stalls.
       void completion.catch(() => undefined);
@@ -198,8 +208,16 @@ export function createWildzContinuityDatabase(options: {
       });
       const work = async () => {
       try {
-        const result = await operation(transactionPort(transaction));
+        const raw = transactionPort(transaction);
+        const bodies = owner ? transaction.objectStore(OWNER_BODIES) : null;
+        const split = bodies ? ownerStorage(raw,{
+          read: id => requestResult(bodies.get(id)),
+          write: async (id,value) => { await requestResult(bodies.put(value,id)); },
+          drop: async id => { await requestResult(bodies.delete(id)); }
+        }, memory) : null;
+        const result = await operation(split?.port ?? raw);
         await completion;
+        split?.committed();
         return result;
       } catch (cause) {
         try {

@@ -289,7 +289,7 @@ class FakeDatabase extends EventTarget {
 export type FakeIndexedDb = {
   readonly abortedTransactions: number;
   readonly completedTransactions: number;
-  dump(store: WildzStoreName): Array<[IDBValidKey, unknown]>;
+  dump(store: WildzStoreName | "ownerBodies"): Array<[IDBValidKey, unknown]>;
   factory: IDBFactory;
   failNextRequest(error?: DOMException): void;
   gateNextAbort(): { transactionError: Promise<void>; releaseAbort(): void };

@@ -30,7 +30,7 @@ import { projectWildsResourcePackagePersistence } from "./wilds-resource-package
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { restoreWildsBurrowSpace } from "./wilds-burrow";
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-structure-support";
-import { appendWildsActivity, normalizeWildsActivityHistory, type WildsActivityEntry } from "./wallet/wilds-activity-history";
+import { appendWildsActivity, normalizeWildsActivityHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
 import { retainedProofIndex, retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
@@ -633,7 +633,10 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   const keepQuarantine = Array.isArray(quarantine) && quarantine.length && quarantine.every(card=>isDeeplyFrozenPlainProofData(card));
   const burrows = owned?.burrows;
   const keepBurrows = burrows && Object.keys(burrows).length && Object.values(burrows).every(row=>isDeeplyFrozenPlainProofData(row));
+  const history = state.actionHistory;
+  const reuseHistory = Array.isArray(history) && history.length && history.every(retainedActivity);
   const serialized = serializePlayState({ ...state,
+    ...(reuseHistory ? {actionHistory:[]} : {}),
     ...(keepQuarantine ? {quarantinedInventory:[]} : {}),
     ownedWorldAdditions: reuseWorld || keepBurrows ? { ...owned, ...(reuseWorld ? {creations: {}, creationEvents: {}} : {}),
       ...(keepBurrows ? {burrows:{}} : {}) } : owned,
@@ -645,7 +648,7 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // Worker pages were JSON-decoded directly into private rows. Keep that
   // copy, then run the same migration, condition checks and receipt replay.
   let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
-  if (progress || adventure || hearttree || reuseWorld || keepBurrows || keepQuarantine) {
+  if (reuseHistory || progress || adventure || hearttree || reuseWorld || keepBurrows || keepQuarantine) {
     source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
     if (reuseWorld) {
       source.state.ownedWorldAdditions.creations = { ...creations };
@@ -653,6 +656,7 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     }
     if (keepQuarantine) source.state.quarantinedInventory = quarantine.slice();
     if (keepBurrows) source.state.ownedWorldAdditions.burrows = {...burrows};
+    if (reuseHistory) source.state.actionHistory = history;
     if (progress) source.state.livingProgress = state.livingProgress;
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
@@ -1662,7 +1666,7 @@ export function applyWildsInput(state: PlayState, input: WildsInput): PlayState 
     // Replace only the coalesced tail in a single copy. A save may
     // still be serializing the preceding movement snapshot.
     const actionHistory = state.actionHistory.slice();
-    actionHistory[actionHistory.length - 1] = updated;
+    actionHistory[actionHistory.length - 1] = normalizeWildsActivityHistory([updated])[0]!;
     return { ...next, actionHistory };
   }
   const entry: WildsActivityEntry = {

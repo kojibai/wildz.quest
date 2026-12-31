@@ -1,0 +1,206 @@
+import { isDeeplyFrozenPlainProofData } from "../../features/play/immutable-proof-data";
+import type { WildzContinuityTransaction, WildzStoreName } from "./wildz-indexed-db";
+
+// Physical IndexedDB layout only. Cold reads always return the original
+// complete object to the existing owner reader, never an index as evidence.
+type Fields = Record<string,unknown>;
+type Section = "actionHistory" | "inventory" | "quarantinedInventory" | "creations" | "creationEvents" | "burrows";
+type Entry = [Section,string,string];
+type Head = {layout:"wildz.owner.rows.v1"; scope:string; value:Fields; rows:Entry[]};
+const layout = "wildz.owner.rows.v1";
+const sections:Section[] = ["actionHistory","inventory","quarantinedInventory","creations","creationEvents","burrows"];
+const plain = (v:unknown):v is Fields => !!v && typeof v==="object" && Object.getPrototypeOf(v)===Object.prototype;
+const invalid = () => Error("wildz_owner_storage_incomplete");
+
+export type OwnerRows = {
+  read(id:string):Promise<unknown>;
+  write(id:string,value:unknown):Promise<void>;
+  drop(id:string):Promise<void>;
+};
+export type OwnerRowMemory = { scope:string; rows:Map<string,WeakRef<object>> };
+
+function header(value:unknown,scope?:string) {
+  if (!plain(value) || value.layout!==layout) return null;
+  if (typeof value.scope!=="string" || (scope!==undefined && value.scope!==scope) ||
+      !plain(value.value) || !plain(value.value.playState) || !Array.isArray(value.rows)) throw invalid();
+
+  for (const entry of value.rows) {
+    if (!Array.isArray(entry) || entry.length!==3) throw invalid();
+    const [name,key,id] = entry;
+    if (!sections.includes(name) || typeof key!=="string" || typeof id!=="string" ||
+        !id.startsWith(value.scope+"\0")) throw invalid();
+
+  }
+  return value as Head;
+}
+
+function table(state:Fields,name:Section) {
+  return name==="inventory" || name==="quarantinedInventory" || name==="actionHistory" ? state : state.ownedWorldAdditions as Fields;
+}
+
+// Stable physical pages of immutable actions. Appending travel changes only
+// the last page. A page's lifetime follows its first entry, with no global log.
+const historyPages = new WeakMap<object,{entries:readonly unknown[]}>();
+function pages(history:unknown[]) {
+  const result = [];
+  for (let start=0;start<history.length;start+=128) {
+    const first = history[start];
+    if (!plain(first)) return;
+    const held = historyPages.get(first);
+    if (held && held.entries.length===Math.min(128,history.length-start) &&
+        held.entries.every((entry,index)=>entry===history[start+index])) {
+      result.push(held);
+    } else {
+      const entries = history.slice(start,start+128);
+      const page = Object.freeze({entries:Object.freeze(entries)});
+      if (entries.every(entry=>isDeeplyFrozenPlainProofData(entry))) historyPages.set(first,page);
+      result.push(page);
+    }
+  }
+  return result;
+}
+
+// Only the durable writer can ask for the immutable objects it previously
+// committed. The cache is private to this database instance. Addresses are
+// never reassigned to a replacement, including after concurrent writes.
+export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, memory:OwnerRowMemory) {
+  const heads = new Map<string,Head|null>();
+  const pending = new Map<string,Map<string,WeakRef<object>>>();
+  const remember = (key:string,raw:unknown) => {
+    const h = header(raw,key);
+    heads.set(key,h);
+    return h;
+  };
+  async function unpack(raw:unknown, scope?:string, held=false) {
+    const h = scope===undefined ? header(raw) : remember(scope,raw);
+    if (!h) return raw;
+    const state = h.value.playState as Fields;
+    const known = held && memory.scope===scope ? memory.rows : undefined;
+    const loaded = new Map<string,object>();
+    // Keep requests in flight together instead of one round trip per card.
+    // Only missing bodies are fetched. Warm saves issue no archive requests.
+    const requests = new Map<string,Promise<unknown>>();
+    async function drain() {
+      const entries = [...requests];
+      const values = await Promise.all(requests.values());
+      for (let i=0;i<entries.length;i++) {
+        const value = values[i];
+        if (!plain(value)) throw invalid();
+        loaded.set(entries[i]![0],value);
+      }
+      requests.clear();
+    }
+    for (const [,,id] of h.rows) {
+      if (loaded.has(id) || requests.has(id)) continue;
+      const row = known?.get(id)?.deref();
+      if (row) loaded.set(id,row);
+      else requests.set(id,bodies.read(id));
+      if (requests.size===16) await drain();
+    }
+    if (requests.size) await drain();
+    for (const [name,key,id] of h.rows) {
+      const target = table(state,name)?.[name];
+      if ((!plain(target) && !Array.isArray(target)) || Object.hasOwn(target,key) ||
+          (Array.isArray(target) && key!==String(target.length))) throw invalid();
+      Object.defineProperty(target,key,{value:loaded.get(id),enumerable:true,configurable:true,writable:true});
+    }
+    if (Array.isArray(state.actionHistory) && h.rows.some(([name])=>name==="actionHistory")) {
+      state.actionHistory = state.actionHistory.flatMap(page=>{
+        if (!plain(page) || !Array.isArray(page.entries)) throw invalid();
+        return page.entries;
+      });
+    }
+    return h.value;
+  }
+  async function prior(key:string) {
+    if (!heads.has(key)) remember(key,await tx.get("ownerStates",key));
+    return heads.get(key);
+  }
+  async function store(key:string,value:unknown) {
+    const before = await prior(key);
+    const stale = new Set(before?.rows.map(([, ,id])=>id));
+    const next = new Map<string,WeakRef<object>>();
+    if (plain(value) && value.layout===layout) throw invalid();
+    const writes: Promise<void>[] = [];
+    let packed:unknown = value;
+    if (plain(value) && value.schema==="receiz.wildz.owner_state.v1" && plain(value.playState)) {
+      const state = {...value.playState};
+      if (plain(state.ownedWorldAdditions)) state.ownedWorldAdditions = {...state.ownedWorldAdditions};
+      const rows:Entry[] = [];
+      // Identity is useful only for immutable rows retained by this writer.
+      // Compare by reference across reorders and insertions, not by card id.
+      const held = new Map<object,string>();
+      if (memory.scope===key) for (const id of stale) {
+        const row = memory.rows.get(id)?.deref();
+        if (row) held.set(row,id);
+      }
+      for (const name of sections) {
+        const container = table(state,name);
+        const field = container?.[name];
+        const data = name==="actionHistory" && Array.isArray(field) ? pages(field) : field;
+        if (!plain(data) && !Array.isArray(data)) continue;
+        const entries = Object.entries(data);
+        if (!entries.length || (Array.isArray(data) && (entries.length!==data.length ||
+            entries.some(([k],i)=>k!==String(i)))) || entries.some(([,v])=>!plain(v))) continue;
+        container[name] = Array.isArray(data) ? [] : {};
+        for (const [k,row] of entries) {
+          const existing = held.get(row);
+          const address = existing ?? key+"\0"+crypto.randomUUID();
+          if (existing) {
+            if (stale.delete(existing)) next.set(address,memory.rows.get(address)!);
+          } else {
+            if (isDeeplyFrozenPlainProofData(row)) {
+              held.set(row,address);
+              if (typeof WeakRef!=="undefined") next.set(address,new WeakRef(row));
+            }
+            writes.push(bodies.write(address,row));
+            if (writes.length===16) await Promise.all(writes.splice(0));
+          }
+          rows.push([name,k,address]);
+        }
+      }
+      if (rows.length) packed = {layout,scope:key,value:{...value,playState:state},rows} satisfies Head;
+    }
+    for (const id of stale) {
+      writes.push(bodies.drop(id));
+      if (writes.length===16) await Promise.all(writes.splice(0));
+    }
+    if (writes.length) await Promise.all(writes);
+    await tx.put("ownerStates",packed,key);
+    remember(key,packed);
+    pending.set(key,next);
+  }
+  const port:WildzContinuityTransaction = {
+    ...tx,
+    async get<T>(store:WildzStoreName,key:IDBValidKey) {
+      const value = await tx.get<T>(store,key);
+      return store==="ownerStates" && typeof key==="string" ? await unpack(value,key) as T|null : value;
+    },
+    async ownerForSave(key) { return unpack(await tx.get("ownerStates",key),key,true); },
+    async getAll<T>(store:WildzStoreName) {
+      const all = await tx.getAll<T>(store);
+      if (store==="ownerStates") for (let i=0;i<all.length;i++) all[i]=await unpack(all[i]) as T;
+      return all;
+    },
+    async getAllByPrefix<T>(store:WildzStoreName,prefix:string,limit:number,after?:string,skip?:number) {
+      const all = await tx.getAllByPrefix!<T>(store,prefix,limit,after,skip);
+      if (store==="ownerStates") for (let i=0;i<all.length;i++) all[i]=await unpack(all[i]) as T;
+      return all;
+    },
+    async put(storeName,value,key) {
+      if (storeName==="ownerStates" && typeof key==="string") return store(key,value);
+      return tx.put(storeName,value,key);
+    },
+    async delete(storeName,key) {
+      if (storeName==="ownerStates" && typeof key==="string") {
+        for (const id of new Set((await prior(key))?.rows.map(row=>row[2]))) await bodies.drop(id);
+        heads.set(key,null);
+        pending.set(key,new Map());
+      }
+      return tx.delete(storeName,key);
+    }
+  };
+  return {port, committed() {
+    for (const [scope,rows] of pending) { memory.scope=scope; memory.rows=rows; }
+  }};
+}

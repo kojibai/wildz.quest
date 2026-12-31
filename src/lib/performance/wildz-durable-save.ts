@@ -1,3 +1,4 @@
+import { retainedActivity } from "../../features/play/wallet/wilds-activity-history";
 import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
@@ -28,9 +29,10 @@ export function createWildzDurablePlayStateSaver(options: {
 } = {}): WildzDurablePlayStateSaver {
   let worker: DurableSaveWorker | null = null, unavailable = false;
   let lastInventory: PlayState["inventory"] | null = null, lastScope: string | null = null, lastVersion: string | null = null;
+  let lastHistory: PlayState["actionHistory"] = [];
   let lastCreations: ReturnType<typeof creationBase>;
-  let pending: { held: ReturnType<typeof creationBase>; id: string; input: WildzDurableSaveInput; fallback(): Promise<PlayState>; resolve(value: PlayState): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> } | null = null;
-  const resetInventory = () => { lastInventory = null; lastScope = null; lastVersion = null; lastCreations = undefined; };
+  let pending: { actions?:PlayState["actionHistory"]; held: ReturnType<typeof creationBase>; id: string; input: WildzDurableSaveInput; fallback(): Promise<PlayState>; resolve(value: PlayState): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> } | null = null;
+  const resetInventory = () => { lastHistory = []; lastInventory = null; lastScope = null; lastVersion = null; lastCreations = undefined; };
   const close = () => {
     worker?.terminate(); worker = null; resetInventory();
     if (pending) { clearTimeout(pending.timer); pending.reject(Error("wildz_durable_save_outcome_unknown")); pending = null; }
@@ -82,11 +84,24 @@ export function createWildzDurablePlayStateSaver(options: {
               throw Error("wildz_durable_save_creation_reply_invalid");
             world = { ...world, creations: { ...request.held.creations }, creationEvents: { ...request.held.creationEvents } };
           }
+          let history = reply.playState.actionHistory;
+          if (reply.reusedActions) {
+            if (!exactInventory || reply.inventoryVersion !== request.id || !Number.isSafeInteger(reply.reusedActions)
+                || reply.reusedActions<0 || reply.reusedActions>lastHistory.length || !Array.isArray(history))
+              throw Error("wildz_durable_save_history_reply_invalid");
+            history = lastHistory.slice(0,reply.reusedActions).concat(history);
+          }
+          if (reply.sameActions) {
+            if (!exactInventory || reply.inventoryVersion !== request.id || history.length || !request.actions)
+              throw Error("wildz_durable_save_history_reply_invalid");
+            history = request.actions;
+          }
           if (exactInventory && reply.inventoryVersion === request.id) {
+            lastHistory = Array.isArray(history) ? history.slice() : [];
             lastCreations = reply.retainedCreations ? request.held : undefined;
             lastInventory = inventory.slice(); lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
           } else resetInventory();
-          request.resolve({ ...reply.playState, ownedWorldAdditions: world, inventory });
+          request.resolve({ ...reply.playState, actionHistory:history, ownedWorldAdditions: world, inventory });
         } catch (cause) { resetInventory(); request.reject(cause instanceof Error ? cause : Error("wildz_durable_save_reply_invalid")); }
       };
       return created;
@@ -110,11 +125,22 @@ export function createWildzDurablePlayStateSaver(options: {
           unchangedRows(lastCreations.creations, held.creations) && unchangedRows(lastCreations.creationEvents, held.creationEvents);
         pending = { id, input, held, fallback, resolve, reject, timer };
         try {
+          const history = input.playState.actionHistory;
+          const keepActions = Array.isArray(history) && history.length>0 && history.every(retainedActivity);
+          if (keepActions) pending.actions = history.slice();
+          let prefix = 0;
+          if (sameScope && lastVersion && Array.isArray(history)) {
+            while (prefix < history.length && lastHistory[prefix] === history[prefix] &&
+              retainedActivity(history[prefix]!)) prefix++;
+          }
           const body = { ...input, playState: { ...input.playState,
+            ...(prefix ? {actionHistory:history.slice(prefix)} : {}),
             ...(reuseInventory || inventoryDelta ? { inventory: [] } : {}),
             ...(reuseCreations ? {ownedWorldAdditions: {...world, creations: {}, creationEvents: {}}} : {}) } };
           postWildzSave(body, (snapshot, components) => {
-            const message = { id, input: snapshot, inventoryVersion: id, ...(reuseInventory ? { reuseInventory: true } : {}),
+            const message = { id, input: snapshot, inventoryVersion: id,
+              ...(keepActions ? {retainActions:true} : {}),
+              ...(prefix ? {actionBase:lastVersion!,actionCount:prefix} : {}), ...(reuseInventory ? { reuseInventory: true } : {}),
               ...(inventoryDelta ? { inventoryDelta } : {}), ...(reuseInventory || inventoryDelta ? { baseInventoryVersion: lastVersion! } : {}),
               ...(held ? {retainCreations: true} : {}), ...(reuseCreations ? {creationBaseId:lastVersion!} : {}),
               returnInventory: !admitted };

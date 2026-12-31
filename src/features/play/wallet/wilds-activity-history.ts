@@ -1,3 +1,4 @@
+import { pinPlainProofData } from "../immutable-proof-data";
 import type { ConstitutionalDecision } from "../wilds-constitution";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse } from "../kai-klok-moment";
 
@@ -11,16 +12,27 @@ export type WildsActivityEntry = Readonly<{
   constitution?: ConstitutionalDecision;
 }>;
 
+// Only reuse the exact immutable result of normalization. A copied or
+// changed row must pass the same field and duplicate checks as before.
+const normalizedEntries = new WeakSet<object>();
+export const retainedActivity = (entry:WildsActivityEntry) => normalizedEntries.has(entry);
+function normalizedEntry(entry:WildsActivityEntry) {
+  if (retainedActivity(entry)) return entry;
+  const row = { ...entry, constitution: entry.constitution?.schema === "wildz.constitutional-decision.v1"
+    && Array.isArray(entry.constitution.rulesApplied) ? entry.constitution : undefined };
+  // Do not freeze any nested caller-owned data.
+  const copy = Object.values(row).some(v=>v && typeof v==="object") ? structuredClone(row) : row;
+  if (pinPlainProofData(copy)) normalizedEntries.add(copy);
+  return copy;
+}
+
 export function normalizeWildsActivityHistory(value: unknown): WildsActivityEntry[] {
   if (!Array.isArray(value)) return [];
   const entries = value.filter((entry): entry is WildsActivityEntry => Boolean(entry)
     && typeof entry.id === "string" && entry.kind === "activity" && typeof entry.title === "string"
     && typeof entry.detail === "string" && Number.isSafeInteger(entry.uPulse)
     && (entry.authority === "local" || entry.authority === "world"));
-  return [...new Map(entries.map((entry) => [entry.id, {
-    ...entry,
-    constitution: entry.constitution?.schema === "wildz.constitutional-decision.v1" && Array.isArray(entry.constitution.rulesApplied) ? entry.constitution : undefined
-  }])).values()];
+  return [...new Map(entries.map(entry=>[entry.id,normalizedEntry(entry)])).values()];
 }
 
 export function appendWildsActivity(history: readonly WildsActivityEntry[] | undefined, entry: WildsActivityEntry): WildsActivityEntry[] {

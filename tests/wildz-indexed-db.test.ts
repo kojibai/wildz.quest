@@ -88,7 +88,7 @@ test("production adapter waits for completion and structured-clones CryptoKey va
   completion.releaseCompletion();
   await pending;
 
-  assert.deepEqual(fake.storeNames(), ["artifacts", "identities", "meta", "ownerStates", "pendingRestores", "wrappingKeys"]);
+  assert.deepEqual(fake.storeNames(), ["artifacts", "identities", "meta", "ownerBodies", "ownerStates", "pendingRestores", "wrappingKeys"]);
   assert.equal(fake.completedTransactions, 1);
   const restored = await database.read<CryptoKey>("wrappingKeys", "identity-key");
   assert.ok(restored);
@@ -210,4 +210,51 @@ test("production prefix reads select only a bounded owner archive range before c
     assert.deepEqual(selected, ["alice:1", "alice:2"]);
     assert.equal(fake.dump("meta").length, 5);
   } finally { globalThis.IDBKeyRange = originalRange; }
+});
+
+test("owner rows are atomic across reopen, rollback, concurrent saves, aliases and removals",async()=>{
+  const fake = createFakeIndexedDb();
+  const open = ()=>createWildzContinuityDatabase({factory:fake.factory,name:"owner-rows"});
+  const db = open();
+  const key = "wildz:key:keeper";
+  const row = Object.freeze({id:"held",history:"exact"});
+  const event = Object.freeze({type:"build",data:"shared"});
+  const first = {schema:"receiz.wildz.owner_state.v1",playState:{
+    player:{x:1},inventory:[row],actionHistory:[Object.freeze({id:"event"})],
+    ownedWorldAdditions:{creations:{},creationEvents:{one:event,two:event}}
+  }};
+  const put = (value:unknown)=>db.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",value,key));
+  await put(first);
+  const bodyKeys = ()=>fake.dump("ownerBodies").map(([k])=>k);
+  const original = bodyKeys();
+  assert.equal(original.length,3);
+  assert.deepEqual(await open().read("ownerStates",key),first);
+  const move = {...first,playState:{...first.playState,player:{x:2}}};
+  await db.transaction(["ownerStates"],"readwrite",async tx=>{
+    const prior = await tx.ownerForSave!(key) as typeof first;
+    assert.equal(prior.playState.inventory[0],row);
+    await tx.put("ownerStates",move,key);
+  });
+  assert.deepEqual(bodyKeys(),original);
+  const added = Object.freeze({id:"new",history:"new"});
+  const next = {...move,playState:{...move.playState,inventory:[added,row]}};
+  await put(next);
+  assert.equal(bodyKeys().length,4);
+  assert.ok(original.every(id=>bodyKeys().includes(id)));
+  const cold = open();
+  assert.deepEqual(await cold.read("ownerStates",key),next);
+  await assert.rejects(db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.put("ownerStates",first,key);
+    throw Error("interrupted");
+  }),/interrupted/);
+  assert.deepEqual(await cold.read("ownerStates",key),next);
+  const changed = {...first,playState:{...first.playState,inventory:[{id:"held",history:"changed"}]}};
+  await cold.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",changed,key));
+  await db.transaction(["ownerStates"],"readwrite",async tx=>{
+    assert.deepEqual(await tx.ownerForSave!(key),changed);
+    assert.deepEqual(await tx.getAll("ownerStates"),[changed]);
+    await tx.delete("ownerStates",key);
+  });
+  assert.equal(bodyKeys().length,0);
+  assert.equal(await cold.read("ownerStates",key),null);
 });
