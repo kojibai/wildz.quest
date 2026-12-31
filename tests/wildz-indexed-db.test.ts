@@ -258,3 +258,36 @@ test("owner rows are atomic across reopen, rollback, concurrent saves, aliases a
   assert.equal(bodyKeys().length,0);
   assert.equal(await cold.read("ownerStates",key),null);
 });
+
+test("map, progress, materials and receipt tables keep exact unchanged bodies across movement", async () => {
+  const fake = createFakeIndexedDb();
+  const open = () => createWildzContinuityDatabase({factory:fake.factory,name:"table-save"});
+  const db = open();
+  const current = {schema:"receiz.wildz.owner_state.v1",receipts:[{eventId:"owned"}],playState:{
+    player:{x:1},livingProgress:{a:{xp:2}},pendingTravelGrowthEvents:[{at:1}],
+    explorationAtlas:{points:[[0,2]]},playerNourishment:{food:3},
+    ownedWorldAdditions:{materialLots:{lot:{quantity:8}},harvestedSources:{tree:{at:1}}}
+  }};
+  const save = () => db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.ownerForSave!("scope");
+    await tx.put("ownerStates",current,"scope");
+  });
+  const keys = () => fake.dump("ownerBodies").map(([k])=>k);
+  await save();
+  const original = keys();
+  assert.equal(original.length,7);
+  current.playState.player.x++;
+  await save();
+  assert.deepEqual(keys(),original);
+  current.playState.ownedWorldAdditions.materialLots.lot.quantity++;
+  await save();
+  assert.equal(keys().filter(k=>!original.includes(k)).length,1);
+  assert.equal(keys().length,original.length);
+  const persisted = structuredClone(current);
+  current.playState.explorationAtlas.points.push([2,7]);
+  const reopened = await open().read("ownerStates","scope");
+  assert.deepEqual(reopened,persisted);
+  assert.equal(JSON.stringify(reopened), JSON.stringify(persisted));
+  await save();
+  assert.deepEqual(await open().read("ownerStates","scope"),current);
+});

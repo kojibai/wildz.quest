@@ -1,11 +1,28 @@
-import { isDeeplyFrozenPlainProofData } from "../../features/play/immutable-proof-data";
+import { exactHeldRow } from "../../features/play/wilds-held-archive";
+import { retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "../../features/play/immutable-proof-data";
 import type { WildzContinuityTransaction, WildzStoreName } from "./wildz-indexed-db";
 
 // Physical IndexedDB layout only. Cold reads always return the original
 // complete object to the existing owner reader, never an index as evidence.
 type Fields = Record<string,unknown>;
 type Section = "actionHistory" | "inventory" | "quarantinedInventory" | "creations" | "creationEvents" | "burrows";
-type Entry = [Section,string,string];
+// These are physical storage locations inside the already held record.
+// Never expose a location as a proof, a revision, or an admission.
+const areas = {
+  playerTables: ["companionProgress","capturedHotspotIds","pendingSyncAssetIds","bondCooldowns","civicEvents",
+    "journeyJournal","playerLivestock","livingProgress","explorationAtlas","pendingTravelGrowthEvents","playerNourishment","adventureConditions","hearttreeConditions"],
+  worldTables: ["constructionCommandReceipts","constructionSites","structures","consumedMaterialLots","reservedMaterialLots",
+    "constructionProjects","constructionChunks","constructionComponents","constructionMaterialContributions",
+    "constructionWorkContributions","constructionRecoverySources","materialLots","harvestedSources"],
+  ownerTables: ["personalEvents","receipts"]
+};
+type Area = keyof typeof areas;
+type Entry = [Section | Area,string,string];
+type Tables = Map<string,{body:unknown}>;
+function area(value:Fields, state:Fields, name:Area) {
+  return name==="ownerTables" ? value : name==="playerTables" ? state : state.ownedWorldAdditions as Fields;
+}
 type Head = {layout:"wildz.owner.rows.v1"; scope:string; value:Fields; rows:Entry[]};
 const layout = "wildz.owner.rows.v1";
 const sections:Section[] = ["actionHistory","inventory","quarantinedInventory","creations","creationEvents","burrows"];
@@ -17,7 +34,7 @@ export type OwnerRows = {
   write(id:string,value:unknown):Promise<void>;
   drop(id:string):Promise<void>;
 };
-export type OwnerRowMemory = { scope:string; rows:Map<string,WeakRef<object>> };
+export type OwnerRowMemory = { scope:string; rows:Map<string,WeakRef<object>>; tables?: Tables; history?: unknown[] };
 
 function header(value:unknown,scope?:string) {
   if (!plain(value) || value.layout!==layout) return null;
@@ -27,7 +44,7 @@ function header(value:unknown,scope?:string) {
   for (const entry of value.rows) {
     if (!Array.isArray(entry) || entry.length!==3) throw invalid();
     const [name,key,id] = entry;
-    if (!sections.includes(name) || typeof key!=="string" || typeof id!=="string" ||
+    if ((!sections.includes(name) && !(Object.hasOwn(areas,name) && areas[name as Area].includes(key))) || typeof key!=="string" || typeof id!=="string" ||
         !id.startsWith(value.scope+"\0")) throw invalid();
 
   }
@@ -41,7 +58,10 @@ function table(state:Fields,name:Section) {
 // Stable physical pages of immutable actions. Appending travel changes only
 // the last page. A page's lifetime follows its first entry, with no global log.
 const historyPages = new WeakMap<object,{entries:readonly unknown[]}>();
+const pageLists = new WeakMap<object,readonly object[]>();
 function pages(history:unknown[]) {
+  const prior = pageLists.get(history);
+  if (prior) return prior;
   const result = [];
   for (let start=0;start<history.length;start+=128) {
     const first = history[start];
@@ -57,6 +77,7 @@ function pages(history:unknown[]) {
       result.push(page);
     }
   }
+  if (retainedHistory(history)) pageLists.set(history,result);
   return result;
 }
 
@@ -64,6 +85,8 @@ function pages(history:unknown[]) {
 // committed. The cache is private to this database instance. Addresses are
 // never reassigned to a replacement, including after concurrent writes.
 export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, memory:OwnerRowMemory) {
+  const nextHistory = new Map<string,unknown[]>();
+  const nextTables = new Map<string,Tables>();
   const heads = new Map<string,Head|null>();
   const pending = new Map<string,Map<string,WeakRef<object>>>();
   const remember = (key:string,raw:unknown) => {
@@ -92,20 +115,31 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
     }
     for (const [,,id] of h.rows) {
       if (loaded.has(id) || requests.has(id)) continue;
-      const row = known?.get(id)?.deref();
+      const row = known && (memory.tables?.get(id) ?? known.get(id)?.deref());
       if (row) loaded.set(id,row);
       else requests.set(id,bodies.read(id));
       if (requests.size===16) await drain();
     }
     if (requests.size) await drain();
     for (const [name,key,id] of h.rows) {
+      if (name==="playerTables" || name==="worldTables" || name==="ownerTables") {
+        const target = area(h.value,state,name);
+        const slot = loaded.get(id);
+        if (!plain(target) || !Object.hasOwn(target,key) || target[key] !== null ||
+            !plain(slot) || (!plain(slot.body) && !Array.isArray(slot.body))) throw invalid();
+        target[key] = slot.body;
+        continue;
+      }
       const target = table(state,name)?.[name];
       if ((!plain(target) && !Array.isArray(target)) || Object.hasOwn(target,key) ||
           (Array.isArray(target) && key!==String(target.length))) throw invalid();
       Object.defineProperty(target,key,{value:loaded.get(id),enumerable:true,configurable:true,writable:true});
     }
     if (Array.isArray(state.actionHistory) && h.rows.some(([name])=>name==="actionHistory")) {
-      state.actionHistory = state.actionHistory.flatMap(page=>{
+      const pages = state.actionHistory;
+      const prior = known && memory.history && pageLists.get(memory.history);
+      state.actionHistory = prior && prior.length === pages.length && prior.every((page,i)=>pages[i]===page)
+        ? memory.history : pages.flatMap(page=>{
         if (!plain(page) || !Array.isArray(page.entries)) throw invalid();
         return page.entries;
       });
@@ -127,6 +161,7 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
       const state = {...value.playState};
       if (plain(state.ownedWorldAdditions)) state.ownedWorldAdditions = {...state.ownedWorldAdditions};
       const rows:Entry[] = [];
+      if (Array.isArray(state.actionHistory) && retainedHistory(state.actionHistory)) nextHistory.set(key,state.actionHistory);
       // Identity is useful only for immutable rows retained by this writer.
       // Compare by reference across reorders and insertions, not by card id.
       const held = new Map<object,string>();
@@ -159,7 +194,43 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
           rows.push([name,k,address]);
         }
       }
-      if (rows.length) packed = {layout,scope:key,value:{...value,playState:state},rows} satisfies Head;
+      // Only the last committed generation is retained. Compare private
+      // normalized copies exactly, including array order and missing keys.
+      // A cold writer reads the complete source through the ordinary reader.
+      const record = {...value,playState:state};
+      const tables:Tables = new Map();
+      const priorFields = new Map<string,string>();
+      if (memory.scope===key) for (const [name,k,id] of before?.rows ?? []) {
+        if (memory.tables?.has(id)) priorFields.set(name+"."+k,id);
+      }
+      for (const name of Object.keys(areas) as Area[]) {
+        const source = area(record,state,name);
+        if (!plain(source)) continue;
+        for (const field of areas[name]) {
+          const body = source[field];
+          if ((!plain(body) && !Array.isArray(body)) || !Object.keys(body).length) continue;
+          const old = priorFields.get(name+"."+field);
+          const heldField = old && memory.tables?.get(old);
+          if (old && heldField && exactHeldRow(heldField.body,body)) {
+            stale.delete(old);
+            tables.set(old,heldField);
+            rows.push([name,field,old]);
+          } else {
+            const slot = {body:isDeeplyFrozenPlainProofData(body) ? body : structuredClone(body)};
+            if (!pinPlainProofData(slot)) continue;
+            const address = key+"\0"+crypto.randomUUID();
+            tables.set(address,slot);
+            rows.push([name,field,address]);
+            writes.push(bodies.write(address,slot));
+            if (writes.length===16) await Promise.all(writes.splice(0));
+          }
+          // Keep the field's original insertion order across an offline
+          // structured-clone round trip, including export as ordinary JSON.
+          source[field] = null;
+        }
+      }
+      nextTables.set(key,tables);
+      if (rows.length) packed = {layout,scope:key,value:record,rows} satisfies Head;
     }
     for (const id of stale) {
       writes.push(bodies.drop(id));
@@ -196,11 +267,13 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
         for (const id of new Set((await prior(key))?.rows.map(row=>row[2]))) await bodies.drop(id);
         heads.set(key,null);
         pending.set(key,new Map());
+        nextTables.delete(key);
+        nextHistory.delete(key);
       }
       return tx.delete(storeName,key);
     }
   };
   return {port, committed() {
-    for (const [scope,rows] of pending) { memory.scope=scope; memory.rows=rows; }
+    for (const [scope,rows] of pending) { memory.scope=scope; memory.rows=rows; memory.tables=nextTables.get(scope); memory.history=nextHistory.get(scope); }
   }};
 }

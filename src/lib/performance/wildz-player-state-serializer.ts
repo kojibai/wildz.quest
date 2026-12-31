@@ -1,3 +1,4 @@
+import { retainedHistory } from "../../features/play/wallet/wilds-activity-history";
 import type { StagePlayerRun } from "./wildz-player-runs";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { inventoryChanges } from "./wildz-inventory-delta";
@@ -45,7 +46,7 @@ export function createWildzPlayerStateSerializer(options: {
   let unavailable = false;
   let resetRuns = false;
   let previous: { id: string; owner: string; inventory: Parameters<typeof inventoryChanges>[0];
-    held: ReturnType<typeof creationBase> } | undefined;
+    history?: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   const pending = new Map<string, { stage?: StagePlayerRun; resolve(value: string | null): void; reject(cause: Error): void }>();
 
@@ -143,8 +144,16 @@ export function createWildzPlayerStateSerializer(options: {
               territory = wildsExplorationCheckpointDelta(lastAtlas.value, atlas);
             }
           }
+          const history = input.playState?.actionHistory;
+          const retained = retainedHistory(history);
+          let actionCount = 0;
+          if (base?.history && retained) {
+            if (base.history === history) actionCount = history.length;
+            else while (actionCount < history.length && base.history[actionCount] === history[actionCount]) actionCount++;
+          }
           const playState = input.playState && {
             ...input.playState,
+            ...(actionCount ? {actionHistory:history.slice(actionCount)} : {}),
             inventory: delta ? [] : inventory,
             ...(reuseCreations ? { ownedWorldAdditions: { ...world, creations: {}, creationEvents: {} } } : {}),
             explorationAtlas: territory
@@ -158,13 +167,14 @@ export function createWildzPlayerStateSerializer(options: {
             ...(delta ? { inventoryBaseId: base!.id } : {}),
             ...(delta && !reuseInventory ? { inventoryDelta: delta } : {}),
             ...(reuseCreations ? { creationBaseId: base!.id } : {}),
+            ...(actionCount ? {actionCount,actionBase:base!.id} : {}),
             ...(atlasBaseId ? { atlasBaseId } : {})
           });
           if (stage) resetRuns = false;
           lastAtlas = isNormalizedWildsExplorationAtlas(atlas) ? { id, owner: input.playerId, value: atlas } : undefined;
           // Never reuse a slot that was mutable at dispatch, even if
           // the caller later admits that same object after an edit.
-          previous = inventory ? { id, owner: input.playerId,
+          previous = inventory ? { id, owner: input.playerId, history: retained ? history : undefined,
             inventory: inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
         } catch {
           pending.delete(id);

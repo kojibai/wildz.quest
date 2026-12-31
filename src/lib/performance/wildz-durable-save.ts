@@ -1,4 +1,4 @@
-import { retainedActivity } from "../../features/play/wallet/wilds-activity-history";
+import { retainedActivity, retainedHistory } from "../../features/play/wallet/wilds-activity-history";
 import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
@@ -97,7 +97,7 @@ export function createWildzDurablePlayStateSaver(options: {
             history = request.actions;
           }
           if (exactInventory && reply.inventoryVersion === request.id) {
-            lastHistory = Array.isArray(history) ? history.slice() : [];
+            lastHistory = retainedHistory(history) ? history : Array.isArray(history) ? history.slice() : [];
             lastCreations = reply.retainedCreations ? request.held : undefined;
             lastInventory = inventory.slice(); lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
           } else resetInventory();
@@ -126,12 +126,14 @@ export function createWildzDurablePlayStateSaver(options: {
         pending = { id, input, held, fallback, resolve, reject, timer };
         try {
           const history = input.playState.actionHistory;
-          const keepActions = Array.isArray(history) && history.length>0 && history.every(retainedActivity);
-          if (keepActions) pending.actions = history.slice();
+          const normalized = retainedHistory(history);
+          const keepActions = Array.isArray(history) && history.length > 0 && (normalized || history.every(retainedActivity));
+          if (keepActions) pending.actions = normalized ? history : history.slice();
           let prefix = 0;
           if (sameScope && lastVersion && Array.isArray(history)) {
-            while (prefix < history.length && lastHistory[prefix] === history[prefix] &&
-              retainedActivity(history[prefix]!)) prefix++;
+            if (history === lastHistory) prefix = history.length;
+            else while (prefix < history.length && lastHistory[prefix] === history[prefix] &&
+              (keepActions || retainedActivity(history[prefix]!))) prefix++;
           }
           const body = { ...input, playState: { ...input.playState,
             ...(prefix ? {actionHistory:history.slice(prefix)} : {}),

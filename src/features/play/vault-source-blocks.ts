@@ -12,7 +12,7 @@ export const VAULT_RUN = 128;
 const encoder = new TextEncoder();
 const invalid = (): never => { throw Error("wilds_vault_proof_invalid"); };
 
-function membership(digests: string[]) {
+export function vaultSegmentMembership(digests: string[]) {
   let merkle = createEmptyReceizCompositeMerkleState();
   for (const digest of digests) merkle = appendReceizCompositeMerkleLeaf(merkle, digest);
   const fibonacci = createReceizCompositeFibonacciState({
@@ -73,7 +73,7 @@ export function encodeVaultRun(cards: readonly PortableCardAsset[]) {
 }
 
 export function vaultSourceIndex(count: number, digests: string[]) {
-  return { encoding: "deflate", count, ...membership(digests) };
+  return { encoding: "deflate", count, ...vaultSegmentMembership(digests) };
 }
 
 export function decodeVaultSources(chunks: readonly PngChunk[], index: unknown): PortableCardAsset[] {

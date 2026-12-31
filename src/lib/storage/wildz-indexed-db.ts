@@ -26,9 +26,9 @@ export interface WildzContinuityDatabase {
 }
 
 export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
-// Older installs keep their complete v4 owner records until their next
-// atomic save. An older writer must never interpret a row index as a save.
-const DATABASE_VERSION = 5;
+// Read both v4 inline owners and v5 archives until the next atomic save.
+// Older writers cannot interpret the new table references.
+const DATABASE_VERSION = 6;
 const OWNER_BODIES = "ownerBodies";
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];

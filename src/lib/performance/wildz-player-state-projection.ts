@@ -1,3 +1,4 @@
+import { normalizeWildsActivityHistory } from "../../features/play/wallet/wilds-activity-history";
 import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
 import { admitWorkerCards } from "./wildz-worker-inventory";
@@ -10,6 +11,8 @@ export type WildzPlayerProjectionMessage = {
   id: string;
   keyFile?: import("@receiz/sdk").ReceizKeyFile;
   input: WildzPlayerStateProjectionInput;
+  actionBase?: string;
+  actionCount?: number;
   reuseInventory?: boolean;
   atlasBaseId?: string;
   incremental?: boolean;
@@ -22,7 +25,7 @@ export type WildzPlayerProjectionMessage = {
 /** Worker-local references reduce copying. The emitted player vault stays complete. */
 export function createWildzPlayerProjection() {
   let previous: { id: string; owner: string; inventory: WildzPlayerStateProjectionInput["playState"]["inventory"];
-    archive: HeldArchive; held: ReturnType<typeof creationBase> } | undefined;
+    history: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; archive: HeldArchive; held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   return (message: WildzPlayerProjectionMessage) => {
     const { input } = message;
@@ -57,7 +60,15 @@ export function createWildzPlayerProjection() {
     // Keep the supplied territory independent of the sight around this particular
     // movement. The vault normalizer adds sight for each individual snapshot.
     const atlas = normalizeWildsExplorationAtlas(territory, { x: 0, z: 0 });
-    const playState = reuseArchive({...input.playState,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
+    let actionHistory = input.playState.actionHistory;
+    const count = message.actionCount ?? 0;
+    if (message.actionBase !== undefined || count !== 0) {
+      if (!base || base.id !== message.actionBase || !Number.isSafeInteger(count) || count <= 0 ||
+        count > base.history.length || !Array.isArray(actionHistory)) throw Error("wildz_player_projection_history_missing");
+      actionHistory = count === base.history.length && !actionHistory.length ? base.history
+        : normalizeWildsActivityHistory(base.history.slice(0,count).concat(actionHistory));
+    }
+    const playState = reuseArchive({...input.playState,actionHistory,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
     pinReceivedQuarantine(playState);
     const player = createWildsPlayerVault({...input,playState});
     if ((playState.quarantinedInventory?.length ?? 0) !== (player.playState.quarantinedInventory?.length ?? 0))
@@ -65,7 +76,7 @@ export function createWildzPlayerProjection() {
     // Cache only after normalization/verification succeeds.
     // Normalization can migrate or merge cards. Delta slots refer to
     // the input sequence, never to the resulting display order.
-    previous = { id: message.id, owner: input.playerId, inventory: inventory.slice(), archive: captureArchive(player.playState), held: creationBase(world) };
+    previous = { id: message.id, owner: input.playerId, history:player.playState.actionHistory, inventory: inventory.slice(), archive: captureArchive(player.playState), held: creationBase(world) };
     lastAtlas = { id: message.id, owner: input.playerId, value: atlas };
     return player;
   };

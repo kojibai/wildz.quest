@@ -30,7 +30,7 @@ import { projectWildsResourcePackagePersistence } from "./wilds-resource-package
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { restoreWildsBurrowSpace } from "./wilds-burrow";
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-structure-support";
-import { appendWildsActivity, normalizeWildsActivityHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
+import { appendWildsActivity, normalizeWildsActivityHistory, retainedHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
 import { retainedProofIndex, retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
@@ -634,7 +634,7 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   const burrows = owned?.burrows;
   const keepBurrows = burrows && Object.keys(burrows).length && Object.values(burrows).every(row=>isDeeplyFrozenPlainProofData(row));
   const history = state.actionHistory;
-  const reuseHistory = Array.isArray(history) && history.length && history.every(retainedActivity);
+  const reuseHistory = Array.isArray(history) && history.length && (retainedHistory(history) || history.every(retainedActivity));
   const serialized = serializePlayState({ ...state,
     ...(reuseHistory ? {actionHistory:[]} : {}),
     ...(keepQuarantine ? {quarantinedInventory:[]} : {}),
@@ -1663,8 +1663,9 @@ export function applyWildsInput(state: PlayState, input: WildsInput): PlayState 
   if (moving && previous?.authority === "local" && previous.title === "Travel"
     && input.kaiUPulse! >= previous.uPulse && input.kaiUPulse! - previous.uPulse < 1_000_000) {
     const updated = { ...previous, uPulse: input.kaiUPulse!, detail: `Moved to X ${next.player.x.toFixed(1)} · Z ${next.player.z.toFixed(1)}` };
-    // Replace only the coalesced tail in a single copy. A save may
-    // still be serializing the preceding movement snapshot.
+    if (retainedHistory(state.actionHistory)) return { ...next, actionHistory: appendWildsActivity(state.actionHistory, updated) };
+    // Older in-memory saves can carry an unnormalized prefix. Keep every
+    // earlier object intact and normalize only the new tail.
     const actionHistory = state.actionHistory.slice();
     actionHistory[actionHistory.length - 1] = normalizeWildsActivityHistory([updated])[0]!;
     return { ...next, actionHistory };

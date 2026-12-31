@@ -1,3 +1,5 @@
+import { retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { isDeeplyFrozenPlainProofData } from "../../features/play/immutable-proof-data";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { retainedProofIndex } from "../../features/play/wilds-received-proof-immutability";
 import { PLAYER_SEGMENT_CHARS } from "./wildz-player-state-transport";
@@ -47,7 +49,11 @@ function* pieces(value: unknown): Generator<string> {
   } else yield JSON.stringify(value);
 }
 
-function retained(value: unknown) {
+function retained(value: unknown, name:string) {
+  if (Array.isArray(value) && ((name==="actionHistory" && retainedHistory(value)) ||
+    (name==="quarantinedInventory" && value.every(row=>isDeeplyFrozenPlainProofData(row))))) {
+    return {keys:[] as string[],rows:value.slice() as object[]};
+  }
   if (Array.isArray(value)) return value.every(isAdmittedWildsCard)
     ? { keys: [] as string[], rows: value.slice() as object[] } : undefined;
   const table = value && typeof value === "object" ? retainedProofIndex(value) : undefined;
@@ -90,7 +96,7 @@ export function createPlayerRunWriter() {
       }
     }
     async function table(name:string, prefix:string, value:unknown) {
-      const prior = held.get(name), current = retained(value);
+      const prior = held.get(name), current = retained(value,name);
       const start = next.length;
       if (!buffer && prior && current && prior.start === start && prior.prefix === prefix &&
           prior.keys.length === current.keys.length && prior.keys.every((k,i)=>current.keys[i]===k) &&
@@ -157,8 +163,7 @@ export function createPlayerRunWriter() {
     for (const name of ["quarantinedInventory","actionHistory"]) {
       if (state[name] === undefined) continue;
       omit.push(name);
-      await append([","+JSON.stringify(name)+":"]);
-      await append(pieces(state[name]));
+      await table(name,","+JSON.stringify(name)+":",state[name]);
       if (next.length) await flush();
     }
     await append(fields(state,omit,true));

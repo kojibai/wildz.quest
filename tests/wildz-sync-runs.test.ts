@@ -54,3 +54,17 @@ test("small saves take one request, failed parts cannot acknowledge a complete s
   const result=JSON.parse(await write(value,"x",async()=>({id:++uploads})));
   assert.equal(result.segments.length,uploads);
 });
+
+test("the SDK commits every player segment in order and indexes the exact Kai ledger", async () => {
+  const {playerGroupIndex} = await import("../src/lib/receiz/wildz-player-state-segments");
+  const sdk = await import("@receiz/sdk");
+  const groups = Array.from({length:377},(_,i)=>["player-state-"+i]);
+  const index = playerGroupIndex(groups, 5400000000);
+  let merkle = sdk.createEmptyReceizCompositeMerkleState();
+  for (const group of groups) merkle = sdk.appendReceizCompositeMerkleLeaf(merkle,sdk.digestReceizCompositeCanonical(group));
+  assert.equal(index.root,merkle.root);
+  assert.equal(index.kaiUPulse,5400000000);
+  assert.deepEqual(index.fibonacci.checkpoints.map(c=>c.distance),sdk.receizCompositeFibonacciDistancesUpTo(groups.length));
+  for (const c of index.fibonacci.checkpoints) assert.equal(c.artifactDigest,sdk.digestReceizCompositeCanonical(groups[c.operationCount]));
+  assert.notEqual(playerGroupIndex(groups.reverse(),5400000000).root,index.root);
+});

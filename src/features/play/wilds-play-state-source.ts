@@ -1,4 +1,5 @@
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
+import { retainedHistory } from "./wallet/wilds-activity-history";
 import type { PlayState } from "./game-state";
 import { idleEncounterState } from "./encounter-state";
 import { trailCard } from "./trail-card-index";
@@ -39,12 +40,19 @@ export function retainWildsLocalPosition(incoming: PlayState, current: PlayState
     player: current.player, siteSpace: current.siteSpace, partyTravelRevision: current.partyTravelRevision };
 }
 
+const ledgerPulses = new WeakMap<PlayState["actionHistory"], number>();
+
 /** Only player actions advance the player ledger; world observations and export
  * timestamps cannot authorize replacing local gameplay. */
 export function wildsPlayerLedgerPulse(state: PlayState): number {
-  return (state.actionHistory ?? []).reduce((pulse, entry) =>
+  const history = state.actionHistory;
+  const held = ledgerPulses.get(history);
+  if (held !== undefined) return held;
+  const latest = (history ?? []).reduce((pulse, entry) =>
     entry.authority === "local" && Number.isSafeInteger(entry.uPulse)
       ? Math.max(pulse, entry.uPulse) : pulse, -1);
+  if (retainedHistory(history)) ledgerPulses.set(history,latest);
+  return latest;
 }
 
 export function hasLaterWildsPlayerLedger(incoming: PlayState, local: PlayState): boolean {

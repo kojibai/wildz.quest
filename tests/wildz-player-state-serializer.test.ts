@@ -236,3 +236,36 @@ test("sync keeps quarantined history separate and checks a replacement even when
   assert.throws(()=>project(changed),/quarantined_card_invalid/);
   assert.deepEqual(first.playState.quarantinedInventory,[archived]);
 });
+
+test("the sync worker receives only a normalized action tail and rejects a stale base", async () => {
+  const {createWildzPlayerProjectionEncoder} = await import("../src/lib/performance/wildz-player-state-projection");
+  const {createOwnerBoundInitialPlayState} = await import("../src/features/play/game-state");
+  const {appendWildsActivity,normalizeWildsActivityHistory} = await import("../src/features/play/wallet/wilds-activity-history");
+  const encode = createWildzPlayerProjectionEncoder();
+  const messages: Parameters<typeof encode>[0][] = [];
+  const worker = {
+    onmessage:null as ((event:MessageEvent)=>void)|null, onerror:null as ((event:ErrorEvent)=>void)|null,
+    postMessage(message:Parameters<typeof encode>[0]) {
+      messages.push(message);
+      const body = encode(structuredClone(message));
+      queueMicrotask(()=>this.onmessage?.({data:{id:message.id,ok:true,body}} as MessageEvent));
+    }, terminate(){}
+  };
+  const serializer = createWildzPlayerStateSerializer({ createWorker:()=>worker });
+  const playerId = "tail_sync", exportedAt = "2026-11-17T12:00:00.000Z";
+  const state = createOwnerBoundInitialPlayState(playerId,exportedAt);
+  const entries = normalizeWildsActivityHistory(Array.from({length:1000},(_,i)=>({
+    id:"activity:"+i,kind:"activity",title:"Travel",detail:"carried",uPulse:i,authority:"local"
+  })));
+  for (const history of [entries,entries,appendWildsActivity(entries,{...entries.at(-1)!,detail:"new",uPulse:1000})]) {
+    const result = await serializer.serialize({playerId,exportedAt,playState:{...state,actionHistory:history},
+      settings:{avatarStyle:null,movementMode:"walk",audio:{}},personalEvents:[],receipts:[],
+      canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null}});
+    assert.deepEqual(JSON.parse(result!).player.playState.actionHistory,JSON.parse(JSON.stringify(history)));
+  }
+  assert.deepEqual(messages.map(m=>m.input.playState.actionHistory.length),[1000,0,1]);
+  const last = messages.at(-1)!;
+  assert.throws(()=>encode({...last,actionBase:"stale",inventoryBaseId:last.id,atlasBaseId:last.id,
+    ...(last.creationBaseId ? {creationBaseId:last.id} : {})}),/history_missing/);
+  serializer.close();
+});

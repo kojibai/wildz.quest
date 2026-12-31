@@ -14,6 +14,13 @@ export type WildsActivityEntry = Readonly<{
 
 // Only reuse the exact immutable result of normalization. A copied or
 // changed row must pass the same field and duplicate checks as before.
+const normalizedHistories = new WeakSet<object>();
+export const retainedHistory = (history: unknown) => Array.isArray(history) && normalizedHistories.has(history);
+function retainHistory(entries: WildsActivityEntry[]) {
+  Object.freeze(entries);
+  normalizedHistories.add(entries);
+  return entries;
+}
 const normalizedEntries = new WeakSet<object>();
 export const retainedActivity = (entry:WildsActivityEntry) => normalizedEntries.has(entry);
 function normalizedEntry(entry:WildsActivityEntry) {
@@ -28,15 +35,31 @@ function normalizedEntry(entry:WildsActivityEntry) {
 
 export function normalizeWildsActivityHistory(value: unknown): WildsActivityEntry[] {
   if (!Array.isArray(value)) return [];
-  const entries = value.filter((entry): entry is WildsActivityEntry => Boolean(entry)
-    && typeof entry.id === "string" && entry.kind === "activity" && typeof entry.title === "string"
-    && typeof entry.detail === "string" && Number.isSafeInteger(entry.uPulse)
-    && (entry.authority === "local" || entry.authority === "world"));
-  return [...new Map(entries.map(entry=>[entry.id,normalizedEntry(entry)])).values()];
+  if (retainedHistory(value)) return value;
+  const entries = new Map<string, WildsActivityEntry>();
+  let immutable = true;
+  for (const entry of value) {
+    if (!entry || typeof entry.id !== "string" || entry.kind !== "activity" || typeof entry.title !== "string"
+      || typeof entry.detail !== "string" || !Number.isSafeInteger(entry.uPulse)
+      || (entry.authority !== "local" && entry.authority !== "world")) continue;
+    const row = normalizedEntry(entry);
+    if (!retainedActivity(row)) immutable = false;
+    entries.set(row.id, row);
+  }
+  const result = [...entries.values()];
+  return immutable ? retainHistory(result) : result;
 }
 
 export function appendWildsActivity(history: readonly WildsActivityEntry[] | undefined, entry: WildsActivityEntry): WildsActivityEntry[] {
-  return normalizeWildsActivityHistory([...(history ?? []), entry]);
+  if (!history || !retainedHistory(history)) return normalizeWildsActivityHistory([...(history ?? []), entry]);
+  const row = normalizeWildsActivityHistory([entry])[0];
+  if (!row) return history as WildsActivityEntry[];
+  // Coalesced travel replaces the last entry. Keep insertion order for
+  // duplicate events from other sources, without normalizing their neighbors.
+  const at = history.at(-1)?.id === row.id ? history.length - 1 : history.findIndex(event => event.id === row.id);
+  const result = [...history];
+  result[at < 0 ? result.length : at] = row;
+  return retainedActivity(row) ? retainHistory(result) : result;
 }
 
 /** Retain each device's records and the newest version of coalesced travel. */

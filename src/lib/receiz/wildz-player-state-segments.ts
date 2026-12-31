@@ -1,5 +1,6 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { appendReceizCompositeMerkleLeaf, createEmptyReceizCompositeMerkleState, digestReceizCompositeCanonical } from "@receiz/sdk";
+import { vaultSegmentMembership } from "../../features/play/vault-source-blocks";
+import { digestReceizCompositeCanonical } from "@receiz/sdk";
 import { PLAYER_SEGMENT_CHARS, playerStateRuns } from "../performance/wildz-player-state-transport";
 import { preparePlayerStateParts, readPlayerStateParts } from "./wildz-player-state-parts";
 import { openWildsRoamingTransport, sealWildsRoamingTransport } from "./wilds-roaming-transport-integrity";
@@ -26,10 +27,11 @@ export function uploadGroups(segments: unknown, signer: Signer) {
   return segments.map((sealed, i) => openWildsRoamingTransport<string[]>(sealed, purpose(signer, i)));
 }
 
-export function groupRoot(groups: string[][]) {
-  let merkle = createEmptyReceizCompositeMerkleState();
-  for (const ids of groups) merkle = appendReceizCompositeMerkleLeaf(merkle, digestReceizCompositeCanonical(ids));
-  return merkle.root;
+// The same ordered child digests back both SDK projections. The enclosing
+// signed publication still binds the exact player, membership and order.
+export function playerGroupIndex(groups: string[][], kaiUPulse: number) {
+  const {merkle,fibonacci} = vaultSegmentMembership(groups.map(ids => digestReceizCompositeCanonical(ids)));
+  return { root: merkle.root, kaiUPulse, fibonacci };
 }
 
 export async function prepareMergedRuns(text: string, url: string, signer: Signer, held: string[][]) {

@@ -1,6 +1,5 @@
-import { normalizeWildsActivityHistory } from "../../features/play/wallet/wilds-activity-history";
-import { exactHeldRow } from "../../features/play/wilds-held-archive";
-import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
+import { normalizeWildsActivityHistory, retainedHistory } from "../../features/play/wallet/wilds-activity-history";
+import { exactHeldRow, captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { admitWorkerCards, restoreWorkerInventory } from "./wildz-worker-inventory";
 import { creationBase, retainReceivedWildsWorldProofs, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
@@ -83,8 +82,9 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
            count>cached.history.length || !Array.isArray(input.playState.actionHistory))))
         throw Error("wildz_durable_save_history_version_invalid");
       const actions = input.playState.actionHistory;
-      const tail = normalizeWildsActivityHistory(actions);
-      const history = count ? cached!.history.slice(0,count).concat(tail) : tail;
+      const history = count && count === cached!.history.length && !actions.length
+        ? cached!.history
+        : normalizeWildsActivityHistory(count ? cached!.history.slice(0, count).concat(actions) : actions);
       const incoming = reuseArchive({...input.playState, actionHistory:history, ownedWorldAdditions:world, inventory},archive);
       pinReceivedQuarantine(incoming);
       const playState = await saveWildzRestoredPlayState(
@@ -99,10 +99,10 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         && unchangedRows(held.creationEvents, savedWorld.creationEvents);
       const savedActions = playState.actionHistory;
       const reusedActions = matches && count && savedActions.length>=count &&
-        history.slice(0,count).every((entry,i)=>entry===savedActions[i]) ? count : 0;
+        (cached!.history === savedActions || cached!.history.every((entry,i)=>i >= count || entry === savedActions[i])) ? count : 0;
       const sameActions = matches && message.retainActions && reusedActions===count && Array.isArray(actions)
         && actions.length+count===savedActions.length && actions.every((entry,i)=>exactHeldRow(savedActions[i+count],entry));
-      cached = matches ? { scope, history:savedActions.slice(), archive:captureArchive(playState), version: message.inventoryVersion, inventory: playState.inventory,
+      cached = matches ? { scope, history:retainedHistory(savedActions) ? savedActions : savedActions.slice(), archive:captureArchive(playState), version: message.inventoryVersion, inventory: playState.inventory,
         ...(held && same ? { held } : {}) } : null;
       const includesInventory = Boolean(message.returnInventory || !matches);
       return { id: message.id, ok: true, playState: { ...playState,
