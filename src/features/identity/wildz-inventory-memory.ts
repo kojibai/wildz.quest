@@ -56,6 +56,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   const batch: Promise<string>[] = [];
   let started = performance.now();
   let paintAt = started + 12;
+  let paint: Promise<void> | undefined;
   for (const card of inventory) {
     let pending = cardDigests.get(card);
     if (!pending) {
@@ -78,12 +79,15 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
       count += batch.length;
       batch.length = 0;
       if (count < inventory.length && performance.now() - started >= 4) {
-        // Scheduler continuations can keep winning over the loading screen
-        // for an entire Vault. Use an existing batch boundary to let it paint.
-        // All ordered bytes still have to match before any card is admitted.
-        if (pinForRestore && performance.now() >= paintAt && typeof document !== "undefined" &&
-            document.visibilityState === "visible") {
-          await yieldOpeningPaint();
+        // Request a paint at the first cooperative boundary. A paint while
+        // awaiting the next batches already satisfies this slice. Waiting for
+        // another one at its deadline adds a full frame on a large restore.
+        const visible = pinForRestore && typeof document !== "undefined" && document.visibilityState === "visible";
+        if (visible) paint ??= yieldOpeningPaint();
+        else paint = undefined;
+        if (paint && performance.now() >= paintAt) {
+          await paint;
+          paint = undefined;
           paintAt = performance.now() + 12;
         } else await yieldWildzForeground();
         started = performance.now();

@@ -1,5 +1,6 @@
 "use client";
 
+import { groundPixels, type GroundPixels } from "./wilds-ground-pixels";
 import { useEffect } from "react";
 import * as THREE from "three";
 
@@ -7,29 +8,19 @@ const SIZE = 128;
 let ground: THREE.DataTexture | undefined;
 let surface: Promise<void> | undefined;
 
-// A single optional decode per page. Gameplay and the first frame use the fallback.
-export function hydrateWildsGroundTexture() {
+// One optional decode per page. Gameplay can start on the grain if the image is late.
+export function hydrateWildsGroundTexture(decode?: (blob: Blob) => Promise<GroundPixels | undefined>) {
   // A page owns one consumer for the whole terrain. No tile or biome change
   // needs to recolor, decode, dispose, or upload this image again.
   const texture = getWildsGroundTexture();
   return surface ??= fetch("/textures/wilds-forest-loam.webp")
     .then(async response => {
       if (!response.ok) return;
-      const bitmap = await createImageBitmap(await response.blob());
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        // This scratch canvas only transfers pixels to the shared sampler.
-        // Avoid a synchronous GPU readback during the first world frames.
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        if (!context) return;
-        context.drawImage(bitmap, 0, 0);
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-        texture.dispose(); // Release the small allocation before uploading the decoded size.
-        texture.image = { data: new Uint8Array(pixels.data.buffer), width: canvas.width, height: canvas.height };
-        texture.needsUpdate = true;
-      } finally { bitmap.close(); }
+      const blob = await response.blob();
+      const pixels = await decode?.(blob) ?? await groundPixels(blob);
+      texture.dispose(); // Release the small allocation before uploading the decoded size.
+      texture.image = pixels;
+      texture.needsUpdate = true;
     }).catch(() => { /* The generated ground grain remains available. */ });
 }
 

@@ -1,5 +1,7 @@
 "use client";
 import { receiveCloudLight } from "./wilds-cloud-light";
+import { hydrateWildsGroundTexture } from "./wilds-ground-texture";
+import type { GroundPixels } from "./wilds-ground-pixels";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { wildsReliefGLSL } from "./wilds-natural-form";
@@ -31,16 +33,39 @@ export function prepareWildsPlantTextures() {
   started = true;
   try {
     const worker = new Worker(new URL("./wilds-plant-pixels.worker.ts", import.meta.url), {type:"module"});
-    const stop = () => worker.terminate();
+    // Fetch alongside the plant work. The worker posts its maps before
+    // servicing any messages, so a slow ground fetch cannot delay foliage.
+    let plantsReady = false, groundReady = false, stopped = false;
+    let respond: ((pixels?: GroundPixels) => void) | undefined;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      worker.terminate();
+      respond?.();
+    };
+    const decode = (blob: Blob) => new Promise<GroundPixels | undefined>(resolve => {
+      if (stopped || typeof OffscreenCanvas === "undefined") return resolve(undefined);
+      respond = resolve;
+      try { worker.postMessage(blob); } catch { resolve(undefined); }
+    });
     worker.onmessageerror = stop;
     worker.onerror = event => { event.preventDefault(); stop(); };
     worker.onmessage = ({data}) => {
-      stop();
+      if (plantsReady) {
+        respond?.(data);
+        return;
+      }
+      plantsReady = true;
+      if (groundReady) stop();
       for (const role of ["grass","trunk","canopy","petal"] as const) {
         const pixels = data?.[role];
         if (pixels instanceof Uint8Array && pixels.length === 128*128*4) textureFor(role,pixels);
       }
     };
+    void hydrateWildsGroundTexture(decode).finally(() => {
+      groundReady = true;
+      if (plantsReady) stop();
+    });
   } catch { /* Offline or blocked worker. The material owns its fallback. */ }
 }
 

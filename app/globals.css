@@ -18299,6 +18299,17 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-app .wildz-explorer-capsule strong { color: #f1f2df; }
 .wildz-app .wildz-explorer-capsule small { color: #bdcfbe; }
 
+/* Keep the HUD's tinted faces, borders and shadows. Sampling the live
+   WebGL canvas behind each control stalls the first camera turn. Include
+   generated faces such as the nourishment pill, but leave menus outside
+   the world stage and the renderer's own lighting effects alone. */
+#play .wilds-stage *,
+#play .wilds-stage *::before,
+#play .wilds-stage *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* Compact phone HUD; the minimap keeps its existing dimensions. */
 @media (max-width: 640px) and (orientation: portrait) {
   .wildz-reference-hud {

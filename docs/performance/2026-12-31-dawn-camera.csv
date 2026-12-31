@@ -1,0 +1,13 @@
+first,build,mode,draws,seconds,estimated_misses,misses_after_touch,p99_ms,max_ms,over50,peak_mib,retained_mib,textures,buffers,programs
+updated,reference,new,727,12.09,0,0,17.81,32.56,0,94.39,39.78,35,546,65
+updated,reference,cold,2165,36.14,4,4,17.76,91.65,1,137.3,53.36,34,400,62
+updated,reference,offline,1083,18.04,0,0,17.75,18.14,0,130.93,61.81,34,368,61
+updated,updated,new,727,12.11,2,0,17.78,41.7,0,88.16,39.52,35,543,64
+updated,updated,cold,1085,18.08,0,0,17.75,20.34,0,125.87,52.21,34,386,62
+updated,updated,offline,1085,18.07,0,0,17.74,18.61,0,135.19,61.33,34,368,62
+reference,reference,new,731,12.19,1,0,18.01,40.44,0,92.85,39.59,36,538,62
+reference,reference,cold,2455,40.92,1,1,17.93,33.91,0,133.6,54.54,32,343,47
+reference,reference,offline,2195,36.57,0,0,17.98,26.84,0,137.83,62.24,34,373,57
+reference,updated,new,725,12.07,0,0,18.15,26.6,0,91.19,39.7,36,546,65
+reference,updated,cold,1084,18.06,0,0,17.76,21.92,0,122.15,52.09,34,386,62
+reference,updated,offline,2166,36.15,4,4,17.66,97.53,1,147.65,62.26,34,408,63
