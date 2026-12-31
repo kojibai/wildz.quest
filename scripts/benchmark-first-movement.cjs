@@ -237,7 +237,40 @@ async function exerciseLedger(page, touch) {
   }, {begin,start});
 }
 
-async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger, direction = 1) {
+// Optional, isolated stress run. Count outstanding allocations without
+// retaining any WebGL handles. A missing delete is a pressure indicator,
+// not proof of a GPU leak (the browser also collects unreachable handles).
+function observeMemory() {
+  const gl = WebGL2RenderingContext.prototype;
+  const live = {}, peak = {}, samples = [];
+  for (const kind of ["Texture", "Buffer", "VertexArray", "Program", "Framebuffer", "Renderbuffer"]) {
+    const created = new WeakSet();
+    live[kind] = peak[kind] = 0;
+    const create = gl["create"+kind], release = gl["delete"+kind];
+    gl["create"+kind] = function() {
+      const handle = create.apply(this, arguments);
+      if (handle) {
+        created.add(handle);
+        peak[kind] = Math.max(peak[kind], ++live[kind]);
+      }
+      return handle;
+    };
+    gl["delete"+kind] = function(handle) {
+      if (created.delete(handle)) live[kind]--;
+      return release.apply(this, arguments);
+    };
+  }
+  window.rosterMemory = {live,peak,samples};
+  let frame = 0;
+  function tick() {
+    if (window.opening?.t.world && frame++ % 60 === 0)
+      samples.push({ms: Math.round(performance.now()), heap:performance.memory.usedJSHeapSize, ...live});
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger, direction = 1, memory = false) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -252,6 +285,7 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
     if (url.origin === "https://receiz.com" && url.pathname === "/api/kai/head") observations.push(response.status());
   });
   if (travel || ledger) await page.addInitScript(observeTravel);
+  if (memory) await page.addInitScript(observeMemory);
   await page.addInitScript(measureOpening, visitor || noHead ? null : receipt);
   const session = await context.newCDPSession(page);
   if (cellular && mode !== "offline") {
@@ -274,9 +308,10 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
     const send = (type,touchPoints) => session.send("Input.dispatchTouchEvent",{type,touchPoints});
     await send("touchStart",[stick]);
     await send("touchStart",[stick,look]);
-    for (let i=0; i<360; i++) {
+    const steps = memory && mode !== "new" ? 1080 : 360;
+    for (let i=0; i<steps; i++) {
       const distance = i<80 ? .1 : i<140 ? .25 : .435;
-      const angle = i<155 ? 0 : i<235 ? -.8 : i<305 ? .55 : 1.6;
+      const angle = i<155 ? 0 : i<235 ? -.8 : i<305 ? .55 : i<360 ? 1.6 : 1.6+(i-360)*Math.PI/90;
       stick.x = x + box.width*distance*Math.cos(angle);
       stick.y = y + box.height*distance*Math.sin(angle);
       look.x = 203+85*Math.sin(i/17);
@@ -319,6 +354,15 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
     console.log(mode, "travel", {frames:frames.length, headings, changed,
       worst:Math.round(Math.max(...gaps)), stalls:gaps.filter(ms=>ms>50).length});
   }
+  if (memory) {
+    // Force collection only after the measured interval and touch release.
+    const before = await session.send("Runtime.getHeapUsage");
+    await session.send("HeapProfiler.collectGarbage");
+    const after = await session.send("Runtime.getHeapUsage");
+    const dom = await session.send("Memory.getDOMCounters");
+    result.memory = {...await page.evaluate(() => window.rosterMemory), before, after, dom};
+    console.log(mode,"retained MiB", (after.usedSize/1048576).toFixed(1), "nodes",dom.nodes);
+  }
   // A screenshot can pause the compositor during the following input.
   if (screenshot && !ledger) await page.screenshot({ path: screenshot });
   assert.equal(result.stats.contexts, 1, "opening must share a single WebGL context");
@@ -359,10 +403,11 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline", "--interleave", "--reverse"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline", "--interleave", "--reverse", "--memory"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   const reopen = options.includes("--repeat-offline");
+  if (options.includes("--memory")) assert.ok(options.includes("--travel"),"Use --memory with --travel");
   if (reopen) {
     assert.ok(options.includes("--fixed-hold") && !noHead && !visitor && !options.includes("--travel") && !options.includes("--ledger"),
       "Use --repeat-offline with --fixed-hold on a restored launch run");
@@ -421,7 +466,7 @@ async function main() {
         }
         const context = profiles.get(index);
         const direction = reopen && mode === "offline" && step % 2 === 0 ? -1 : 1;
-        const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction);
+        const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction, options.includes("--memory"));
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();

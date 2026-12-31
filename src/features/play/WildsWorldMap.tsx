@@ -238,7 +238,8 @@ function WildsWorldMapView({
     const bar = scaleBar.current;
     if (!bar || !scale) return;
     if (bar.textContent !== scale.label) bar.textContent = scale.label;
-    bar.style.setProperty("--scale-width", `${scale.pixels.toFixed(1)}px`);
+    const width = `${scale.pixels}px`;
+    if (bar.style.getPropertyValue("--scale-width") !== width) bar.style.setProperty("--scale-width", width);
   }, []);
   const inspectorRef = useRef<HTMLElement>(null);
   const buildBoxOffset = useRef({ x: 0, y: 0 });

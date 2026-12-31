@@ -72,7 +72,7 @@ function batches(): Record<Shape, Batch> {
 export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentProps) {
   const quality=props.qualityTier??'medium';
   const audioRegistry=useContext(WildsEmbodiedAudioContext);
-  const audioPositions=useRef(new Map<string,WildsEmbodiedSource>());
+  const audioPositions=useRef(useMemo(() => new Map<string,WildsEmbodiedSource>(), []));
   const latest=useRef(props);
   const plants=useMemo(batches,[]);
   const animals=useMemo(batches,[]);
@@ -81,23 +81,23 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const renderedHunt=useRef<WildsAnimalHuntPresentation|null|undefined>(undefined);
   const huntFrame=useMemo(createWildsHuntAnimationFrame,[]);
   const huntPick=useMemo<Pick>(()=>({kind:'hunt'}),[]);
-  const plantPicks=useRef(new Map<string, Extract<Pick,{kind:'plant'}>>());
-  const animalPicks=useRef(new Map<string, Extract<Pick,{kind:'animal'}>>());
+  const plantPicks=useRef(useMemo(() => new Map<string, Extract<Pick,{kind:'plant'}>>(), []));
+  const animalPicks=useRef(useMemo(() => new Map<string, Extract<Pick,{kind:'animal'}>>(), []));
   const retainPlantRows=useMemo(createWildsNourishmentPlantRenderCache,[]);
   const retainedSources = useMemo(() => new Set<string>(), []);
   const retainedSlots = useMemo(() => new Map<Shape, number>(), []);
   const renderedPlants=useRef<readonly WildsNourishmentPlantRenderRow[]|null>(null);
   const renderedAnimals=useRef<readonly (WildsWildAnimalProjection|WildsOwnedLivestockProjection)[]>([]);
   const wildResidents = useRef<readonly WildsWildAnimalProjection[]>([]);
-  const listening = useRef(new Map<string, {
+  const listening = useRef(useMemo(() => new Map<string, {
     x: number; y: number; z: number; atMs: number; startedAt: number; quietSince: number; sampledAt: number; bodyYaw: number; lookYaw: number;
-  }>());
+  }>(), []));
   const observedContact = useRef(-Infinity);
-  const exposureById = useRef(new Map<string, ReturnType<typeof createFaunaExposure>>());
+  const exposureById = useRef(useMemo(() => new Map<string, ReturnType<typeof createFaunaExposure>>(), []));
   const weatherPose = useRef<WildsFaunaAttentionPose | null>(null);
   const company = useMemo(createFaunaCompany, []);
   const witness = useRef({id:"", atMs:-Infinity, x:0, y:0, z:0});
-  const visits = useRef(new Map<string, WildsResidentVisit>());
+  const visits = useRef(useMemo(() => new Map<string, WildsResidentVisit>(), []));
   const nextVisit = useRef({ atMs: 0, index: 0 });
   const nextSight = useRef({ atMs: 0, index: 0 });
   const detourPose = useRef<WildsFaunaLifePose | null>(null);

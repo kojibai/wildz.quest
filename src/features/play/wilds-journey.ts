@@ -179,7 +179,11 @@ export function recallWildsJourney(
 // A game at home and a rest both belong to the home journal. Keep
 // the finer distinction for conversation without changing stored records.
 export function journeyScene(memory:WildsJourneyMemory) {
-  if ((memory.kind==="home" || memory.kind==="discovered") && memory.subjectId.startsWith("lantern:")) return "lantern";
+  if (memory.kind==="home" || memory.kind==="discovered") {
+    if (memory.subjectId.startsWith("lantern:")) return "lantern";
+    if (memory.subjectId.startsWith("river:")) return "river";
+    if (memory.subjectId.startsWith("higher:")) return "higher";
+  }
   if (memory.kind==="discovered" && memory.subjectId.startsWith("circuit:")) return "circuit";
   return memory.kind;
 }
@@ -189,6 +193,7 @@ export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,p
   if (memory === null) return null;
   if (!memory) return "Your explorer journal has no matching shared memory yet. A new adventure together can change that.";
   const action: Record<JourneyScene, string> = {
+    river:"you won River 31 with this companion", higher:"you called five cards in Higher or lower with this companion",
     lantern:"you won a hand of Lantern 21 with this companion", circuit:"you finished a race with this companion",
     summit: "you reached a summit together", "summit-rest": "you fell asleep on the summit with this companion beside you",
     met: "you first met this companion", harvest: "you gathered resources with this companion",

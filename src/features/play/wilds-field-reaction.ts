@@ -472,7 +472,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   const event=fresh && journeyScene(latest);
   if (event && event !== "summit" && event !== "summit-rest" && worldDistance(o.player,latest.position) < 10) {
-    const words = {lantern:"You won! Shall I deal again?",circuit:"Across the line together!",camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
+    const words = {river:"Our suit won!",higher:"Five calls in a row!",lantern:"You won! Shall I deal again?",circuit:"Across the line together!",camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
     return say("place:"+latest.id,words[event],"joy",projectWorldPoint(latest.position,o.player.origin) ?? undefined,true);
   }
   // A finished lap or hand belongs to this companion, even when the
@@ -481,8 +481,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     for (let i=o.shared.length-1;i>=0;i--) {
       const note=o.shared[i]!;
       const scene=journeyScene(note);
-      if ((scene!=="lantern" && scene!=="circuit") || worldDistance(o.player,note.position)>7) continue;
-      const words=scene==="lantern" ? pick("Remember the hand you won here?", "You beat me at Lantern 21 here. Rematch?") :
+      if ((scene!=="lantern" && scene!=="circuit" && scene!=="river" && scene!=="higher") || worldDistance(o.player,note.position)>7) continue;
+      const words=scene==="river" ? "We won River 31 here. Want me to watch the discards again?" :
+        scene==="higher" ? "Five calls in a row here. Another round of Higher or lower?" :
+        scene==="lantern" ? pick("Remember the hand you won here?", "You beat me at Lantern 21 here. Rematch?") :
         pick("Remember crossing the finish here?", "We ran this circuit together. Shall we try for a faster lap?");
       const line=say("place:"+note.id,words,"soft",projectWorldPoint(note.position,o.player.origin) ?? undefined);
       if (line) return line;

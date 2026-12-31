@@ -44,6 +44,7 @@ export function createCreatureTraffic() {
     neighbours = undefined;
   }
   const cache = new WeakMap<Body, {
+    coverReach:number;
     x:number; z:number; runtime: WildsSiteRuntimeProjection; cover?:WildsObstacleIndex;
     room?: {leader:Point; target:Point; slot?:Point; radius:number; height:number};
     cave:boolean; walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
@@ -92,10 +93,13 @@ export function createCreatureTraffic() {
       b.y = wildsSiteRuntimeGroundY(runtime,space,b.x,b.z,frameHeight(b.x,b.z,frame));
     }
     const {x,y,z} = b;
-    if (!local || local.runtime !== runtime || local.cover !== cover || Math.abs(x-local.x)>1.5 || Math.abs(z-local.z)>1.5) {
+    // A changed silhouette can outgrow the old neighbourhood before
+    // the centre crosses a cell. Include the full recovery ring at either size.
+    const coverReach = Math.max(6, (checkRock ? rockRings*.36 : 3) + rockRadius + 1.5);
+    if (!local || local.coverReach < coverReach || local.runtime !== runtime || local.cover !== cover || Math.abs(x-local.x)>1.5 || Math.abs(z-local.z)>1.5) {
       // Include the outer recovery ring, the body and 1.5 m of cache drift.
-      const span = checkRock ? rockRings*.36 + rockRadius + 1.5 : 6;
-      local = {runtime,cover,x,z,cave:space!==outer && runtime.physical.portals.some(p=>p.toSpaceId===space),walls:nearbyWildsSiteSolids(runtime,space,x,z,span),
+      const span = coverReach;
+      local = {coverReach,runtime,cover,x,z,cave:space!==outer && runtime.physical.portals.some(p=>p.toSpaceId===space),walls:nearbyWildsSiteSolids(runtime,space,x,z,span),
         terrain:cover && space===outer ? queryWildsObstacles(cover,{minX:x-span,maxX:x+span,minZ:z-span,maxZ:z+span}) : []};
       cache.set(b,local);
     }

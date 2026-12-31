@@ -46,3 +46,22 @@ test("even a gap smaller than one sample splits the profile and long trips bound
   assert.ok(profile.runs[0]!.at(-1)!.offset * 16000 < 155 * 48);
   assert.ok(profile.runs[1]![0]!.offset * 16000 >= 156 * 48);
 });
+
+test("10 m on the atlas matches two projected world points across rotation, pitch and zoom", async () => {
+  const {PerspectiveCamera,Vector3}=await import("three");
+  const {atlasLocalCoordinate}=await import("../src/features/play/wilds-atlas-render-tiles");
+  for(const [width,height] of [[390,844],[844,390],[1440,900]] as const)
+    for(const zoom of [1,1.5]) for(const yaw of [0,1.2,Math.PI]) for(const tilt of [.25,1.1]) {
+      const camera=new PerspectiveCamera(40,width/height,.01,500);
+      camera.zoom=zoom;
+      camera.updateProjectionMatrix();
+      const unit=1.35,distance=height*zoom*.008;
+      camera.position.set(Math.sin(yaw)*Math.sin(tilt),Math.cos(tilt),Math.cos(yaw)*Math.sin(tilt)).multiplyScalar(distance);
+      camera.lookAt(0,0,0);camera.updateMatrixWorld();
+      const project=(m:number)=>new Vector3(atlasLocalCoordinate(-480+m*Math.cos(yaw),-10,unit),0,
+        atlasLocalCoordinate(960-m*Math.sin(yaw),20,unit)).project(camera).x*width/2;
+      const scale=atlasScaleBar(camera.position.length(),camera.getEffectiveFOV(),height,unit)!;
+      assert.equal(scale.label,"10 m");
+      assert.ok(Math.abs(project(5)-project(-5)-scale.pixels)<1e-8);
+    }
+});

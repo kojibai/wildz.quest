@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect } from "react";
+import { useThree } from "@react-three/fiber";
 import { WebGLRenderTarget } from "three";
 import { prewarmRestoredWildsScene, prewarmWildsSceneShadersCooperatively, wildsSceneShaderSignature } from "./wilds-shader-prewarm";
 import { createWildsTravelPrograms } from "./wilds-opening-programs";
@@ -9,15 +9,31 @@ import { scheduleAfterPaint } from "./schedule-after-paint";
 
 /** Optional shader preparation never participates in the first-frame gate. */
 export function WildsShaderPrewarm() {
-  const { gl, scene, camera } = useThree();
-  const drawn = useRef(false);
-  useFrame(() => { drawn.current = true; });
+  const gl = useThree(state => state.gl);
+  const scene = useThree(state => state.scene);
+  const camera = useThree(state => state.camera);
   useEffect(() => {
     if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
     const controller = new AbortController();
     const prepared = new WeakMap();
     const primed = new WeakSet<NonNullable<typeof gl.info.programs>[number]>();
-    const travel = createWildsTravelPrograms();
+    let travel: ReturnType<typeof createWildsTravelPrograms> | undefined;
+    // The first real draw is already linked. Don't build speculative travel
+    // meshes or scan the scene while the driver or the player is busy.
+    let quietAfter = performance.now() + 450;
+    const activity = () => { quietAfter = performance.now() + 320; };
+    const events = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
+    for (const event of events) window.addEventListener(event, activity, {capture:true, passive:true});
+    const afterQuietPaint = (task: () => void) => {
+      let cancel: () => void;
+      const resume = () => {
+        const delay = quietAfter - performance.now();
+        if (delay > 0) cancel = scheduleAfterPaint(resume, window, delay);
+        else task();
+      };
+      cancel = scheduleAfterPaint(resume);
+      return () => cancel();
+    };
     const target = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     let signature: string | null = null;
     let idle: number | null = null;
@@ -31,17 +47,19 @@ export function WildsShaderPrewarm() {
     };
     const check = () => {
       if (controller.signal.aborted) return;
-      if (!drawn.current || document.visibilityState === "hidden") { schedule(); return; }
-      const run = () => {
+      if (performance.now() < quietAfter || document.visibilityState === "hidden") { schedule(); return; }
+      const run = (deadline?: IdleDeadline) => {
         idle = null;
         if (controller.signal.aborted || document.hidden) return;
+        if (performance.now() < quietAfter || (deadline && deadline.timeRemaining() < 3)) { schedule(); return; }
         const next = `${gl.outputColorSpace}|${gl.toneMapping}|${camera.layers.mask}|${wildsSceneShaderSignature(scene)}`;
         if (next === signature) { schedule(); return; }
         signature = next;
+        travel ??= createWildsTravelPrograms();
         cancelPreparation = prewarmWildsSceneShadersCooperatively(gl, scene, camera, target,
-          controller.signal, scheduleAfterPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes, prepared, primed);
+          controller.signal, afterQuietPaint, () => { cancelPreparation = null; schedule(); }, "auto", travel.meshes, prepared, primed);
       };
-      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 1_000 });
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run);
       else timer = window.setTimeout(run, 0);
     };
     // A timer or idle callback left over from a hidden tab can otherwise
@@ -79,9 +97,7 @@ export function WildsShaderPrewarm() {
       releaseRecovery = prewarmRestoredWildsScene(gl, scene, camera);
       if (!document.hidden) schedule();
     };
-    // The next animation callback follows this scene's initial draw; scheduling
-    // work as a task keeps compilation out of the frame/readiness callback.
-    const first = window.requestAnimationFrame(() => { timer = window.setTimeout(check, 0); });
+    const first = window.requestAnimationFrame(() => { timer = window.setTimeout(check, 450); });
     document.addEventListener("visibilitychange", visibility);
     gl.domElement.addEventListener("webglcontextlost", lost);
     gl.domElement.addEventListener("webglcontextrestored", restored);
@@ -91,7 +107,8 @@ export function WildsShaderPrewarm() {
       gl.domElement.removeEventListener("webglcontextlost", lost);
       gl.domElement.removeEventListener("webglcontextrestored", restored);
       clearPrograms();
-      travel.dispose();
+      for (const event of events) window.removeEventListener(event, activity, true);
+      travel?.dispose();
       target.dispose();
     };
   }, [camera, gl, scene]);

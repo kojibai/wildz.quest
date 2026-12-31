@@ -14,8 +14,10 @@ export type FieldGameScene = {
   table?: FieldTable;
   staff?: ReturnType<typeof import("./field-outfitters").hallStaff>;
   hand?: LanternHand;
+  signal?: {gesture:"hit"|"stand"; at:number};
   guestCards?: readonly number[];
   lit?: boolean;
+  greeting?: "dealer" | "shop";
   pace?: TrailRace;
   gate?: FieldPoint;
   next?: FieldPoint;
@@ -211,4 +213,41 @@ export function writeTrailPace(race: TrailRace, now: number, out: FieldPoint) {
   out.x = a.x+(b.x-a.x)*t;
   out.y = a.y+(b.y-a.y)*t+1;
   out.z = a.z+(b.z-a.z)*t;
+}
+
+// River 31 is open information. Every exchange leaves the discarded card
+// on the river for the other seat. Passing burns it for a fresh draw.
+export type RiverHand = LanternHand & {river:number; turns:number; draw:number};
+export function riverScore(cards:readonly number[]) {
+  const totals=[0,0,0,0];
+  for(const card of cards) {
+    const suit=Math.floor(card/13), rank=card%13;
+    totals[suit]=totals[suit]!+(rank===0?11:Math.min(rank+1,10));
+  }
+  return Math.max(...totals);
+}
+export function dealRiver(random=Math.random):RiverHand {
+  const deck=shuffledDeck(random);
+  return {deck,player:deck.slice(0,3),dealer:deck.slice(3,6),river:deck[6]!,draw:7,turns:0,result:null};
+}
+const swapRiver=(cards:readonly number[],slot:number,river:number)=>cards.map((c,i)=>i===slot?river:c);
+export function riverChoice(cards:readonly number[],river:number) {
+  let best=riverScore(cards),slot=-1;
+  for(let i=0;i<cards.length;i++){
+    const score=riverScore(swapRiver(cards,i,river));
+    if(score>best){slot=i;best=score;}
+  }
+  return slot;
+}
+export function playRiver(hand:RiverHand,slot:number):RiverHand {
+  if(hand.result || !Number.isInteger(slot) || slot< -1 || slot>2)return hand;
+  let draw=hand.draw;
+  const player=swapRiver(hand.player,slot,hand.river);
+  const offer=hand.player[slot]??hand.deck[draw++]!;
+  const reply=riverChoice(hand.dealer,offer);
+  const dealer=swapRiver(hand.dealer,reply,offer);
+  const river=hand.dealer[reply]??hand.deck[draw++]!;
+  const turns=hand.turns+1, a=riverScore(player), b=riverScore(dealer);
+  const result=turns<3 && Math.max(a,b)<31 ? null : a===b?"push":a>b?"win":"loss";
+  return {...hand,player,dealer,river,turns,draw,result};
 }

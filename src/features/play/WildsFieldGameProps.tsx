@@ -25,16 +25,20 @@ function lanternTexture() {
   return print;
 }
 
-const CounterResident = memo(function CounterResident({name,x,y,z,hand,dealing}: {
-  name:string; x:number; y:number; z:number; hand?:FieldGameScene["hand"]; dealing?:boolean
+const CounterResident = memo(function CounterResident({name,x,y,z,hand,dealing,greet}: {
+  name:string; x:number; y:number; z:number; hand?:FieldGameScene["hand"]; dealing?:boolean; greet?:boolean
 }) {
   const hands = useRef<WildsHandActionState>({left:null,right:null});
   useEffect(() => {
+    if (greet && !hand && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const started=performance.now();
+      guideWildsHand(hands.current,"right",{side:1,x:32,y:-38,started,released:started+480});
+    }
     if (!hand || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const started = performance.now();
     guideWildsHand(hands.current,"left",{side:-1,x:-42,y:46,started,released:started+190});
     guideWildsHand(hands.current,"right",{side:1,x:46,y:54,started:started+95,released:started+340});
-  },[hand]);
+  },[hand,greet]);
   return <group name={(dealing ? "dealer-" : "outfitter-")+name} position={[x,y,z]} rotation={[0,Math.PI,0]}>
     <WildsExplorer identityKey={"resident:"+name} handActionsRef={hands} remote atCounter
       style={dealing ? "female" : "male"} worldPosition={{x,z}} />
@@ -45,14 +49,23 @@ const CounterResident = memo(function CounterResident({name,x,y,z,hand,dealing}:
 // action immediately, including while the previous card is still moving.
 function DealSlide({hand, geometry}: {hand:NonNullable<FieldGameScene["hand"]>; geometry:BufferGeometry}) {
   const previous = useRef<typeof hand | undefined>(undefined);
-  const motion = useRef<{start:number; from:Float32Array; slots:number[]} | null>(null);
+  const motion = useRef<{start:number; from:Float32Array; slots:number[]; sources:number[]} | null>(null);
   useLayoutEffect(() => {
     const prior = previous.current;
     previous.current = hand;
     motion.current = null;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const slots:number[] = [];
-    if (prior?.deck === hand.deck) {
+    const slots:number[] = [], sources:number[]=[];
+    if ("river" in hand && prior?.deck===hand.deck && "river" in prior) {
+      // Exchanged cards travel from the actual prior hand or the river.
+      // Only a fresh draw comes from the deck.
+      const before=[...prior.player,...prior.dealer,prior.river];
+      [...hand.player,...hand.dealer,hand.river].forEach((card,i)=>{
+        if(card===before[i])return;
+        slots.push(1+i);
+        sources.push(1+before.indexOf(card));
+      });
+    } else if (prior?.deck === hand.deck) {
       for(let i=prior.player.length;i<hand.player.length;i++) slots.push(1+i);
       for(let i=prior.dealer.length;i<hand.dealer.length;i++) slots.push(1+hand.player.length+i);
     } else {
@@ -61,28 +74,30 @@ function DealSlide({hand, geometry}: {hand:NonNullable<FieldGameScene["hand"]>; 
         if(i<hand.dealer.length) slots.push(1+hand.player.length+i);
       }
     }
+    if ("river" in hand && prior?.deck!==hand.deck) slots.push(1+hand.player.length+hand.dealer.length);
     if (!slots.length) return;
     const from = new Float32Array(geometry.getAttribute("position").array);
-    motion.current = {start:performance.now(),from,slots};
+    motion.current = {start:performance.now(),from,slots,sources};
   },[geometry, hand]);
   useFrame(() => {
     const move = motion.current;
     if (!move) return;
     const time = performance.now()-move.start;
     const attr=geometry.getAttribute("position"), v=attr.array;
-    const {from,slots}=move;
+    const {from,slots,sources}=move;
     for(let i=0;i<slots.length;i++){
       const t=Math.min(1,Math.max(0,(time-60-i*92)/205));
       const blend=t*t*(3-2*t);
       const start=slots[i]!*24;
       // Translate the whole print, including dealer-facing cards. Opposite
       // corners give its center without interpolating through a flat fold.
-      const dx=(.43-(from[start]!+from[start+12]!)/2)*(1-blend);
-      const dz=-(from[start+2]!+from[start+14]!)/2*(1-blend);
+      const source=(sources[i]??0)*24;
+      const dx=(from[source]!+from[source+12]!-from[start]!-from[start+12]!)*.5*(1-blend);
+      const dz=(from[source+2]!+from[source+14]!-from[start+2]!-from[start+14]!)*.5*(1-blend);
       for(let j=0;j<24;j+=3){
         const k=start+j;
         v[k]=from[k]!+dx;
-        v[k+1]=(.098+i*.001)*(1-blend)+from[k+1]!*blend+.04*4*t*(1-t);
+        v[k+1]=(from[source+1]!+.003+i*.001)*(1-blend)+from[k+1]!*blend+.04*4*t*(1-t);
         v[k+2]=from[k+2]!+dz;
       }
     }
@@ -140,15 +155,16 @@ export function WildsFieldGameProps({game}: {game: FieldGameScene}) {
     {gate && <TrailArch point={gate} color={finish ? "#ffdc73" : "#7dffcd"}/>}
     {next && <TrailArch point={next} color={color} ahead/>}
     {table && staff && <>
-      <CounterResident name={staff.dealer} x={table.x} y={staff.floor} z={table.z-DEALER_OFFSET} dealing hand={hand}/>
-      <CounterResident name={staff.shop.name} x={staff.shop.x} y={staff.floor} z={staff.shop.z-OUTFITTER_OFFSET}/>
+      <CounterResident name={staff.dealer} x={table.x} y={staff.floor} z={table.z-DEALER_OFFSET} dealing greet={game.greeting==="dealer"} hand={hand}/>
+      <CounterResident name={staff.shop.name} x={staff.shop.x} y={staff.floor} z={staff.shop.z-OUTFITTER_OFFSET} greet={game.greeting==="shop"}/>
     </>}
     {table && <group position={[table.x,table.y+.018,table.z]}>
+      <mesh position={[0,-.008,0]}><boxGeometry args={[1.15,.014,game.guestCards && hand ? .93 : .63]}/><meshStandardMaterial color="#b4874b" roughness={.48}/></mesh>
       <mesh rotation={[-Math.PI/2,0,0]}><planeGeometry args={[1.12,game.guestCards && hand ? .9 : .6]}/><meshStandardMaterial color="#134338"/></mesh>
-      <mesh position={[-.45,.14,0]}><cylinderGeometry args={[.075,.10,.26,6]}/>
+      <mesh position={[-.48,.14,-.205]}><cylinderGeometry args={[.075,.10,.26,6]}/>
         <meshStandardMaterial color={lit ? "#ffe793" : "#a48248"} emissive={lit ? "#ffac36" : "#351b0d"} emissiveIntensity={lit ? 1.1 : .3}/>
       </mesh>
-      <mesh position={[-.45,.305,0]}><coneGeometry args={[.125,.09,6]}/><meshStandardMaterial color={color}/></mesh>
+      <mesh position={[-.48,.305,-.205]}><coneGeometry args={[.125,.09,6]}/><meshStandardMaterial color={color}/></mesh>
       <mesh position={[.43,.049,0]}><boxGeometry args={[.13,.09,.19]}/><meshStandardMaterial color="#e7c98d"/></mesh>
       <TableCards hand={hand} guestCards={game.guestCards}/>
     </group>}

@@ -303,6 +303,15 @@
     box-shadow: 0 0 40px 18px var(--aura), 0 0 9px #fff;
     animation: illuminate .54s ease-out both;
   }
+  /* The launch flare covers the face for 15% of 540 ms (81 ms).
+     Paint the two full SVG layers on separate frames under that light.
+     Keep the card, its controls and its exact dimensions mounted throughout. */
+  .backdrop[data-from-capsule] :global(.wilds-card-face-front .wilds-card-foil) {
+    animation: exposePrint 48ms steps(1,end) backwards;
+  }
+  .backdrop[data-from-capsule] :global(.wilds-card-art) {
+    animation: exposePrint 78ms steps(1,end) backwards;
+  }
   .backdrop[data-from-capsule] .halo { animation-delay: .18s; }
   .backdrop[data-from-capsule] .burst { animation: fieldFade .35s ease-out both; }
   .backdrop[data-from-capsule] .burst::before {
@@ -326,6 +335,10 @@
 @keyframes rewardText {
   from { opacity:0; transform:translateY(6px); }
   to { opacity:1; transform:none; }
+}
+@keyframes exposePrint {
+  from { visibility: hidden; }
+  to { visibility: visible; }
 }
 @keyframes illuminate {
   from,15% { opacity:1; }

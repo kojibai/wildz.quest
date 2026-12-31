@@ -10,7 +10,7 @@ import {canAccessCreation} from './access';
 import type {CreationPoint} from './types';
 
 /** Action-time qualification from held current sources, never a frame scan or local adoption. */
-export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjection;actorId:string;position:CreationPoint;spaceId:string;heading:number;kaiUPulse:number;operationId:string;intent:'grab'|'strike'|'shoot'|'use'|'unequip';aim?:CreationAim;excludedInstanceIds?:ReadonlySet<string>}>):WildsCreationActionCommand|null{
+export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjection;actorId:string;position:CreationPoint;spaceId:string;heading:number;kaiUPulse:number;operationId:string;intent:'grab'|'strike'|'shoot'|'use'|'unequip';aim?:CreationAim;coverDistance?:number;excludedInstanceIds?:ReadonlySet<string>}>):WildsCreationActionCommand|null{
  const {world,actorId,position,spaceId,heading,kaiUPulse,operationId,intent}=input;
  const held=Object.values(world.creations??{}).find(source=>!input.excludedInstanceIds?.has(source.instance.instanceId)&&currentCreationEquipment(source.instance,actorId));
  const equipment=held&&currentCreationEquipment(held.instance,actorId);
@@ -29,7 +29,7 @@ export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjec
   const common={operationId,actorId,instanceId:held.instance.instanceId,nodeId:equipment.nodeId,expectedHeads,kaiUPulse};
   const command:WildsCreationActionCommand={type:'creation.action',commandId:operationId,actorPosition:position,spaceId,actionRequest:{...common,action:intent==='shoot'?'discharge':'work',equipment:{actionId:operationId,actorId,expectedHead:held.instance.head,targetId:held.instance.instanceId,targetHead:held.instance.head,spaceId,position,targetPosition:position,kaiUPulse,...(input.aim?{aim:input.aim}:{})}}};
   if(intent==='shoot'){
-   let nearest=Infinity,target:WildsCreationActionCommand|null=null;
+   let nearest=input.coverDistance ?? Infinity,target:WildsCreationActionCommand|null=null;
    for(const source of Object.values(world.creations??{})){
     const instance=source.instance;if(input.excludedInstanceIds?.has(instance.instanceId)||instance.instanceId===held.instance.instanceId||instance.spaceId!==spaceId||instance.stage==='destroyed'||heldCreationGearAssembly(instance))continue;
     const poses=creationNodePoses(source.command.definition,instance.pose);

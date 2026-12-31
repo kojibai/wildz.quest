@@ -44,7 +44,7 @@ export function createWildsCrewPhysicalSampler(input: {
   const near = (x: number, z: number, extent: number) => Math.abs(x - input.originX) <= reach + extent && Math.abs(z - input.originZ) <= reach + extent;
   const solids=nearbyWildsSiteSolids(input.runtime,input.spaceId,input.originX,input.originZ,reach+radius);
   const obstacles = input.spaceId === "wildz.space.outer.v1"
-    ? input.obstacles.filter(o => o.material !== "soft" && near(o.position.x, o.position.z, o.radius)) : [];
+    ? input.obstacles.filter(o => o.material !== "soft" && near(o.position.x, o.position.z, radius + o.radius)) : [];
   const overBudget = solids.length + obstacles.length > 4096;
   type Block = { x: number; z: number; lo: number; hi: number; hx: number; hz: number; cylinder: boolean };
   const bins = new Map<number, Map<number, Block[] | null>>();

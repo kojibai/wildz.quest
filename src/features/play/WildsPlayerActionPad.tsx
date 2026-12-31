@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Crosshair, Target, Hammer, Undo2 } from 'lucide-react';
 import {wildsEquipmentHandLabel,type WildsEquipmentControls} from './wilds-equipment-controls';
 import {classifyHandStroke, composePadMotion, type PadMotion, type HandGuide} from "./wilds-player-actions";
@@ -48,7 +48,7 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   ledgeStage?: 'hang' | 'mantle' | null;
 }) {
   const presses = useRef<Record<WildsPlayerHand, {pointerId: number; startedAt: number; x:number; y:number; button:HTMLButtonElement; pad?:HTMLElement; guide?:HandGuide} | null>>({left: null, right: null});
-  const chains = useRef(new Map<number,PadMotion>());
+  const chains = useRef(useMemo(() => new Map<number,PadMotion>(), []));
   const strokeMotion = (id:number, x:number, y:number, started:number, pressure:number, guide?:HandGuide) => {
     const now = performance.now();
     const next = composePadMotion(chains.current.get(id), now, x, y, padDirection?.current, now-started, pressure);
@@ -59,8 +59,8 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   const pointerClick = useRef<Record<WildsPlayerHand,boolean>>({left:false,right:false});
   const repeatFire=useRef<ReturnType<typeof setInterval>|null>(null);
   const currentAction=useRef(onHandAction);currentAction.current=onHandAction;
-  const heldKeys=useRef(new Set<string>());
-  const gearHolders=useRef({left:new Set<string>(),right:new Set<string>()});
+  const heldKeys=useRef(useMemo(() => new Set<string>(), []));
+  const gearHolders=useRef(useMemo(() => ({left:new Set<string>(),right:new Set<string>()}), []));
   const ranged=equipment?.mode==='bow'||equipment?.mode==='rifle';
   const resetPress = (hand: WildsPlayerHand) => {
     const press = presses.current[hand];

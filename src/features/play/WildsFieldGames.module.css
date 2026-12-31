@@ -42,42 +42,8 @@
 }
 .strip button:active { background: #236450; }
 .strip button:focus-visible { outline: 2px solid #ffe28b; }
-.info, .hands > div { display: grid; gap: .22rem; }
-.info span { color: #d5ede1; }
-.hands { flex-basis: 100%; display: flex; justify-content: space-evenly; gap: .7rem; text-align: center; }
-.hands > div { min-width: 0; flex: 1; align-content: start; }
-.cards {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  padding-left: .92rem;
-  row-gap: .16rem;
-}
-.cards b {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: 0 0 clamp(2.45rem, 12vw, 3.3rem);
-  aspect-ratio: 96 / 136;
-  margin-left: -.92rem;
-  background: #fff9e8;
-  color: #122c28;
-  border-radius: .28rem;
-  box-shadow: -.07rem .08rem .15rem #00150e66, 0 .12rem .25rem #00150e44;
-}
-.cards i {
-  position: absolute;
-  inset: 0;
-  background-image: url("/textures/wilds-lantern.webp");
-  background-size: 800% 700%;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 .5px #60492c55;
-}
-.cards b[data-red="true"] { color: #a02536; }
-.cards b[data-back="true"] { background: #234c46; color: #ffd578; }
-@media(max-height: 520px) {
-  .cards b { flex-basis: 2.35rem; }
-}
+.info {display:grid;gap:.22rem}
+.info span {color:#d5ede1}
 /* Keep the finish readout clear of the right thumb on tall phones. */
 @media (orientation: portrait) {
   .strip[data-finished] { top: 54%; }
@@ -93,7 +59,37 @@
   max-width: 16rem;
   overflow-wrap: anywhere;
 }
-.strip[data-table] .info {flex-basis:100%;text-align:center}
-@media (orientation:portrait) {
-  .strip[data-table] {top:58%;max-width:min(88%,23rem)}
+.tableActions {
+  position:absolute;z-index:17;left:50%;top:70%;transform:translateX(-50%);
+  display:grid;justify-items:center;gap:5px;pointer-events:none;white-space:nowrap;
+  color:#fff8da;font-size:13px;font-weight:700;text-shadow:0 1px 3px #000,0 0 8px #02140f;
 }
+.tableActions output {font-variant-numeric:tabular-nums;white-space:pre}
+.tableActions small {font-size:11px;max-width:72vw;white-space:normal;text-align:center}
+.tableActions div {display:flex;gap:3px}
+.tableActions button {
+  display:grid;place-content:center;justify-items:center;gap:1px;min-width:44px;min-height:44px;
+  background:radial-gradient(ellipse,#102a24ee,#081c18cc 64%,transparent 70%);
+  border:0;border-radius:50%;padding:4px;color:#fff5d6;pointer-events:auto;
+  font:inherit;font-size:10px;touch-action:manipulation;
+}
+.tableActions button svg {width:17px;height:17px;stroke-width:1.75}
+.tableActions button:active {transform:scale(.93);color:#fedd91}
+.tableActions button:focus-visible {outline:2px solid #ffe28b}
+.tableActions .read {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@media (orientation:portrait){
+  .tableActions {top:auto;bottom:calc(4% + env(safe-area-inset-bottom));left:62%}
+  .tableActions small {max-width:55vw;overflow-wrap:anywhere}
+}
+@media (orientation:landscape){
+  .tableActions {top:auto;bottom:calc(6% + env(safe-area-inset-bottom));left:80%}
+  .tableActions small {max-width:27vw;overflow-wrap:anywhere}
+}
+/* These are siblings of the hand, never ancestors of the table or the
+   movement pad. Return their space immediately when leaving the game. */
+.tableActions ~ :global(.wildz-world-controls) :global(.wildz-quick-utilities),
+.tableActions ~ :global(.wildz-world-controls) :global(.wildz-tools-home),
+.tableActions ~ :global(.wildz-world-controls) :global(.wildz-companion-home),
+.tableActions ~ :global(.wilds-left-instrument-home),
+.tableActions ~ :global(.wilds-map-status-home),
+.tableActions ~ :global(.wildz-reference-home) {display:none}

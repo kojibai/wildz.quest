@@ -1,0 +1,17 @@
+build,fixture,action,headings,steps,pressToFirstDraw,shaderLinks,missed,draws,medianTickMs,worstDraw,drawStalls,longTasks,frames,p95,max,over50,touch,moved,pressToCreditMs,creditMs,postCreditWorst
+reference,capsule,capture,61,126,1.48,13,0,275,16.665,30,0,0,275,17,31,0,8,True,,,
+updated,capsule,capture,61,125,13.75,19,0,271,16.665,24,0,0,271,17,24,0,8,True,,,
+updated,large,capture,61,126,14.85,17,0,279,16.665,38,0,0,279,17,38,0,7,True,,,
+reference,large,capture,61,126,13.64,14,1,281,16.665,42,0,0,281,18,42,0,9,True,,,
+reference,timber,timber,61,64,14.56,1,0,207,16.665,26,0,0,207,17,26,0,7,True,41,86,26
+reference,timber,bond,61,125,20.54,0,0,270,16.665,22,0,0,270,18,22,0,5,True,,,
+updated,timber,timber,61,100,14.8,1,0,242,16.665,29,0,0,242,17,29,0,6,True,39,87,29
+updated,timber,bond,61,126,17.77,0,0,271,16.665,19,0,0,271,17,19,0,5,True,,,
+updated,stone,stone,61,124,16.58,1,0,270,16.665,31,0,0,270,17,31,0,8,True,34,88,31
+updated,stone,bond,61,125,24.75,0,0,272,16.665,26,0,0,272,17,25,0,8,True,,,
+reference,stone,stone,61,101,14.95,1,0,244,16.665,35,0,0,244,17,35,0,6,True,41,88,35
+reference,stone,bond,61,130,15.97,0,0,274,16.665,18,0,0,274,17,18,0,6,True,,,
+reference,hay,hay,61,103,15.42,1,0,246,16.665,28,0,0,246,17,28,0,6,True,36,91,28
+reference,hay,bond,61,125,18.91,0,0,270,16.665,20,0,0,270,17,20,0,6,True,,,
+updated,hay,hay,61,124,15.81,1,0,269,16.665,30,0,0,269,17,30,0,7,True,22,78,30
+updated,hay,bond,61,127,21.41,0,0,272,16.665,23,0,0,272,17,23,0,5,True,,,

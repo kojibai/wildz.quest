@@ -31,7 +31,7 @@ export function lanternTableLayout(hand?: LanternHand, guest?: readonly number[]
     const step = Math.min(.141, .54 / cards.length);
     cards.forEach((id, i) => {
       const across = i - (cards.length - 1) / 2;
-      card(lanternFace(id, dealer && i === 1 && !hand?.result),
+      card(lanternFace(id, dealer && i === 1 && !hand?.result && !!hand && !("river" in hand)),
         across * step, .007 + i * .0016, z + Math.abs(across) * .003,
         (dealer ? Math.PI : 0) + across * .045, visitor ? .11 : .128);
     });
@@ -40,6 +40,7 @@ export function lanternTableLayout(hand?: LanternHand, guest?: readonly number[]
   if (hand) {
     row(hand.player, guest?.length ? .048 : .137);
     row(hand.dealer, guest?.length ? -.229 : -.137, true);
+    if ("river" in hand && typeof hand.river==="number") card(lanternFace(hand.river),-.39,.012,0,-.08,.128);
   }
   if (guest?.length) row(guest, hand ? .308 : .137, false, true);
   return {positions, uvs, indices};

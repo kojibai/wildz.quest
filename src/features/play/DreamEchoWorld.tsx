@@ -3,7 +3,7 @@
 import {memo,useEffect,useId,useReducer,useRef,useState,type PointerEvent} from "react";
 import {Icons} from "@/components/icons";
 import type {DreamProps} from "./WildsDreamWorld";
-import {advanceEcho,flashback,guideEcho,startEcho,targetRune,tideWindow,touchEcho,type DreamChapter,type DreamJourney} from "./dream-echoes";
+import {echoMatches,advanceEcho,flashback,guideEcho,startEcho,targetRune,tideWindow,touchEcho,type DreamChapter,type DreamJourney} from "./dream-echoes";
 import {GOLDEN_ANGLE,INV_PHI} from "./wilds-natural-form";
 
 import {dreamAtmosphere,dreamColors} from "./dream-flight";
@@ -140,15 +140,17 @@ export function DreamEchoWorld({stage,trial,journey,kind,traceMemory,companionNa
     window.addEventListener("keydown",key,true);
     return ()=>window.removeEventListener("keydown",key,true);
   });
-  const lit=playing && g.help?rune:g.lit;
+  const returning=playing && echoMatches(g);
+  const lit=playing && (g.help||returning)?rune:g.lit;
   const feedback=won?"Nine gates crossed":g.hurt?"Try again":!playing?tide?"Follow the star":"Watch the blooms":
+    returning?WILDS_DREAM_RUNES[rune]+(tide?" · Wider tide":" · A bloom from your flight"):
     tide?WILDS_DREAM_RUNES[rune]+" gate":g.help?WILDS_DREAM_RUNES[rune]+" blooms next":"Play it back";
   return <section className={styles.world+" "+styles.echo} role="dialog" aria-modal="true" aria-label={name} data-hurt={g.hurt} ref={dialog} tabIndex={-1}>
     <DreamHorizon journey={journey} round={g.round} tide={tide}/>
     <header><div><small>{sky.moment.ark} · Dream {stage.chapter+1} · {g.round+1} / 3</small><h2>{name}</h2></div>
       <button aria-label="Wake up" onClick={wake}><Icons.close size={21}/></button></header>
     <div className={styles.progress}><b>{g.taps.length} / 9</b>
-      {g.trial.rounds.flat().map((r,i)=><i key={i} data-active={i===g.taps.length} style={{background:i<g.taps.length?dreamColors[r]:undefined}}/>)}
+      {g.trial.rounds.flat().map((r,i)=><i key={i} data-active={i===g.taps.length} style={{background:i<g.taps.length?dreamColors[r]:stage.wake[i]!==undefined?dreamColors[stage.wake[i]!]+"55":undefined}}/>)}
       <span aria-label={3-g.misses+" chances left"}>{"✦".repeat(3-g.misses)}{"✧".repeat(g.misses)}</span>
     </div>
     {echo && <div className={styles.recall}>{echo}</div>}
@@ -171,7 +173,7 @@ export function DreamEchoWorld({stage,trial,journey,kind,traceMemory,companionNa
       </svg>
     </button>:<div className={styles.orchard} data-trail={stage.variant} onPointerDown={bloom} onPointerMove={bloom}>
       {WILDS_DREAM_RUNES.map((name,i)=><button key={i} disabled={!playing} aria-label={name+" flower"}
-        data-note={i} data-bloom={i===lit || g.pressed===i} style={{color:dreamColors[i],order:(i+(stage.seed>>>(g.round*2)))%4}} onClick={e=>{if(!stage.variant || e.detail===0)play(i)}}>
+        data-note={i} data-bloom={i===lit || g.pressed===i} style={{color:dreamColors[i],order:(i+(stage.wake[[0,2,5][g.round]!]??(stage.seed>>>(g.round*2))))%4}} onClick={e=>{if(!stage.variant || e.detail===0)play(i)}}>
         <Flower rune={i}/><span>{i+1} · {name}</span>
       </button>)}
     </div>}

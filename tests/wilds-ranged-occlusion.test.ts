@@ -173,3 +173,13 @@ test('actual ranged ray remains blocked by an authored monument inside a clearan
  assert.ok(composeWildsConstructionTerrain(physical,projectWildsConstructionTerrain(world)).solids.some(solid=>solid.id===box.id));
  assert.throws(()=>assertCreationRangedHitUnoccluded(world,shot(service,start)),/creation_action_ray_occluded/);
 });
+
+test("terrain cover before an authorized target discharges only the held weapon",()=>{
+ const {service}=fixture([{id:'gear',position,gear:'bow'},{id:'target',position:{...position,z:4980}}]);
+ const input={world:service.snapshot(),actorId:actor,position,spaceId:outer,heading:0,kaiUPulse:30,operationId:'occlusion:terrain',intent:'shoot' as const,aim:{direction:{x:0,y:0,z:-1}}};
+ assert.equal(prepareCreationHandAction({...input,coverDistance:25})?.actionRequest.action,'damage');
+ const command=prepareCreationHandAction({...input,coverDistance:3});
+ assert.ok(command);
+ assert.equal(command.actionRequest.action,'discharge');
+ assert.equal(execute(service,command).projection.creations!.target.instance.nodeStates.part.condition,100);
+});

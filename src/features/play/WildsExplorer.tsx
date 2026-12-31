@@ -342,6 +342,7 @@ export function WildsExplorer({
   sceneFloorY = 0,
   remote = false,
   atCounter = false,
+  tablePose,
   passageSpace, passageRuntime,
   opensInWater = false,
   detailed = !remote,
@@ -375,6 +376,7 @@ export function WildsExplorer({
   sceneFloorY?: number;
   remote?: boolean;
   atCounter?: boolean;
+  tablePose?: {x:number; y:number; z:number; signal?:import("./wilds-field-games").FieldGameScene["signal"]};
   passageSpace?: string;
   passageRuntime?:import("./wilds-site-runtime").WildsSiteRuntimeProjection;
   opensInWater?: boolean;
@@ -1233,6 +1235,33 @@ export function WildsExplorer({
     } else if (droppingGrip) {
       if (leftEquipment.current) { leftEquipment.current.position.set(0,-WILDS_FOREARM_LENGTH,0); leftEquipment.current.quaternion.identity(); }
       if (rightEquipment.current) { rightEquipment.current.position.set(0,-WILDS_FOREARM_LENGTH,0); rightEquipment.current.quaternion.identity(); }
+    }
+    // Pose the real arm chain. Both palms stay on the near rail between
+    // signals, and a sweep turns from the shoulder instead of sliding a mesh.
+    if (tablePose && torso && !ledge && !sleeping && grounded) {
+      const {x,y,z,signal}=tablePose;
+      root.current.position.set(x,0,z+.665);
+      root.current.rotation.set(0,0,0);
+      torso.rotation.set(-.16,0,0);
+      const stand=signal?.gesture==="stand";
+      const t=signal && motion ? Math.min(1,Math.max(0,(performance.now()-signal.at)/(stand?680:520))) : 0;
+      const arc=Math.sin(t*Math.PI);
+      const press=stand?0:Math.max(0,1-Math.min(Math.abs(t-.36),Math.abs(t-.64))*8);
+      const sweep=stand ? arc*arc*(.135-.115*Math.sin(2*Math.PI*t)) : 0;
+      const reach=arc*arc*(stand?.16:.135);
+      for (let side=-1;side<=1;side+=2) {
+        const arm=side>0?rightShoulder.current:leftShoulder.current;
+        const elbow=side>0?rightElbow.current:leftElbow.current;
+        const palm=side>0?rightWrist.current:leftWrist.current;
+        if (!arm || !elbow || !palm) continue;
+        const lift=side>0 ? (stand?.105:.047)*arc-.054*press : 0;
+        handPoint.set(x+side*.233-(side>0?sweep:0),y+.058+lift,z+.397-(side>0?reach:0));
+        torso.worldToLocal(handPoint).sub(arm.position);
+        const pose=wildsHandReachAngles(handPoint.x,handPoint.y,handPoint.z);
+        arm.rotation.set(pose.pitch,pose.yaw,0,"YXZ");
+        elbow.rotation.set(pose.elbow,0,0);
+        palm.rotation.set(Math.PI/2+.16-pose.pitch-pose.elbow-(side>0?.18*press:0),0,0);
+      }
     }
     if (hips.current && spine.current && leftKnee.current && rightKnee.current) {
       writeWildsExplorerTrousers(trousers, hips.current, spine.current, leftKnee.current, rightKnee.current);

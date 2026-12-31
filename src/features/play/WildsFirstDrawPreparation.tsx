@@ -9,7 +9,10 @@ export function WildsFirstDrawPreparation({ onPrepared, suspended }: {
   onPrepared?: (prepared: boolean) => void;
   suspended: boolean;
 }) {
-  const { gl, scene, camera, get } = useThree();
+  const gl = useThree(state => state.gl);
+  const scene = useThree(state => state.scene);
+  const camera = useThree(state => state.camera);
+  const get = useThree(state => state.get);
   const paused = useRef(suspended);
   useLayoutEffect(() => { paused.current = suspended; }, [suspended]);
   useLayoutEffect(() => {

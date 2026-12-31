@@ -1300,7 +1300,7 @@ export function exactCompanionProgress(state: Pick<PlayState, "companionProgress
 }
 
 function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, event: GrowthEvent, earnedXp: number, recordedGrowth: LivingGrowthSnapshot): PlayState {
-  const asset = state.inventory.find((candidate) => candidate.id === assetId);
+  const asset = trailCard(state.inventory, assetId);
   if (!asset || !isLivingCardAsset(asset)) return state;
   const prior = currentCreatureHistoryProjection(asset);
   // Only accepted gameplay outcomes supply XP. A sibling's cached level
@@ -1423,7 +1423,7 @@ function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: 
   const sealed = appendRecordedGrowthToExactCard(admitted, asset.id, prepared, earnedXp, growthReferences(progress));
   if (sealed.inventory === admitted.inventory) return {...state, lastEvent:sealed.lastEvent};
   if (!earnedXp) return sealed;
-  const current = sealed.inventory.find(card=>card.id===asset.id)!;
+  const current = trailCard(sealed.inventory,asset.id)!;
   const progressNow = exactCompanionProgress(sealed,current);
   const projected = sealed.selectedAssetId === asset.id
     ? {...sealed, companionProgress:{...sealed.companionProgress,[asset.manifest.familyId]:progressNow}} : sealed;
@@ -1433,7 +1433,7 @@ function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: 
 
 function applyRecordedGrowthEvents(state: PlayState, asset: PortableCardAsset, events: GrowthEvent[]) {
   return events.reduce((next, event) => {
-    const current = next === state ? asset : next.inventory.find(card => card.id === asset.id);
+    const current = next === state ? asset : trailCard(next.inventory,asset.id);
     return current ? applyRecordedGrowth(next, current, event, event.amount) : next;
   }, state);
 }
@@ -2756,7 +2756,7 @@ function reduceWildsAction(state: PlayState, input: Exclude<WildsInput, { type: 
     // A restored bearer can precede the discovery index. An exact request
     // must never fall through to another member of the same family.
     const exact = input.assetId !== undefined;
-    const picked = state.inventory.find(asset => asset.id === (input.assetId ?? state.selectedAssetId));
+    const picked = trailCard(state.inventory, input.assetId ?? state.selectedAssetId);
     const targetCardId = input.cardId ?? (exact ? picked?.manifest.familyId : undefined) ?? state.selectedCardId;
     if (!exact && !state.discoveredCardIds.includes(targetCardId)) return state;
     const eligible = (asset: PortableCardAsset) => asset.manifest.familyId === targetCardId

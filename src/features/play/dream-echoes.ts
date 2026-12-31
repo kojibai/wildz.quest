@@ -32,13 +32,19 @@ export function flashback(m?:WildsJourneyMemory){
 const notes=["dream-root","dream-flow","dream-flame","dream-light"] as const;
 const previewSeconds=WILDS_DREAM_PREVIEW_UPULSES*KAI_PULSE_DURATION_MS/1e9;
 export function startEcho(trial:WildsDreamTrial,kind:"orchard"|"tide",seed:number,chapter?:DreamChapter){
-  return {trial,kind,seed,round:0,step:0,taps:[] as WildsDreamTap[],misses:chapter?.misses??0,help:false,variant:chapter?.variant??false,carry:chapter?.help??0,
+  return {trial,kind,seed,wake:chapter?.wake??[],round:0,step:0,taps:[] as WildsDreamTap[],misses:chapter?.misses??0,help:false,variant:chapter?.variant??false,carry:chapter?.help??0,
     phase:"preview" as "preview"|"play"|"lost"|"won",clock:0,lit:-1,pressed:-1,
     angle:chapter && chapter.lastRune>=0 ? chapter.lastRune*90 : seed%360,hurt:false,perfect:0,precision:0,waitingForPass:false};
 }
 export type Echo=ReturnType<typeof startEcho>;
 export const targetRune=(g:Echo)=>g.trial.rounds[g.round]![g.step]!;
-export function tideWindow(g:Echo){return (g.help?44:32)-g.round*4+g.carry*2;}
+// The previous passage leaves a nine-colour wake. A matching rune is
+// an assist only. The player still needs to make every timed contact.
+export function echoMatches(g:Echo){
+  const prior=g.wake[g.taps.length];
+  return prior!==undefined && prior===targetRune(g);
+}
+export function tideWindow(g:Echo){return (g.help?44:32)-g.round*4+g.carry*2+(echoMatches(g)?6:0);}
 export function tideDistance(g:Echo){
   return Math.abs(((g.angle-targetRune(g)*90+540)%360)-180);
 }
@@ -56,7 +62,7 @@ function preview(g:Echo){
 export function advanceEcho(g:Echo,delta:number,now:number,sound?:DreamSound){
   if(g.phase==="lost" || g.phase==="won")return false;
   if(now>g.trial.enteredUPulse+WILDS_DREAM_ECHO_UPULSES){
-    Object.assign(g,startEcho(createWildsDreamTrial(g.trial.assetId,now),g.kind,g.seed),{variant:g.variant,carry:g.carry});
+    Object.assign(g,startEcho(createWildsDreamTrial(g.trial.assetId,now),g.kind,g.seed),{variant:g.variant,carry:g.carry,wake:g.wake,misses:g.misses});
     sound?.("dream-enter");
     return true;
   }
@@ -65,7 +71,9 @@ export function advanceEcho(g:Echo,delta:number,now:number,sound?:DreamSound){
   if(g.kind==="tide"){
     const direction=((g.seed+g.round+(g.variant?g.step:0))%2?1:-1);
     const speed=(86+g.round*23+(g.seed%11))*(g.help ? .52 : 1);
-    g.angle=(g.angle+360+dt*direction*speed)%360;
+    const wake=g.wake[g.taps.length];
+    const flow=wake===undefined ? 1 : 1-.22*Math.cos((g.angle-wake*90)*Math.PI/180);
+    g.angle=(g.angle+360+dt*direction*speed*flow)%360;
     if(g.waitingForPass && tideDistance(g)>tideWindow(g))g.waitingForPass=false;
   }
   if(g.phase==="preview"){
@@ -130,7 +138,7 @@ export function touchEcho(g:Echo,rune:number,now:number,sound?:DreamSound){
 /** Session-local landscape and assists. Only the original nine contacts are
  * sent to the existing trial reducer. These fields never grant progress. */
 export function firstDreamChapter(journey:DreamJourney,trial:WildsDreamTrial) {
-  return {kind:journey.kind,trial,seed:journey.seed,chapter:0,misses:0,help:0,variant:false,lastRune:-1};
+  return {kind:journey.kind,trial,seed:journey.seed,chapter:0,misses:0,help:0,variant:false,lastRune:-1,wake:[] as readonly number[]};
 }
 export type DreamChapter=ReturnType<typeof firstDreamChapter>;
 export function nextDreamChapter(previous:DreamChapter,completed:WildsDreamTrial,taps:readonly WildsDreamTap[],
@@ -139,6 +147,6 @@ export function nextDreamChapter(previous:DreamChapter,completed:WildsDreamTrial
   const chapter=previous.chapter+1;
   const kind=dreamKinds[(dreamKinds.indexOf(previous.kind)+1)%dreamKinds.length]!;
   const seed=dreamSeed([previous.seed,completed.id,last.uPulse,last.rune,precision,misses].join("/"));
-  return {kind,seed,chapter,lastRune:last.rune,misses,variant:Math.floor(chapter/3)%2===1,
+  return {kind,seed,chapter,wake:taps.map(tap=>tap.rune),lastRune:last.rune,misses,variant:Math.floor(chapter/3)%2===1,
     trial:rolledTrial ?? createWildsDreamTrial(completed.assetId,last.uPulse),help:Math.min(3,precision)};
 }

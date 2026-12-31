@@ -51,6 +51,8 @@ import { requestWildsDive, requestWildsJump, WILDS_JUMP_GRAVITY } from "./wilds-
 import { createWildsPresenceMotion, recordWildsWaterEntry, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
 import {guideWildsHand, beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand,WILDS_GATHER_CONTACT_MS} from './wilds-player-actions';
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
+import {shotCover} from "./wilds-shot-cover";
+import {creationEquipmentAimOrigin} from "./creation/equipment-aim";
 import {prepareCreationHandAction} from './creation/hand-action';
 import {creationAimFromView} from './creation/equipment-aim';
 import {creationWorldActorHead} from './creation/world-action';
@@ -2285,7 +2287,7 @@ function MountedCampaign({
     aquaticPresentation.terrainElevation
   ));
   const aerialStateRef = useRef<WildsAerialTraversalState>(initialAerialState);
-  const verticalTraversalRef = useRef<WildsVerticalTraversalState>(createWildsVerticalTraversalState());
+  const verticalTraversalRef = useRef<WildsVerticalTraversalState>(useMemo(createWildsVerticalTraversalState, []));
   const ledgeGeometryCache = useRef<{ runtime: typeof siteRuntime; navigation: typeof creationNavigation; supports: typeof livingStructureSupports;
     space: string; x: number; y: number; z: number; heading: number; edges: ReturnType<typeof projectWildsGeometricLedges> } | null>(null);
   const ledgeGripSource = useRef<{ runtime: typeof siteRuntime; navigation: typeof creationNavigation; supports: typeof livingStructureSupports } | null>(null);
@@ -2311,7 +2313,7 @@ function MountedCampaign({
     if (!relocated || presenceMotion.crouched || aerialMode !== "ground" || aquaticPresentation.mode === "swim") return;
     if (!playerHeadroomIsClear(point, WILDS_PLAYER_BODY_HEIGHT) && playerHeadroomIsClear(point, WILDS_PLAYER_CROUCHED_HEIGHT)) setPlayerStance(true);
   }, [aerialMode, aquaticPresentation.mode, playerHeadroomIsClear, presenceMotion, setPlayerStance, state.siteSpace.position]);
-  const handActionsRef = useRef(createWildsHandActionState());
+  const handActionsRef = useRef(useMemo(createWildsHandActionState, []));
   const plantPlacement = useMemo(createWildsNourishmentPlantPlacement, []);
   const foodApproach = useRef<{
     plant: WildsNourishmentPlantProjection; owner: string; head: string; hand: WildsPlayerHand;
@@ -2320,7 +2322,7 @@ function MountedCampaign({
   } | null>(null);
   const foodGrip = useRef<{ sourceId: string; cropDay: number; slot: number; at: number;
     action: NonNullable<ReturnType<typeof createWildsHandActionState>[WildsPlayerHand]>; pickup: { tone: string; size: number } } | null>(null);
-  const equipmentControlsRef=useRef(createWildsEquipmentControlState());
+  const equipmentControlsRef=useRef(useMemo(createWildsEquipmentControlState, []));
   const equipmentGestureGeneration=useRef(0);
   const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection,hand?:WildsPlayerHand)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
   const [groundRunning, setGroundRunning] = useState(movementMode === "run");
@@ -4548,11 +4550,13 @@ function MountedCampaign({
     const applicationSource = livingWorld.currentApplicationResourceSource();
     const baselineActionWorld = livingWorld.currentSource();
     const aim=intent==='shoot'?creationAimFromView([...Object.values(applicationSource?.creations??{}),...Object.values(baselineActionWorld?.creations??{}).filter(source=>!applicationSource?.creations?.[source.instance.instanceId])].map(source=>({definition:source.command.definition,instance:source.instance})),position,actor.spaceId,{...controls.viewOrigin},{direction:{...controls.aimDirection}},equipmentControls?.mode==='bow'?32:56):undefined;
+    const coverDistance = aim ? shotCover(siteRuntime,actor.spaceId,creationEquipmentAimOrigin(position),aim.direction,
+      equipmentControls?.mode==="bow"?32:56,livingPhysicalObstacles,presenceMotion.faunaBodies) : undefined;
     const handIntentAllowed = intent === "grab" || intent === "shoot" || !heldCreationEquipment || heldCreationEquipment.hand === hand;
     const operationId = `creation:hand:${crypto.randomUUID()}`;
-    const sourceCandidate = applicationSource && handIntentAllowed ? prepareCreationHandAction({world: applicationSource, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: actionKai, operationId, intent,aim}) : null;
+    const sourceCandidate = applicationSource && handIntentAllowed ? prepareCreationHandAction({world: applicationSource, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: actionKai, operationId, intent,aim,coverDistance}) : null;
     const actionWorld = sourceCandidate ? applicationSource : baselineActionWorld;
-    const creationCommand = sourceCandidate ?? (baselineActionWorld && handIntentAllowed ? prepareCreationHandAction({world: baselineActionWorld, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: actionKai, operationId, intent,aim,
+    const creationCommand = sourceCandidate ?? (baselineActionWorld && handIntentAllowed ? prepareCreationHandAction({world: baselineActionWorld, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: actionKai, operationId, intent,aim,coverDistance,
       excludedInstanceIds: new Set(Object.keys(applicationSource?.creations ?? {}))}) : null);
     if(creationCommand&&actionWorld){
       const source=actionWorld.creations![creationCommand.actionRequest.instanceId],nodePosition=creationNodePoses(source.command.definition,source.instance.pose).get(creationCommand.actionRequest.nodeId)!.position;
@@ -4572,7 +4576,7 @@ function MountedCampaign({
             if (!sameHandAttempt()) throw Error("The Explorer changed. Reopen the same hand action.");
             livingWorld.adoptApplicationResourceWorld(preview.replay.world);
             const pulse = readActionKaiUPulse();
-            const refreshed = prepareCreationHandAction({world: preview.replay.world, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: pulse, operationId, intent,aim});
+            const refreshed = prepareCreationHandAction({world: preview.replay.world, actorId: ownerReceizId, position, spaceId: actor.spaceId, heading: actor.heading, kaiUPulse: pulse, operationId, intent,aim,coverDistance});
             if (!refreshed) throw Error("The weapon or target changed. Face it and try again.");
             exact = withWildsWorldCommandKai(refreshed, createKaiTemporalRoot(deriveKaiKlokMomentFromUPulse({uPulse: pulse, authority: "world"})));
           }
@@ -4599,8 +4603,8 @@ function MountedCampaign({
       };
       if(intent==='unequip'){runAction();return;}
       if(intent==='shoot'){
-        controls.shotAt=now;controls.shotKind=equipmentControls?.mode==='bow'?'bow':'rifle';controls.shotRange=creationCommand.actionRequest.action==='damage'&&'equipment'in creationCommand.actionRequest&&creationCommand.actionRequest.equipment?.hitPosition?Math.hypot(creationCommand.actionRequest.equipment.hitPosition.x-position.x,creationCommand.actionRequest.equipment.hitPosition.y-position.y-1.25,creationCommand.actionRequest.equipment.hitPosition.z-position.z):(equipmentControls?.mode==='rifle'?56:32);
-        controls.shotOrigin={x:position.x,y:position.y+1.25,z:position.z};controls.shotDirection={...aim!.direction};runAction();return;
+        controls.shotAt=now;controls.shotKind=equipmentControls?.mode==='bow'?'bow':'rifle';controls.shotRange=creationCommand.actionRequest.action==='damage'&&'equipment'in creationCommand.actionRequest&&creationCommand.actionRequest.equipment?.hitPosition?Math.hypot(creationCommand.actionRequest.equipment.hitPosition.x-position.x,creationCommand.actionRequest.equipment.hitPosition.y-position.y-1.25,creationCommand.actionRequest.equipment.hitPosition.z-position.z):coverDistance!;
+        controls.shotOrigin=creationEquipmentAimOrigin(position);controls.shotDirection={...aim!.direction};runAction();return;
       }
       if(intent==='use')runEquipmentAction=runAction;
       else candidates.push({...nodePosition,id:creationCommand.commandId,spaceId:actor.spaceId,qualified:true,run:runAction});
@@ -4958,7 +4962,7 @@ function MountedCampaign({
     : state.lastEvent.endsWith(" joined your deck. Walk near another wild companion.")
       ? signalHint
       : state.lastEvent);
-  const hideFieldEvent = !fieldEvent && !captureToastActive;
+  const hideFieldEvent = (!fieldEvent || (!!fieldGames.scene?.hand && !riftError)) && !captureToastActive;
   const civicActorId = normalizeWildsCivicActorId(ownerReceizId);
   const settlementWorldMode = livingWorld.mode === "receiz_live" || livingWorld.mode === "kai_live" ? livingWorld.mode : livingWorld.mode === "local_practice" ? "local_practice" : "connecting";
   const discoveredLandmarkIds: WildsLandmarkId[] = civic.completedSourceIds.includes("settlement:wayfinder-hollow")
@@ -5749,7 +5753,7 @@ function MountedCampaign({
             <WildsWorldCanvas
               underRoof={underRoof}
               field={{
-                enabled: fieldAvailable && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
+                enabled: fieldAvailable && !fieldGames.scene?.hand && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
                 sensor: trailSensor, bondResponse, workReply, talking: !!conversation, onCall: conversation?.mini ? true :
                   farewell?.assetId===activeAsset?.id && farewell?.owner===ownerReceizId ? farewell ?? undefined : undefined,
                 phrases: trailSpeech,
@@ -5998,7 +6002,7 @@ function MountedCampaign({
                     currentLandmark?.id==="arena-of-echoes"?"Arena of Echoes":
                     currentLandmark?.id==="prism-arcade"?"Prism Arcade":
                     currentLandmark?.id==="wayfinder-hollow"?"Wayfinder Hollow":undefined,
-                  showLine:worldVisible && worldInteractionEnabled && !worldOverlayState.panelKey && !journalCamera && !continuousBuilder.open && !burrowBuilder.open && !creationOpen},
+                  showLine:worldVisible && !fieldGames.scene?.hand && worldInteractionEnabled && !worldOverlayState.panelKey && !journalCamera && !continuousBuilder.open && !burrowBuilder.open && !creationOpen},
                 onChange: (settings) => { if (canUseWorldStage()) presentation.setAudioSettings(settings); },
                 onUnlock: () => { if (canUseWorldStage()) void presentation.unlockAudio(); },
                 ready: presentation.audioReady,
@@ -6343,9 +6347,9 @@ function MountedCampaign({
                 close={()=>{setCampOpen(false);setCampNotice("");}}
                 act={action=>{if(canUseWorldStage()) campAction(action);}}/>}
 
-            {discoveryActive && !combatSurface ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
+            {discoveryActive && !combatSurface && !fieldGames.playing ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
 
-            {trackedDestination && guidance && !campHud && exclusiveOwner === "none" ? <div className="wilds-tracked-destination">
+            {trackedDestination && guidance && !fieldGames.scene?.hand && !campHud && exclusiveOwner === "none" ? <div className="wilds-tracked-destination">
               <button className="wilds-bearing" aria-label={`Show ${trackedDestination.label} on map, ${wildsTrailDirection(state.player, trackedDestination)}`}
                 title={trackedDestination.label} onClick={openWorldMap} type="button">
                 <span ref={bearingRef} aria-hidden="true" style={{transform:guidance.arrived ? "none" : `rotate(calc(${guidance.bearing}rad + var(--view, 0rad)))`}}>

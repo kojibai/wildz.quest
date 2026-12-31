@@ -517,7 +517,8 @@ function OpeningScene({ children, ...opening }: {
   children: ReactNode; outdoor: boolean; player: PlayState["player"]; detailed: boolean;
   showcase: boolean; grove: boolean; anatomy?: ReturnType<typeof projectCardKaiAppearance>["anatomy"];
 }) {
-  const { gl, camera } = useThree();
+  const gl = useThree(state => state.gl);
+  const camera = useThree(state => state.camera);
   const initial = useRef(opening);
   useLayoutEffect(() => {
     const { outdoor, anatomy } = initial.current;
@@ -922,6 +923,15 @@ function WildsScene({
     ? localWaterFlow(siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z) : undefined,
     [swimming, siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z]);
   const [firstPerson, setFirstPerson] = useState(false);
+  // The table camera and seated pose yield together on a drag or step.
+  // Leave the simulation, movement origin and remembered orbit untouched.
+  const playingTable = fieldGame?.hand ? fieldGame.table : undefined;
+  const [seat,setSeat]=useState<{id:string;x:number;z:number;released?:boolean}>();
+  if (playingTable?.id!==seat?.id) {
+    setSeat(playingTable ? {id:playingTable.id,x:state.player.x,z:state.player.z} : undefined);
+  }
+  const seated=playingTable && seat && !seat.released && !state.battle && !crouched &&
+    Math.hypot(state.player.x-seat.x,state.player.z-seat.z)<.015;
   const explorerMesh=useRef<THREE.Group>(null);
   const explorerCenter=useMemo(()=>new THREE.Vector3(),[]);
   useFrame(({camera})=>{
@@ -934,7 +944,7 @@ function WildsScene({
     const eye=camera.position;
     const radius=mesh.visible ? .52 : .64;
     const dy=eye.y-explorerCenter.y;
-    mesh.visible=firstPerson || dy>1.91 || dy<-.3 ||
+    mesh.visible=!!seated || firstPerson || dy>1.91 || dy<-.3 ||
       (eye.x-explorerCenter.x)**2+(eye.z-explorerCenter.z)**2>radius*radius;
   },-.1);
   const eyeHeight = useMemo(() => .82 * projectWildsExplorerAnatomy(explorerIdentityKey ?? character.identityRef).height * (1.57+.018*.85), [explorerIdentityKey, character.identityRef]);
@@ -985,7 +995,7 @@ function WildsScene({
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {(!interior || hasSky.current) && <WildsCelestialSky paused={interior} expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere retainSky={hasSky.current} waterSurfaceY={aquaticPresentation.waterSurfaceY} dust={dust} floorY={activeFloorY} room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
+      <CameraRig table={seated ? playingTable : undefined} releaseTable={()=>{if(seat)setSeat({...seat,released:true});}} camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere opensInWater={opensInWater} player={state.player} floor={activeFloorY}
         companion={swimming && !suspended && !state.battle ? presenceMotion?.companion : undefined}
         vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
@@ -1078,7 +1088,8 @@ function WildsScene({
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer passageSpace={siteSpace.spaceId} passageRuntime={siteRuntime} opensInWater={opensInWater} onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer atCounter={!!seated} tablePose={seated && playingTable ? {x:playingTable.x-state.player.x, y:playingTable.y-activeFloorY+.018, z:playingTable.z-state.player.z, signal:fieldGame?.signal} : undefined}
+            passageSpace={siteSpace.spaceId} passageRuntime={siteRuntime} opensInWater={opensInWater} onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson && !seated} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={activeAppearance?.palette}
           aerialStateRef={aerialStateRef}
           verticalTraversalRef={verticalTraversalRef}
@@ -1171,11 +1182,11 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
   const publishedMode = useRef(runtime.current.mode);
   const publishedEnergy = useRef(100);
   const publishedVertical = useRef({ layer: "ground" as WildsVerticalTraversalState["layer"], value: Number.NaN, safeMin: Number.NaN, safeMax: Number.NaN, blockerId: null as string | null });
-  const runtimeResult = useRef(createWildsAerialRuntimeResult());
-  const collisionSampleRef = useRef(createWildsAerialCollisionSample());
+  const runtimeResult = useRef(useMemo(createWildsAerialRuntimeResult, []));
+  const collisionSampleRef = useRef(useMemo(createWildsAerialCollisionSample, []));
   const sampleAerialCollision = useMemo(createWildsAerialCollisionSampler, []);
-  const siteCollisionSampleRef = useRef({ ...createWildsAerialCollisionSample(), floorY: Number.NaN, flooded: false, waterSurfaceY: Number.NaN });
-  const creationCollisionRef=useRef({...createWildsAerialCollisionSample(),floorY:0});
+  const siteCollisionSampleRef = useRef(useMemo(() => ({ ...createWildsAerialCollisionSample(), floorY: Number.NaN, flooded: false, waterSurfaceY: Number.NaN }), []));
+  const creationCollisionRef=useRef(useMemo(() => ({...createWildsAerialCollisionSample(),floorY:0}), []));
   const creationCollisionPoint=useRef({x:0,y:0,z:0});
   const publishedLandingRequired = useRef(false);
   const contactPoint = useRef({ x: 0, y: 0, z: 0 });
@@ -1188,7 +1199,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
     obstacleTopY: undefined, powered: false, pressurePotential: 0, stamina: 100,
     terrainElevation: 0, waterSurfaceY: 0
   });
-  const weatherSample = useRef(createWildsKaiWeatherSample());
+  const weatherSample = useRef(useMemo(createWildsKaiWeatherSample, []));
   const weatherExposure = useRef({ rain: 0, wind: 1, sheltered: false });
   const weatherPoint = useRef({ x: 0, y: 0, z: 0 });
   // Reuse the movement index. The exposure test can only see six metres
@@ -2428,7 +2439,7 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   ), [identityKey, style, x, z, visual, detailed]);
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));
   useLayoutEffect(() => rebasePeerTravel(travel.current, displayedWorld.current, player.origin), [player.origin]);
-  const target = useRef(new THREE.Vector3());
+  const target = useRef(useMemo(() => new THREE.Vector3(), []));
   target.current.set(player.x, actorPosition[1] + terrainElevation, player.z);
   useWildsEmbodiedSource(`player:${player.playerId}`, () => ({
     id: `player:${player.playerId}`, kind: 'player', position: displayedWorld.current,
@@ -2470,7 +2481,9 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   );
 }
 
-function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+function CameraRig({ table, releaseTable, camp, landing, combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+  table?:FieldGameScene["table"];
+  releaseTable?:()=>void;
   camp: TrailLight["fire"];
   landing?: MutableRefObject<WildsLandingContact>;
   combat?: boolean;
@@ -2516,6 +2529,8 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   // walking updates and only expose a pose from a committed scene.
   const committedPose = useRef(publishCameraPose);
   useLayoutEffect(() => { committedPose.current = publishCameraPose; });
+  const tableOrbit = useRef(false);
+  useLayoutEffect(()=>{tableOrbit.current=false;},[table?.id]);
   const onOrbitChange = useCallback(() => committedPose.current(), []);
   useLayoutEffect(() => {
     const orbit = controls.current;
@@ -2553,7 +2568,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   ), [siteRuntime, siteSpace.spaceId, player.x, terrainElevation, player.z]);
   const siteAquaticRef = useRef({ mode: "swim" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: true, scubaVisible: true });
   const siteDryRef = useRef({ mode: "land" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: false, scubaVisible: false });
-  const flightControls = useRef(createWildsFlightCameraControlState());
+  const flightControls = useRef(useMemo(createWildsFlightCameraControlState, []));
   const cameraSpace = useRef("wildz.space.outer.v1");
   const surfaceOrbit = useRef<THREE.Vector3 | null>(null);
   useLayoutEffect(() => {
@@ -2702,7 +2717,8 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       const controls = equipmentControlsRef?.current;
       const aiming = controls && (controls.aiming || controls.drawingAt !== null);
       const widen = aiming || vistaHeading !== null || qualityReducedMotion ? 0 : 3 * (room?.current ?? 0);
-      const fov = (firstPersonActive.current ? 64 : siteSpace.spaceId !== "wildz.space.outer.v1" ? 61 : thirdPersonFov.current + widen) * (aiming ? .78 : 1);
+      const tableView=table && !tableOrbit.current && !combat && !aiming && vistaHeading===null && verticalTraversalRef.current.layer==="ground";
+      const fov = tableView ? Math.max(33, Math.min(69, 2*Math.atan(.247/camera.aspect)*180/Math.PI)) : (firstPersonActive.current ? 64 : siteSpace.spaceId !== "wildz.space.outer.v1" ? 61 : thirdPersonFov.current + widen) * (aiming ? .78 : 1);
       if (desiredCamera.fov !== fov) {
         desiredCamera.fov = camera.fov = fov;
         desiredCamera.updateProjectionMatrix();
@@ -2812,6 +2828,17 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
         if (!traversing) arm.fraction=1;
       }
       cameraLookTarget.y -= combatRise;
+      // Lean over the real felt. The underlying free orbit keeps its view,
+      // including zoom, and a manual drag immediately takes it back.
+      if(table && !tableOrbit.current && !combat && !aiming && vistaHeading===null &&
+          vertical.layer==="ground" && camera instanceof THREE.PerspectiveCamera) {
+        const x=table.x-player.x,y=table.y-terrainElevation+.028,z=table.z-player.z;
+        const span=Math.max(1.01,1.54*camera.aspect);
+        const distance=Math.min(2.65,Math.max(1.73,span/(2*camera.aspect*Math.tan(camera.getEffectiveFOV()*Math.PI/360))));
+        const back=distance*.31;
+        camera.position.set(x+.195,y+Math.sqrt(distance*distance-back*back),z+back);
+        cameraLookTarget.set(x,y,z-.098);
+      }
       camera.lookAt(cameraLookTarget);
       const projection = cameraProjection.current;
       actualCameraSubmergedRef.current = isUnderwaterCameraSubmerged(camera.position.y, projection.localWaterSurfaceY,
@@ -2840,6 +2867,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       minDistance={.45}
       minPolarAngle={.38}
       rotateSpeed={.62}
+      onStart={()=>{if(table){tableOrbit.current=true;releaseTable?.();}}}
       onChange={onOrbitChange}
       ref={controls}
       target={[0, .9, 0]}

@@ -83,6 +83,7 @@ export function sharedTrailNote(memories:readonly WildsJourneyMemory[], id:strin
   return match && journeyScene(match);
 }
 const notes:Record<JourneyScene,string> = {
+  river:"our River 31 win", higher:"our five calls in Higher or lower",
   lantern:"our hand of Lantern 21", circuit:"finishing a race together",
   met:"our first meeting", harvest:"gathering supplies together", built:"building together",
   discovered:"a discovery together", home:"resting at home", camp:"our campfire",
@@ -90,6 +91,7 @@ const notes:Record<JourneyScene,string> = {
 };
 
 const stops:Record<JourneyScene,string> = {
+  river:"We won at River 31 together.", higher:"You called five cards in Higher or lower!",
   lantern:"We played Lantern 21. You won that hand!", circuit:"We crossed the finish together.",
   met:"Your journal marks our first meeting place.",
   harvest:"Your notes mark a gathering spot.",

@@ -99,7 +99,7 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
     }
     flight.misses=misses;flight.precision=0;
     flight.seed=flight.landscape=next.seed;
-    flight.assist=next.help;flight.slalom=next.variant;
+    flight.wake=next.wake;flight.assist=next.help;flight.slalom=next.variant;
     flight.leg=flight.approach=flight.damage=flight.vx=flight.vy=flight.bank=flight.climb=0;
     flight.aimX=flight.x=0;flight.aimY=flight.y=-.36;
     flight.collected=flight.enemy=flight.locked=flight.sounded=false;
@@ -156,6 +156,7 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
       <p>{hud.hurt?"Missed the gate · Keep flying":hud.shield?companionName+" is guiding you":
         hud.enemy?"Stay on the nightmare to fire together":
         hud.checkpoint?resultMessage:stage?.variant?"Bank left and right through the crosswind":hud.perfect?"Perfect center · "+hud.centers+" in a row":hud.total<1?"Drag or use arrows to fly through the ring":
+        stage?.wake[hud.total%9]===rune?"Ride the returning tide · Center for extra charge":
         hud.total===1?"Collect gold crystals · Three mend a life":
         hud.total%3===0?"Fly through the center to recharge":"Cross nine gates to bring a vision home"}</p>
       <button disabled={hud.charge<100} onClick={()=>callCompanion(flight,sound)}>{hud.charge<100?"Recharging · "+hud.charge+"%":"✧  Call "+companionName}</button>

@@ -28,7 +28,18 @@ const orphan={...initial,inventory:inventory85,encounter:{...sealed.encounter,ph
 // Exercise the same offline import and cold reopen above the old admission cap.
 const large = { ...capsule, inventory: [...inventory85, ...Array.from({ length: 916 }, (_, i) =>
   sealCollectedCard({ formId: "voltray-1", ownerReceizId: "keeper", encounterId: "extra:" + i, capturedAt: exportedAt }))] };
-for(const [mode,playState] of Object.entries({capsule,orphan,sealed,large})){
+// Optional pre-throw checkpoint using the same weakened opponent as the
+// battle-order tests. Only the real button can start this capture.
+function battleFixtures() {
+  const live=applyWildsInput(ready,{type:"start-battle",at:exportedAt,kaiUPulse:uPulse});
+  if (!live.battle) throw Error("No encounter");
+  const weakened={...live,encounter:{...live.encounter,phase:"capture_ready"},battle:{
+    ...live.battle,phase:"capture_ready",wild:{...live.battle.wild,hp:1,hpRatio:.01}
+  }};
+  return {capsule:weakened,large:{...weakened,inventory:large.inventory}};
+}
+const battle = process.argv.includes("--battle-capture");
+for(const [mode,playState] of Object.entries(battle ? battleFixtures() : {capsule,orphan,sealed,large})){
   const inventory=playState.inventory;
   const {prepared}=createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
     playerId:"keeper",exportedAt,playState,
@@ -37,6 +48,6 @@ for(const [mode,playState] of Object.entries({capsule,orphan,sealed,large})){
   });
   const bytes=await createWildzIdentityBoundPreparedVault({prepared,keyFile});
   if (mode === "large" && !isSegmentedWildzVault(bytes)) throw Error("Expected segmented Vault fixture");
-  await writeFile("tmp/capture-recovery-"+mode+".png",bytes,{mode:0o600});
+  await writeFile((battle ? "tmp/battle-capture-" : "tmp/capture-recovery-")+mode+".png",bytes,{mode:0o600});
   console.log(mode,inventory.length, sealed.inventory.at(-1).manifest.name);
 }

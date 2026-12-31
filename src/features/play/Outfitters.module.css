@@ -14,3 +14,13 @@
 dialog.shop[open][aria-label] {display:block;min-height:0;height:fit-content;max-height:86dvh;width:min(92vw,420px);margin:auto;overflow-y:auto}
 .shop .row .swatches {display:flex;flex:0 0 auto;align-items:center;padding-inline:4px}
 .swatches i {width:23px;height:28px;border-radius:6px;box-shadow:0 0 0 1px #fff4;margin-left:-3px;transform:rotate(9deg)}
+.racks {display:flex;flex-wrap:wrap;gap:4px;margin-top:18px}
+.shop .racks button {flex:1;padding:6px 9px;font-size:12px;min-height:40px;background:#173632;color:#fff7de}
+.shop .racks button[aria-pressed=true] {background:var(--gold);color:#18342b}
+.preview {padding:0 0 14px;overflow:hidden;background:radial-gradient(ellipse at 48% 37%,#40675e,#173a34 50%,#0a2426 84%)}
+.turntable {position:relative;width:100%;height:clamp(170px,31dvh,278px);margin-bottom:7px}
+.turntable canvas {touch-action:none;cursor:grab}
+.turntable canvas:active {cursor:grabbing}
+.lens {position:absolute;right:6px;top:6px;display:grid;gap:3px}
+.shop .lens button {width:42px;min-height:42px;padding:0;border-radius:50%;background:#081e21aa;color:var(--mint);border:1px solid #d6ffdd30}
+.lens button svg {width:17px;height:17px;margin:0;color:inherit}

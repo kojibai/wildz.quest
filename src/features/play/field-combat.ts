@@ -56,10 +56,27 @@ export function parseFieldInput(raw:unknown):FieldInput {
 function think(s:FieldState):FieldInput {
   const [foe,a]=s.actors;
   const dx=foe.x-a.x,dz=foe.z-a.z,d=Math.max(.01,Math.hypot(dx,dz));
-  const approach=d>1.35 ? .72 : d<.85 ? -.38 : 0;
+  // Read the committed animation, never the opponent's queued input.
+  // A tired fighter retreats. Ranged fighters try to keep a longer pocket.
+  const tired=a.energy<12;
+  const distance=a.ranged?1.7:1.1;
+  const approach=d>distance+.25 && !tired ? .72 : d<distance-.25 || tired ? -.38 : 0;
   const circle=s.side*(d<1.5 ? .49 : .19);
   const input:FieldInput={x:(dx*approach-dz*circle)/d,z:(dz*approach+dx*circle)/d,guard:false};
-  if(s.tick>=s.nextThink && s.tick>=a.ready){
+  if(s.tick>=a.ready && s.tick>=s.nextThink){
+    // A committed swing gives one chance to react after a visible windup.
+    // Sidestep across the attack line toward open space, away from the rail.
+    if(foe.action==="heavy" && s.tick-foe.start>=6 && foe.impact>=s.tick &&
+        foe.impact-s.tick<8 && d<foe.reach+.85 && dx*foe.dx+dz*foe.dz<0){
+      const side=a.x*dz-a.z*dx>=0?1:-1;
+      const canSlip=!tired && s.tick>=a.nextDash;
+      s.nextThink=s.tick+19;
+      return {x:-side*dz/d,z:side*dx/d,guard:!canSlip,move:canSlip?"dodge":"guard"};
+    }
+    if(tired){
+      s.nextThink=s.tick+24;
+      return {...input,move:d>1.5?"focus":"guard"};
+    }
     s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0;
     if(s.rng&4)s.side=-s.side;
     const pressure=foe.impact>=s.tick && foe.impact-s.tick<10;

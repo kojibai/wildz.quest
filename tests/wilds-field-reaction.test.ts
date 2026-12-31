@@ -481,7 +481,8 @@ test("the first walk teaches scanning and the first hint teaches the real intera
 });
 
 test("a shared hand or lap returns as a specific memory at its own location",()=>{
-  for (const [kind,subjectId,pattern] of [["home","lantern:bench",/hand|lantern/i],["discovered","circuit:trail",/finish|circuit/i]] as const) {
+  for (const [kind,subjectId,pattern] of [["home","lantern:bench",/hand|lantern/i],["home","river:bench",/river 31/i],
+    ["discovered","higher:table",/higher or lower/i],["discovered","circuit:trail",/finish|circuit/i]] as const) {
     const state=createFieldAttention();
     const shared=[{kind,subjectId,id:subjectId,position:{x:1,z:0},label:"untrusted",timestamp:15}];
     const view={...observation,shared,returning:true};

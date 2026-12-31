@@ -17,7 +17,7 @@ export function startFlight(trial:WildsDreamTrial) {
   const seed=dreamSeed(trial.id);
   const realm=(seed+sky.moment.arkIndex+sky.moment.sides)%dreamRealms.length;
   return {trial, route:trial.rounds.flat(), taps:[] as WildsDreamTap[], x:0,y:-.36,aimX:0,aimY:-.36,
-    slalom:false,bank:0,climb:0,assist:0,precision:0,vx:0,vy:0,gateX:0,gateY:0,approach:0,misses:0,burst:0,shield:0,charge:1,
+    wake:[] as readonly number[],slalom:false,bank:0,climb:0,assist:0,precision:0,vx:0,vy:0,gateX:0,gateY:0,approach:0,misses:0,burst:0,shield:0,charge:1,
     elapsed:0,leg:0,realm,seed,bearing:seed,landscape:seed,streak:0,centers:0,perfect:0,sounded:false,phase:"flying" as "flying"|"lost",
     sky,breath:0,total:0,shards:0,foes:0,
     shardX:0,shardY:0,collected:false,enemy:false,locked:false,damage:0,hit:0,
@@ -103,6 +103,14 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?
     f.gateX=(f.total%2?1:-1)*(.51+sweep)+.17*f.gateX;
     f.gateY+=.1*Math.sin(wave)*Math.sin(Math.PI*f.approach);
   }
+  // Follow the current left by the previous tide. Bank into its arc,
+  // then converge exactly on the original gate at contact.
+  const wake=f.wake[index];
+  if(wake!==undefined){
+    const arc=.19*Math.sin(Math.PI*f.approach);
+    f.gateX+=arc*Math.cos(wake*Math.PI/2);
+    f.gateY+=arc*Math.sin(wake*Math.PI/2);
+  }
   f.gateX=clampAim(f.gateX);f.gateY=clampAim(f.gateY);
   f.shardX=clampAim(-.54*f.gateX+.19*Math.sin(angle+f.leg));
   f.shardY=-.47*f.gateY+.11*Math.cos(f.leg*1.4);
@@ -139,7 +147,7 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?
     // tracking after a nightmare cannot feed itself.
     if(!guide && distance<.115){
       f.precision++;f.centers++;f.perfect=1.12;
-      f.charge=Math.min(1,f.charge+.22);
+      f.charge=Math.min(1,f.charge+(wake===rune?.36:.22));
     }else f.centers=0;
     f.taps.push({rune,uPulse:now}); f.burst=.9; f.streak++; f.total++;
     if(f.taps.length===f.route.length){

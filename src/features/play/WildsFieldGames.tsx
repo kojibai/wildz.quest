@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Flag, Spade, X } from "lucide-react";
+import { Flag, Spade, X, Hand as StopHand, Pointer, ArrowUp, ArrowDown, RotateCcw } from "lucide-react";
 import { WILDS_BUILDING_SHOWCASES } from "./wilds-building-showcases";
 import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
 import { wildsTrailDirection } from "./wilds-journey-discovery";
@@ -14,10 +14,9 @@ import type { WildsSiteSpaceState } from "./wilds-discovery-sites";
 import type { WildsJourneyInput, WildsJourneyMemory } from "./wilds-journey";
 import type { WildsAudioCue } from "./wilds-audio";
 
-import { dealHighLow, predictCard, type HighLow, atFieldTable, dealLanternHand, fieldTableInView, handTotal, inShowcaseHall, passTrailGate, playingCard,
+import { dealRiver, riverChoice, riverScore, playRiver, type RiverHand, dealHighLow, predictCard, type HighLow, atFieldTable, dealLanternHand, fieldTableInView, handTotal, inShowcaseHall, passTrailGate, playingCard,
   playLanternHand, showcaseTable, startTrailRace, trailBest, trailFinish, trailGates, type FieldGameScene, type FieldTable,
   type LanternHand, type TrailRace } from "./wilds-field-games";
-import { lanternFace, lanternPrintPosition, LANTERN_BACK } from "./lantern-deck";
 import { hallStaff } from "./field-outfitters";
 import styles from "./WildsFieldGames.module.css";
 
@@ -36,17 +35,7 @@ type Props = {
   ground: (x:number,z:number) => number; cue: (cue: WildsAudioCue) => void; unlock: (id:string) => void;
 };
 
-function Hand({cards, hidden = false}: {cards: readonly number[]; hidden?: boolean}) {
-  return <span className={styles.cards}>{cards.map((card,i) => {
-    const face = lanternFace(card, hidden && i === 1);
-    const label = face === LANTERN_BACK ? "Face down" : playingCard(face);
-    return <b key={i} role="img" aria-label={label} data-back={face === LANTERN_BACK}
-      data-red={Math.floor(face/13)%2 === 1}>
-      {face === LANTERN_BACK ? "✦" : label}
-      <i aria-hidden="true" style={{backgroundPosition: lanternPrintPosition(face)}}/>
-    </b>;
-  })}</span>;
-}
+
 
 function RaceClock({start}: {start: number}) {
   const [now, setNow] = useState(() => performance.now());
@@ -59,7 +48,7 @@ function RaceClock({start}: {start: number}) {
 
 export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay, card, space, origin, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
   const [run, setRun] = useState<TrailRace | null>(null);
-  const [deal, setDeal] = useState<{id:string; hand:LanternHand | HighLow} | null>(null);
+  const [deal, setDeal] = useState<{id:string; hand:LanternHand | HighLow | RiverHand;signal?:FieldGameScene["signal"]} | null>(null);
   const finished = useRef<TrailRace | null>(null);
   const counter = useMemo(() => building && showcaseTable(building), [building]);
   const hall = building && inShowcaseHall(building, space);
@@ -74,12 +63,13 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
   const seat = atTable && card ? JSON.stringify([owner, card.id, table.id]) : null;
   const hand = seat && deal?.id === seat ? deal.hand : undefined;
   const higher = hand && "predictions" in hand ? hand as HighLow : undefined;
+  const river = hand && "river" in hand ? hand as RiverHand : undefined;
   const tableId = table?.id, cardId = card?.id;
   const lit = useMemo(() => {
     if (!tableId || !cardId) return false;
     const lantern = "lantern:" + tableId, circuit = "circuit:" + tableId;
     return memories.some(memory => memory.companionId === cardId &&
-      (memory.subjectId === lantern || memory.subjectId === circuit));
+      (memory.subjectId === lantern || memory.subjectId === circuit || memory.subjectId === "river:"+tableId || memory.subjectId === "higher:"+tableId));
   }, [tableId, cardId, memories]);
   const site = origin ? null : prism ? { ...prism.position, id: prism.id, name: prism.name } : building && !hall
     && Math.abs(space.position.x - building.entrance.x) <= 1.8
@@ -109,7 +99,7 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
 
   // Activity changes wake the existing pose sender once, even at a stationary
   // table. Movement, clocks and local rendering never wait for a packet.
-  const shared = useMemo(() => fieldPlay(race,tableId,higher ? undefined : hand), [race,tableId,hand,higher]);
+  const shared = useMemo(() => fieldPlay(race,tableId,higher || river ? undefined : hand), [race,tableId,hand,higher,river]);
   useEffect(() => { sharePlay(shared); }, [shared,sharePlay]);
   const players = useMemo(() => playingPeers(peers,Date.now(),origin), [peers,origin]);
   const runId = race?.gates;
@@ -154,13 +144,14 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
   const name = card?.manifest.name;
   const dealer = staff?.dealer ?? name;
   const scene: FieldGameScene | undefined = table || gate || watching ? { color:card?.manifest.variant.traits.palette.primary ?? "#ffc976",
-    table, staff, lit:lit || !!guest, hand, guestCards:guestHand?.cards,
+    table, staff, lit:lit || !!guest, hand, signal:deal?.signal, guestCards:guestHand?.cards,
     gate:gate ?? watching?.[rival!.gate], pace:race?.index && gate ? race : undefined,
     next:race?.gates[race.index+1] ?? watching?.[rival!.gate+1], finish: (race?.index ?? rival?.gate) === 4 } : undefined;
   const outfitter = staff?.shop;
   const nearShop = hall && outfitter && atFieldTable(outfitter, space.position) && (!atTable ||
     Math.hypot(space.position.x-outfitter.x, space.position.z-outfitter.z) <
       Math.hypot(space.position.x-table.x, space.position.z-table.z));
+  if (scene && grounded && !hand && !race) scene.greeting = nearShop ? "shop" : atTable && lit ? "dealer" : undefined;
   const shopping = enabled && shop && grounded && !hand && !race;
   const visit = shopping && nearShop ? <button type="button" onClick={() => shop(outfitter.name)}>
     {outfitter.name} · Tool shop</button> : undefined;
@@ -183,18 +174,15 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
   const raceStatus = runner && rival && <span className={styles.rival}>{runner.handle} · {rival.gate ? "Gate "+rival.gate+"/5" : "At the start"}
     {startPoint && " · "+(watchSite===arcade.id ? "Arcade " : "Join at entrance ")+wildsTrailDirection(space.position,startPoint)}
   </span>;
-  const highLow = (next:HighLow) => {
-    if(!seat) return;
-    setDeal({id:seat,hand:next});
-    cue(next.result==="win" ? "route-complete" : "route-step");
-  };
-  const play = (next: LanternHand) => {
+  const play = (next: LanternHand | HighLow | RiverHand, gesture?:"hit"|"stand") => {
     if (!seat || !table) return;
-    setDeal({id: seat, hand: next});
+    setDeal({id: seat, hand: next, signal:gesture ? {gesture,at:performance.now()} : undefined});
     cue(next.result === "win" ? "route-complete" : next.result ? "settlement-service" : "route-step");
-    if (next.result === "win") remember({kind:table.home ? "home" : "discovered", subjectId:"lantern:"+table.id,
-      companionId:card.id, companionName:name, position:{...space.position,origin}, label:"Lit the lantern at "+table.name+" playing Lantern 21"});
+    const [key,title] = "river" in next ? ["river","River 31"] : "predictions" in next ? ["higher","Higher or lower"] : ["lantern","Lantern 21"];
+    if (next.result === "win") remember({kind:table.home ? "home" : "discovered", subjectId:key+":"+table.id,
+      companionId:card.id, companionName:name, position:{...space.position,origin}, label:"Lit the lantern at "+table.name+" playing "+title});
   };
+  const tip=river && riverChoice(river.player,river.river);
   const start = (course: NonNullable<typeof site>, chase?: readonly number[]) => {
     if (course.id === arcade.id && prism?.id !== course.id) return;
     const light = course.id === arcade.id ? createPrismRun(course.id+":"+card.proof.digest, card) : undefined;
@@ -223,6 +211,36 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
   const hallHint = hall && counter && grounded && !atTable && !guest && !playing;
   const homeHint = table?.home && lit && grounded && !atTable && !guest && !playing && !runner && !site &&
     Math.abs(table.y-space.position.y-.8)<1 && Math.hypot(table.x-space.position.x,table.z-space.position.z)<5;
+  if (hand && !race) {
+    const title=river?"River 31":higher?"Higher or lower":"Lantern 21";
+    const total=river?riverScore:handTotal;
+    const shown=river || hand.result?hand.dealer:hand.dealer.slice(0,1);
+    const result=hand.result==="push"?"Tie":hand.result==="win"?"You win":higher?"Run ended":dealer+" wins";
+    const scoreLine=higher?(higher.tied?"Tie · ":"")+higher.predictions+" / 5":
+      dealer+" "+total(shown)+"   ·   You "+total(hand.player);
+    const again=()=>play(river?dealRiver():higher?dealHighLow():dealLanternHand());
+    return {scene,playing,controls:<aside className={styles.tableActions} aria-label={title}
+      onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
+      <output>{hand.result?result+" · ":""}{scoreLine}
+        <span className={styles.read}>{title}. Your cards {hand.player.map(playingCard).join(", ")}.
+          {shown.length>0 && " Dealer "+shown.map(playingCard).join(", ")}.</span>
+      </output>
+      {tableStatus && <small>{tableStatus}</small>}
+      {river && !hand.result && <small>Take {playingCard(river.river)} · {river.turns+1}/3 · {name} suggests {tip===-1?"pass":playingCard(river.player[tip!]!)}</small>}
+      <div>
+        {hand.result ? <button type="button" aria-label="Deal again" onClick={again}><RotateCcw/>Deal</button> :
+        river ? <>
+          {river.player.map((c,i)=><button key={c} type="button" aria-label={"Give "+playingCard(c)} onClick={()=>play(playRiver(river,i),"hit")}>{playingCard(c)}</button>)}
+          <button type="button" onClick={()=>play(playRiver(river,-1),"stand")}>Pass</button></> :
+        higher ? <>
+          <button type="button" onClick={()=>play(predictCard(higher,true),"hit")}><ArrowUp/>Higher</button>
+          <button type="button" onClick={()=>play(predictCard(higher,false),"stand")}><ArrowDown/>Lower</button></> : <>
+          <button type="button" onClick={()=>play(playLanternHand(hand,"hit"),"hit")}><Pointer/>Hit</button>
+          <button type="button" onClick={()=>play(playLanternHand(hand,"stand"),"stand")}><StopHand/>Stand</button></>}
+        <button type="button" aria-label="Leave table" onClick={()=>setDeal(null)}><X/></button>
+      </div>
+    </aside>};
+  }
   const controls = race ? <>
     <div className={styles.info} role="status">
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
@@ -238,30 +256,8 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
       <button type="button" onClick={() => start({ ...rematch, id:race.id, name:race.name })}>Retry light</button>}
     {chaseButton}
     <button aria-label={gate ? "Leave race" : "Finish race"} onClick={() => setRun(null)} type="button"><X size={17}/></button>
-  </> : higher ? <>
-    <div className={styles.info} role="status">
-      <strong>{higher.result==="win" ? "Five in a row!" : higher.result==="loss" ? "Run ended" : higher.tied ? "Same rank · Try again" : "Higher or lower?"} · {higher.predictions}/5</strong>
-      <Hand cards={higher.player.slice(-4)}/>
-      <span>Aces high · Ties keep your streak</span>
-    </div>
-    {higher.result ? <button type="button" onClick={()=>highLow(dealHighLow())}>Deal again</button> : <>
-      <button type="button" onClick={()=>highLow(predictCard(higher,true))}>Higher</button>
-      <button type="button" onClick={()=>highLow(predictCard(higher,false))}>Lower</button>
-    </>}
-    <button type="button" aria-label="Leave table" onClick={()=>setDeal(null)}><X size={16}/></button>
-  </> : hand ? <>
-    {tableStatus}
-    <div className={styles.hands}>
-      <div><span>{dealer} · {handTotal(hand.result ? hand.dealer : hand.dealer.slice(0,1))}</span><Hand cards={hand.dealer} hidden={!hand.result}/></div>
-      <div><span>You · {handTotal(hand.player)}</span><Hand cards={hand.player}/></div>
-    </div>
-    {hand.result ? <><strong role="status">{hand.result === "push" ? "Tie" : hand.result === "win" ? "You win" : dealer+" wins"}</strong>
-      <button type="button" onClick={() => play(dealLanternHand())}>Deal again</button></>
-      : <><button type="button" onClick={() => play(playLanternHand(hand,"hit"))}>Hit</button>
-          <button type="button" onClick={() => play(playLanternHand(hand,"stand"))}>Stand</button></>}
-    <button type="button" aria-label="Leave table" onClick={() => setDeal(null)}><X size={16}/></button>
   </> : atTable ? <>{tableStatus}<button type="button" onClick={() => play(dealLanternHand())}>
-    <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Lantern lit · " : "")+"Play 21 with "+dealer}</button><button type="button" onClick={()=>highLow(dealHighLow())}>Higher or lower</button>{workshop}</>
+    <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Welcome back, "+name+" · " : "")+"Play 21 with "+dealer}</button><button type="button" onClick={()=>play(dealHighLow())}>Higher or lower</button><button type="button" onClick={()=>play(dealRiver())}>River 31</button>{workshop}</>
     : site && grounded ? <><button type="button" onClick={() => start(site)}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>{chaseButton}</>
     : homeHint ? <div className={styles.info}>
       <strong>Lantern 21 · Rematch with {name}?</strong>
@@ -271,6 +267,6 @@ export function useFieldGames({owner, study, shop, pendingTool, peers, sharePlay
       <strong>{lit ? "Back with "+name : "Lantern 21"}</strong>
       <span>Walk to the rear counter · {Math.ceil(Math.hypot(counter.x-space.position.x,counter.z-space.position.z))} m{staff ? " · Tools at the right counter" : ""}</span>
     </div> : tableStatus || raceStatus;
-  return {scene, playing, controls:controls && <aside className={styles.strip} data-table={hand ? true : undefined} data-finished={finish ? true : undefined} data-active={playing || !!guest || !!runner || !!hallHint || !!homeHint} aria-label={higher ? "Higher or lower" : race || (!guest && !atTable && !hallHint && !homeHint) ? "Trail race" : "Lantern 21"}
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-finished={finish ? true : undefined} data-active={playing || !!guest || !!runner || !!hallHint || !!homeHint} aria-label={race || (!guest && !atTable && !hallHint && !homeHint) ? "Trail race" : "Lantern 21"}
     style={hallHint || homeHint || (!playing && !atTable && !(site && grounded)) ? {pointerEvents:"none"} : undefined} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
 }

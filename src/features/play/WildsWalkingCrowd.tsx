@@ -162,7 +162,7 @@ type CrowdProps = {
 export function WildsWalkingCrowd(props:CrowdProps) {
   const {rows,anchor,detailed} = props;
   const ids = detailed.map(p=>p.playerId).sort().join("\n");
-  const tiers = useRef(new Set<string>());
+  const tiers = useRef(useMemo(() => new Set<string>(), []));
   const observer = useRef(anchor);
   observer.current=anchor;
   // Choose detail on presence updates, never traverse the crowd per input frame.
@@ -192,7 +192,7 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
   const cast = useMemo(()=>makeCast(far),[far]);
   const mesh = useRef<THREE.InstancedMesh>(null);
   const contacts = useRef<THREE.InstancedMesh>(null);
-  const poses = useRef(new Map<string,Pose>());
+  const poses = useRef(useMemo(() => new Map<string,Pose>(), []));
   const ground = useRef({siteRuntime,spaceId});
   const frame = useRef(anchor.origin);
   const origin = useRef<Point>({x:0,z:0});
