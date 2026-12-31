@@ -47,6 +47,34 @@ async function digest(value: string) {
   for (let i = 0; i < hash.length; i++) result += hex[hash[i]];
   return result;
 }
+function cardDigest(card: PortableCardAsset, pinForRestore: boolean) {
+  let pending = cardDigests.get(card);
+  if (!pending) {
+    // A restore owns a fixed sequence of references. Pin each entire
+    // card immediately before reading its bytes, within this batch.
+    // Ordinary comparisons of mutable upload copies must stay uncached.
+    const immutable = pinForRestore ? pinPlainProofData(card) : isDeeplyFrozenPlainProofData(card);
+    if (pinForRestore && !immutable) throw Error("wildz_inventory_memory_not_plain");
+    pending = digest(JSON.stringify(card));
+    if (immutable) {
+      cardDigests.set(card, pending);
+      const captured = pending;
+      void pending.catch(() => { if (cardDigests.get(card) === captured) cardDigests.delete(card); });
+    }
+  }
+  return pending;
+}
+
+// Overlap the same immutable pin and per-card work with delivery of the
+// next private clone. Only the complete authenticated sequence can admit it.
+export function prepareOpeningCards(rows: unknown[]) {
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    try { void cardDigest(row as PortableCardAsset, true); }
+    catch { /* The ordinary reader handles unsupported data and canonical fallback. */ }
+  }
+}
+
 async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
@@ -58,20 +86,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   let paintAt = started + 12;
   let paint: Promise<void> | undefined;
   for (const card of inventory) {
-    let pending = cardDigests.get(card);
-    if (!pending) {
-      // A restore owns a fixed sequence of references. Pin each entire
-      // card immediately before reading its bytes, within this batch.
-      // Ordinary comparisons of mutable upload copies must stay uncached.
-      const immutable = pinForRestore ? pinPlainProofData(card) : isDeeplyFrozenPlainProofData(card);
-      if (pinForRestore && !immutable) throw Error("wildz_inventory_memory_not_plain");
-      pending = digest(JSON.stringify(card));
-      if (immutable) {
-        cardDigests.set(card, pending);
-        const captured = pending;
-        void pending.catch(() => { if (cardDigests.get(card) === captured) cardDigests.delete(card); });
-      }
-    }
+    const pending = cardDigest(card, pinForRestore);
     batch.push(pending);
     if (batch.length >= 128 || count + batch.length === inventory.length || performance.now() - started >= 4) {
       const roots = await Promise.all(batch);

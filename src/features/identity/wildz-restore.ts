@@ -435,10 +435,12 @@ export async function withoutTransferredCards(database: WildzContinuityDatabase,
 
 export async function loadWildzRestoredOwnerState(input: {
   database: WildzContinuityDatabase;
+  openingRead?: (scope: string, fallback: () => Promise<unknown>) => Promise<unknown>;
   session: WildzIdentitySession;
 }) {
   const scope = wildzOwnerScope(input.session.keyId, input.session.actorId);
-  const value = await input.database.read<unknown>("ownerStates", scope);
+  const read = () => input.database.read<unknown>("ownerStates", scope);
+  const value = await (input.openingRead ? input.openingRead(scope, read) : read());
   if (value && typeof value === "object") {
     const record = value as Partial<StoredWildzOwnerState>;
     if (record.keyId === input.session.keyId && record.actorId === input.session.actorId

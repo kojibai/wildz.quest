@@ -8,6 +8,8 @@ export { savePreparedWildzIdentityPlayerVault, type WildzPreparedIdentityPlayerV
 import { mergeWildzCrewCustody, restoreWildzCrewCustodyMemory, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "./wildz-artifact-codec";
 import { reopenWildzCrewCustodyOffThread } from "./wildz-crew-custody-client";
 import { reopenWildzStoredCrewCustody } from "./wildz-crew-custody-local";
+import { readOpeningOwner } from "../storage/wildz-opening-owner";
+import { prepareOpeningCards } from "../../features/identity/wildz-inventory-memory";
 import { defaultContinuityDatabase, defaultIdentityRepository } from "./wildz-active-identity";
 import { wildzDurablePlayStateSaver } from "../performance/wildz-durable-save";
 import {
@@ -450,7 +452,9 @@ export async function bootstrapWildzContinuity(
     }
     onProgress?.("identity", session);
     const [restoredOwner, walletPresentation] = await Promise.all([
-      loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session }),
+      loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session,
+        openingRead: (scope, read) => readOpeningOwner(scope, read, prepareOpeningCards)
+      }),
       loadWildzWalletPresentation(defaultContinuityDatabase, session)
     ]);
     let ownerState = restoredOwner;

@@ -56,3 +56,27 @@ export function freezeProofData(value: unknown, seen?: WeakSet<object>) {
   }
   Object.freeze(value);
 }
+
+// JSON.parse without a reviver constructs only plain data properties and
+// dense arrays. Freeze that private tree before any reference escapes.
+// No caller-owned object can opt out of the descriptor and cycle checks.
+export function parsePinnedProofPage(serialized: string): unknown {
+  const value: unknown = JSON.parse(serialized);
+  function pin(node: unknown) {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) pin(item);
+    } else {
+      for (const key of Object.keys(node)) pin((node as Record<string, unknown>)[key]);
+    }
+    Object.freeze(node);
+  }
+  pin(value);
+  // Index only the cards. The entire tree is frozen, but allocating a weak
+  // entry for every leaf makes large WeakSet resizes block a frame. A later
+  // independent check of a subtree still takes the normal descriptor walk.
+  if (Array.isArray(value)) {
+    for (const card of value) if (card && typeof card === "object") immutablePlainObjects.add(card);
+  }
+  return value;
+}
