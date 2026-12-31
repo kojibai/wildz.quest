@@ -33,15 +33,22 @@ export function useWildsCelestialKey(expression: KaiWorldExpression) {
     // The sky disc follows a body, never the interpolated light between them.
     const daylight = sun.y >= 0;
     const body = daylight ? sun : moon;
-    const disc = new THREE.Vector4(body.x, body.y, body.z, daylight ? 1 : expression.night.amount);
+    const phase = new THREE.Vector2(daylight ? 1 : 2 * expression.celestial.moon.light - 1,
+      daylight ? 0 : -Math.sin(expression.celestial.moon.fraction * Math.PI * 2));
+    const disc = new THREE.Vector4(body.x, body.y, body.z, daylight ? 1 : moon.y > 0 ? expression.night.amount : 0);
     // Twilight glow comes from the horizon, never through the ground.
-    if (!daylight) sun.setY(0).normalize().lerp(moon, expression.night.amount).normalize();
+    if (!daylight) {
+      // Keep diffuse twilight above ground. A moon below the horizon casts no light.
+      if (moon.y < 0) moon.setY(0).normalize();
+      sun.setY(0).normalize().lerp(moon, expression.night.amount).normalize();
+    }
     const position = sun;
     const color = new THREE.Color(expression.sun.color)
       .lerp(new THREE.Color(expression.celestial.moon.color), expression.night.amount);
     return {
       color: color.getStyle(),
-      glow: color.multiplyScalar(1 - expression.night.amount * .86),
+      glow: color.multiplyScalar(1 - expression.night.amount * (1 - .14 * expression.celestial.moon.light * disc.w)),
+      phase,
       direction: position,
       disc,
       intensity: THREE.MathUtils.lerp(expression.sun.intensity, expression.celestial.moon.intensity, expression.night.amount),
@@ -52,6 +59,8 @@ export function useWildsCelestialKey(expression: KaiWorldExpression) {
     expression.celestial.moon.color,
     expression.celestial.moon.elevation,
     expression.celestial.moon.intensity,
+    expression.celestial.moon.fraction,
+    expression.celestial.moon.light,
     expression.night.amount,
     expression.sun.azimuth,
     expression.sun.color,

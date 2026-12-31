@@ -152,3 +152,23 @@ test("the sky, outdoor shadow light and beams share one seasonal Kai bearing", a
     key.unmount();
   }
 });
+
+test("Kai Luna follows the exact 42-day oscillator across every month, including year wrap", async () => {
+  const {deriveKaiKlokMomentFromUPulse,KAI_N_DAY_MICRO,KAI_DAYS_PER_MONTH,KAI_MONTHS_PER_YEAR} = await import("../src/features/play/kai-klok-moment");
+  const day = Number(KAI_N_DAY_MICRO), month = day * KAI_DAYS_PER_MONTH;
+  const moonAt = (uPulse: number) => projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({uPulse,authority:"world"})).celestial.moon;
+  for (let i=0; i<=KAI_MONTHS_PER_YEAR; i++) {
+    const start = i * month;
+    assert.equal(moonAt(start).light, 1);
+    assert.equal(moonAt(start+21*day).light, 0);
+    assert.equal(moonAt(start+21*day-1).waxing, false);
+    assert.equal(moonAt(start+21*day).waxing, true);
+    for (const fraction of [.25,.75]) {
+      assert.ok(Math.abs(moonAt(start+Math.round(month*fraction)).light-.5)<1e-10);
+    }
+    const fullNight = moonAt(start+Math.round(day*5/6));
+    const darkNight = moonAt(start+21*day+Math.round(day*5/6));
+    assert.ok(fullNight.elevation>.6 && fullNight.intensity>.25);
+    assert.ok(darkNight.elevation<0 && darkNight.intensity===0);
+  }
+});

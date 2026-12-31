@@ -10,7 +10,8 @@ export type KaiWorldExpression = {
   atmosphericInfluence: number;
   sun: { azimuth: number; elevation: number; intensity: number; color: string };
   celestial: {
-    moon: { azimuth: number; elevation: number; intensity: number; color: string };
+    yearProgress: number;
+    moon: { fraction: number; light: number; waxing: boolean; azimuth: number; elevation: number; intensity: number; color: string };
   };
   sky: { tint: string; zenith: string; horizon: string; luminance: number; fogDensity: number };
   lighting: { hemisphere: number; fill: number; rim: number; shadow: number };
@@ -75,6 +76,14 @@ export function projectKaiWorldExpression(moment: KaiKlokMoment): KaiWorldExpres
   const azimuth = bearing - Math.PI / 2 - Math.cos(bearing) * tilt * (Math.PI / 15);
   const nightRise = smoothRange(4 / 6, 5 / 6, moment.dayProgress);
   const nightAmount = clamp01(nightRise * (1 - predawn));
+  // KaiKlok/src/instruments/lib/kai-luna.ts, KTTS-1.1 monthly oscillator
+  // (f1db12c4). Full on both boundaries, new after 21 elapsed days.
+  const fraction = (moment.day - 1 + phase) / KAI_DAYS_PER_MONTH;
+  const lunarPhase = fraction * 2 * Math.PI;
+  const light = (1 + Math.cos(lunarPhase)) / 2;
+  const moonArc = bearing - Math.PI - lunarPhase;
+  const moonHeight = Math.sin(moonArc) * (.76 - .08 * tilt);
+  const moonlight = light * smoothRange(0, .12, moonHeight);
   const dayKey = `${moment.year}:${moment.month}:${moment.day}`;
   const particleSpeed = 0.16 + moment.pulseInStep / 120 + current.particles * 0.22;
   const geometrySides = moment.sides;
@@ -91,10 +100,12 @@ export function projectKaiWorldExpression(moment: KaiKlokMoment): KaiWorldExpres
       color: mixHex(current.sun, next.sun, progress)
     },
     celestial: {
+      yearProgress: (day + phase) / KAI_DAYS_PER_YEAR,
       moon: {
-        azimuth: moment.dayProgress * Math.PI * 2 + Math.PI / 2,
-        elevation: lerp(0.08, 0.46, nightAmount),
-        intensity: lerp(0.02, 0.28, nightAmount),
+        fraction, light, waxing: fraction >= .5,
+        azimuth: moonArc - Math.PI / 2 + Math.cos(moonArc) * tilt * (Math.PI / 15),
+        elevation: moonHeight,
+        intensity: lerp(0.02, 0.28, nightAmount) * moonlight,
         color: mixHex("#d8e1ff", "#aebeff", nightAmount)
       }
     },
@@ -113,7 +124,7 @@ export function projectKaiWorldExpression(moment: KaiKlokMoment): KaiWorldExpres
     },
     night: {
       amount: nightAmount,
-      starOpacity: smoothRange(0.08, 0.82, nightAmount),
+      starOpacity: smoothRange(0.08, 0.82, nightAmount) * (1 - .08 * moonlight),
       constellationOpacity: smoothRange(0.2, 0.95, nightAmount) * 0.88,
       predawn
     },

@@ -26,6 +26,7 @@ uniform vec3 uHorizon;
 uniform vec3 uMist;
 uniform vec3 uLight;
 uniform vec4 uDisc;
+uniform vec2 uPhase;
 uniform vec3 uGlow;
 uniform vec2 uDrift;
 uniform float uNight;
@@ -50,6 +51,14 @@ void main() {
     float alignLight = max(0., dot(ray, uLight));
     float halo = pow(alignLight, 13.);
     float disc = uDisc.w * smoothstep(.99942, .99976, dot(ray, uDisc.xyz));
+    if (disc > 0. && uPhase.x < 1.) {
+      // Shade the projected lunar sphere only inside the apparent disc.
+      vec3 right = normalize(vec3(-uDisc.z, 0., uDisc.x));
+      vec3 offset = (ray - uDisc.xyz) / .0286;
+      float normalZ = sqrt(max(0., 1. - dot(offset, offset)));
+      float facing = dot(vec2(normalZ, dot(offset, right)), uPhase);
+      disc *= smoothstep(-.04, .04, facing);
+    }
     sky += uGlow * (.27 * halo + .48 * pow(alignLight, 155.) + 2.4 * disc);
     visibility = max(visibility, disc);
     vec2 p = ray.xz * (2.4 / (ray.y + .18)) - uDrift;
@@ -81,6 +90,11 @@ function geometryFor(positions: Float32Array) {
 }
 
 function softenStars(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
+  // Cull the lower hemisphere in the point vertex pass. The sky group
+  // follows the camera, so only its rotation affects the local horizon.
+  shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", `
+    #include <project_vertex>
+    if ((mat3(modelMatrix) * position).y <= 0.) gl_Position = vec4(2.,2.,2.,1.);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
     vec2 point = gl_PointCoord * 2. - 1.;
     diffuseColor.a *= 1. - smoothstep(.15, 1., dot(point, point));
@@ -159,9 +173,9 @@ export function WildsCelestialSky({
     const breeze = foliageWindForScene(scene);
     if (breeze && !qualityProfile.reducedMotion) drift.addScaledVector(breeze, Math.min(.05, delta) * 2.5);
   });
-  const field = useMemo(() => projectWildsStarField(qualityProfile.tier), [qualityProfile.tier]);
+  const field = useMemo(() => projectWildsStarField(qualityProfile.tier, true), [qualityProfile.tier]);
   const starGeometry = useMemo(() => starGeometryFor(field.positions, field.brightness), [field.brightness, field.positions]);
-  const constellationGeometry = useMemo(() => geometryFor(projectWildsConstellationStars(expression.dayPhase)), [expression.dayPhase]);
+  const constellationGeometry = useMemo(() => geometryFor(projectWildsConstellationStars()), []);
   const skyUniforms = useMemo(() => ({
     uZenith: { value: new THREE.Color(expression.sky.zenith) },
     uHorizon: { value: new THREE.Color(expression.sky.horizon) },
@@ -170,6 +184,7 @@ export function WildsCelestialSky({
     uNight: { value: expression.night.amount },
     uLight: { value: celestialKey.direction },
     uDisc: { value: celestialKey.disc },
+    uPhase: { value: celestialKey.phase },
     uGlow: { value: celestialKey.glow }
   }), [celestialKey, drift, mist, expression]);
   const cloudUniforms = useMemo(() => ({
@@ -178,7 +193,11 @@ export function WildsCelestialSky({
   useEffect(() => () => starGeometry.dispose(), [starGeometry]);
   useEffect(() => () => constellationGeometry.dispose(), [constellationGeometry]);
 
-  const celestialRotation = expression.dayProgress * Math.PI * 2;
+  // One extra sidereal turn per Kai year. The fixed pole corresponds to
+  // the world's equinox noon height atan(.92 * 9 / 8), with north at -X.
+  const celestialRotation = expression.dayProgress * Math.PI * 2
+    + (expression.celestial?.yearProgress ?? 0) * Math.PI * 2 - 2 * Math.PI / 3;
+  const starRotation = new THREE.Euler(0, -celestialRotation, Math.atan(.92 * 9 / 8), "ZYX");
   return (
     <group ref={sky} name="wilds-celestial-sky">
       {/* Far depth after opaque geometry avoids shading sky behind the landscape. */}
@@ -200,7 +219,7 @@ export function WildsCelestialSky({
         <shaderMaterial ref={clouds} transparent depthWrite={false} side={THREE.BackSide}
           defines={steps} uniforms={cloudUniforms} vertexShader={CLOUD_VERTEX} fragmentShader={CLOUD_FRAGMENT} />
       </mesh>
-      <points geometry={starGeometry} renderOrder={-900} rotation={[0, celestialRotation, 0]}>
+      <points geometry={starGeometry} renderOrder={-900} rotation={starRotation} visible={expression.night.starOpacity > 0}>
         <pointsMaterial
           onBeforeCompile={softenStars}
           depthWrite={false}
@@ -212,10 +231,11 @@ export function WildsCelestialSky({
           vertexColors
         />
       </points>
-      <points geometry={constellationGeometry} renderOrder={-899} rotation={[0, celestialRotation, 0]}>
+      <points geometry={constellationGeometry} renderOrder={-899} rotation={starRotation} visible={expression.night.starOpacity > 0}>
         <pointsMaterial
           onBeforeCompile={softenStars}
-          size={.22}
+          size={.23}
+          sizeAttenuation
           color="#fff5e0"
           depthWrite={false}
           fog={false}

@@ -91,3 +91,29 @@ test("the red four-sided Kai moment never draws a foreground polygon or constell
   assert.doesNotMatch(sky, /<lineSegments|<lineBasicMaterial/);
   assert.match(sky, /<points geometry=\{constellationGeometry\}/);
 });
+
+test("catalog sky keeps both poles, the Orion belt and the seasonal sidereal drift", async () => {
+  const {Vector3,Euler} = await import("three");
+  const {deriveKaiKlokMomentFromUPulse,KAI_N_DAY_MICRO,KAI_DAYS_PER_YEAR} = await import("../src/features/play/kai-klok-moment");
+  const {projectKaiWorldExpression} = await import("../src/features/play/kai-moment-expression");
+  const sky = projectWildsStarField("high",true);
+  const points = Array.from({length:sky.count},(_,i)=>new Vector3().fromArray(sky.positions,3*i));
+  assert.ok(points.some(p=>p.y< -44) && points.some(p=>p.y>45));
+  assert.equal(new Set(points.map(p=>p.toArray().join(","))).size, sky.count);
+  const orion = projectWildsConstellationStars("night");
+  const belt = [2,3,4].map(i=>new Vector3().fromArray(orion,i*3));
+  const span = belt[0]!.angleTo(belt[2]!) * 180/Math.PI;
+  assert.ok(span>2.6 && span<2.9);
+  const night = (d:number) => projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({
+    uPulse:Math.round((d+5/6)*Number(KAI_N_DAY_MICRO)),authority:"world"
+  }));
+  const turn = (d:number) => {
+    const e = night(d);
+    return new Euler(0,-2*Math.PI*(e.dayProgress+e.celestial.yearProgress-1/3),Math.atan(.92*9/8),"ZYX");
+  };
+  const axis = new Vector3(0,1,0).applyEuler(turn(0));
+  assert.ok(axis.distanceTo(new Vector3(0,1,0).applyEuler(turn(1)))<1e-12);
+  assert.ok(belt[0]!.clone().applyEuler(turn(0)).distanceTo(belt[0]!.clone().applyEuler(turn(KAI_DAYS_PER_YEAR)))<1e-10);
+  const delta = night(1).celestial.yearProgress-night(0).celestial.yearProgress;
+  assert.ok(Math.abs(delta-1/KAI_DAYS_PER_YEAR)<1e-12);
+});
