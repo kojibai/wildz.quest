@@ -24,6 +24,13 @@ function closeWorker() {
   pending.clear();
 }
 
+// A phone may have to hold the WebGL world, the source writer and the
+// offline sealer at once. Only retire an idle writer after its private
+// output has transferred. A later export then sends the complete delta.
+export function releaseIdleWildzVaultWriter(keyId: string) {
+  if (active?.keyId === keyId && pending.size === 0) closeWorker();
+}
+
 /** Reuse admitted cards across exports; only new/replaced cards cross again. */
 export async function createWildzIdentityPlayerCardBundleOffThread(input: Input): Promise<Bundle | null> {
   if (typeof window === "undefined" || typeof Worker === "undefined") return null;

@@ -12,7 +12,7 @@ import {
   readVerifiedWildzPlayerVaultSections
 } from "../../features/play/portable-vault-png";
 import { canonicalPortableCardJson } from "../../features/play/portable-card";
-import { splitWildzPngEnvelope } from "./wildz-png-envelope";
+import { readWildzPngTrailer, splitWildzPngEnvelope } from "./wildz-png-envelope";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 
 export type WildzIdentityBinding = {
@@ -86,7 +86,7 @@ function occurrenceCount(value: string, needle: string) {
 }
 
 function bindingText(bytes: Uint8Array) {
-  const trailer = splitWildzPngEnvelope(bytes).trailer;
+  const trailer = readWildzPngTrailer(bytes);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(trailer);

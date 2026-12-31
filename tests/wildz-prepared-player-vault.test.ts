@@ -116,6 +116,13 @@ test("a prepared Vault invokes native file sharing synchronously with the exact 
     assert.equal(invoked, true);
     assert.equal(await saving, "native-share");
     assert.deepEqual(new Uint8Array(await file!.arrayBuffer()), png);
+    invoked = false;
+    const heldFile = new File([png], "held.png", { type: "image/png" });
+    const second = savePreparedWildzIdentityPlayerVault(heldFile);
+    assert.equal(invoked, true);
+    assert.equal(await second, "native-share");
+    assert.equal(file!.name, heldFile.name);
+    assert.deepEqual(new Uint8Array(await file!.arrayBuffer()), png);
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
     else Reflect.deleteProperty(globalThis, "navigator");

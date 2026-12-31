@@ -229,6 +229,21 @@ test("a verified Identity Seal publishes the same encrypted player source throug
     displayName:null,portableStateStatus:"missing" as const,localAuthority:"verified" as const,remoteStatus:"connected" as const},
     playState:player.playState,playerContinuity:player,character:null,restoreEpoch:5};
   const key=async()=>identity.keyFile;
+  const {prepareWildzLoginRecovery:prepareLogin}=await import("../src/features/identity/wildz-resume-player");
+  const empty={...source,playState:null,playerContinuity:null};
+  const firstLogin=await prepareLogin(empty,loginSave.record,key);
+  assert.ok(firstLogin);
+  const recovered=firstLogin(empty);
+  assert.equal(recovered?.playState.beans,23);
+  assert.deepEqual(recovered?.playState.player,latest.playState.player);
+  assert.deepEqual(recovered?.playState.inventory.map(card=>card.id),latest.playState.inventory.map(card=>card.id));
+  assert.equal(firstLogin(source),null);
+  assert.equal(firstLogin({...empty,restoreEpoch:6}),null);
+  assert.equal(await prepareLogin(empty,{...loginSave.record,binding:undefined},key),null);
+  const pendingLogin=await prepareLogin(source,loginSave.record,key);
+  assert.ok(pendingLogin);
+  assert.equal(pendingLogin({...source,playState:{...source.playState}})?.playState.beans,23);
+  assert.equal(pendingLogin({...source,playState:{...source.playState,beans:55}})?.playState.beans ?? 55,55);
   const resumed=await resumeBoundWildzPlayer(source,loginSave.record,key);
   assert.ok(resumed);
   assert.equal(resumed.playState.beans,23);

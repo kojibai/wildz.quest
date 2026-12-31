@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createReceizIdentityKeyFile } from "@receiz/sdk";
 import { createOwnerBoundInitialPlayState } from "../src/features/play/game-state";
-import { createWildzIdentityPlayerCardBundleOffThread } from "../src/lib/receiz/wildz-identity-export-client";
+import { createWildzIdentityPlayerCardBundleOffThread, releaseIdleWildzVaultWriter } from "../src/lib/receiz/wildz-identity-export-client";
 
 // The external Worker transport is replaced so the real export client controls
 // lifecycle and complete source messages. Binding/proof validity is covered by
@@ -15,7 +15,7 @@ async function exportWorkerFixture() {
     onmessage: ((event: { data: { id: string; ok: boolean; bytes?: ArrayBuffer; playerPayloadDigest?: string; error?: string } }) => void) | null = null;
     onerror: ((event: { preventDefault(): void }) => void) | null = null;
     onmessageerror: (() => void) | null = null;
-    messages: { id: string; assetIds: string[] }[] = [];
+    messages: { id: string; assetIds: string[]; delta: unknown }[] = [];
     terminations = 0;
     constructor() { workers.push(this); }
     postMessage(message: TestWorker["messages"][number]) {
@@ -119,5 +119,27 @@ test("an export that cannot cross the transport retains the existing fallback an
     f.rejectPosts();
     assert.equal(await createWildzIdentityPlayerCardBundleOffThread(f.input), null);
     assert.equal(f.workers[0]!.terminations, 1);
+  } finally { f.restore(); }
+});
+
+test("mobile vault release drops only the matching idle writer and resends a complete inventory", async () => {
+  const f = await exportWorkerFixture();
+  try {
+    const first = createWildzIdentityPlayerCardBundleOffThread(f.input);
+    const id = f.input.keyFile.keyId;
+    releaseIdleWildzVaultWriter(id);
+    assert.equal(f.workers[0]!.terminations, 0);
+    f.workers[0]!.reply(0, [1]);
+    await first;
+    releaseIdleWildzVaultWriter("different");
+    assert.equal(f.workers[0]!.terminations, 0);
+    releaseIdleWildzVaultWriter(id);
+    assert.equal(f.workers[0]!.terminations, 1);
+    const second = createWildzIdentityPlayerCardBundleOffThread(f.input);
+    const next = f.workers[1]!;
+    assert.ok(next.messages[0]!.delta);
+    assert.deepEqual(next.messages[0]!.delta, f.workers[0]!.messages[0]!.delta);
+    next.reply(0, [2]);
+    assert.deepEqual((await second)?.bytes, Uint8Array.of(2));
   } finally { f.restore(); }
 });

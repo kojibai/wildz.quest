@@ -1,5 +1,5 @@
 import { receizBase64UrlDecode, receizBase64UrlEncode, sha256ReceizBytes, readReceizIdentityArtifact, serializeReceizIdentityArtifact, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY } from "@receiz/sdk";
-import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from "../../features/play/portable-vault-png";
+import { readWildzPngPayloadChunks, readWildzPngPayloadGroups, withWildzPngPayloadChunk } from "../../features/play/portable-vault-png";
 import { splitWildzPngEnvelope } from "./wildz-png-envelope";
 
 const KEY = "wildz.identity-envelope.v1";
@@ -11,12 +11,13 @@ export function hasWildzCardSealPayload(bytes: Uint8Array) {
 /** Run before Record -> Seal: PNG canonicalization does not bind trailing bytes. */
 export async function packWildzCardSealPayload(bytes: Uint8Array) {
   const { pngBasis, trailer } = splitWildzPngEnvelope(bytes);
-  if (readWildzPngPayloadChunks(pngBasis, KEY).length) throw new Error("wildz_card_payload_already_packed");
+  const groups = readWildzPngPayloadGroups(pngBasis, [KEY, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY]);
+  if (groups[0]!.length) throw new Error("wildz_card_payload_already_packed");
   if (!trailer.length) return bytes;
   // Expose the same identity through the SDK's standard PNG namespace so other
   // Receiz applications can read the verified payload without Wildz decoding.
   const identity = await readReceizIdentityArtifact(bytes);
-  const identityChunks = readWildzPngPayloadChunks(pngBasis, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY);
+  const identityChunks = groups[1]!;
   if (identityChunks.length > 0 && (identityChunks.length !== 1
     || serializeReceizIdentityArtifact(await readReceizIdentityArtifact(pngBasis)) !== serializeReceizIdentityArtifact(identity)))
     throw new Error("wildz_card_identity_namespace_conflict");

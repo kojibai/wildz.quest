@@ -64,7 +64,6 @@ import {
   downloadWildzIdentityOwnedCard,
   prepareWildzBackgroundPlayerVault,
   savePreparedWildzIdentityPlayerVault,
-  type WildzPreparedIdentityPlayerVault,
   isWildzIdentityActivationInspection,
   prepareWildzRestore,
   restoreWildzFileForSurface,
@@ -1163,7 +1162,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const live = continuityRef.current;
     if (!live || live.session.keyId !== current.session.keyId || live.session.actorId !== current.session.actorId
       || live.restoreEpoch !== current.restoreEpoch) throw new Error("wildz_identity_changed");
-    return new File([artifact.blob ?? artifact.bytes.slice().buffer], artifact.filename, { type: artifact.mimeType });
+    return artifact;
   };
 
   const [combinedVaultPreparing, setCombinedVaultPreparing] = useState(false);
@@ -1177,13 +1176,16 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       player.appearance=await captureAppearance(keyId+"/"+explorer.digest,wardrobeHandle(username??actorId),
         photo===null ? undefined : safeAvatarImageUrl(photo));
     }
-    return prepareWildzBackgroundPlayerVault(current.session, playState.inventory, player, { allowPrompt });
+    const sealed = await prepareWildzBackgroundPlayerVault(current.session, playState.inventory, player, { allowPrompt });
+    // The verified Blob already owns the exact bytes. Keep a single File
+    // for both save surfaces instead of retaining a second full array too.
+    return new File([sealed.blob], sealed.filename, { type: sealed.mimeType });
   }, []);
 
   // An equip, profile edit or Studio delivery can change a save without movement.
   const saveSource = useCallback((current: WildzContinuitySnapshot) =>
     ({...current, worn, profileEdit, restoredAvatar, studioRevision}), [worn,profileEdit,restoredAvatar,studioRevision]);
-  const combinedVaultCoordinator = useMemo(()=>createWildzExportCoordinator<ReturnType<typeof saveSource>, WildzPreparedIdentityPlayerVault>({
+  const combinedVaultCoordinator = useMemo(()=>createWildzExportCoordinator<ReturnType<typeof saveSource>, File>({
       sameSnapshot: (left, right) => left.session === right.session
         && left.playState === right.playState && left.playerContinuity === right.playerContinuity
         && left.character === right.character && left.worn === right.worn && left.profileEdit === right.profileEdit
@@ -1602,21 +1604,30 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const controller=new AbortController();
     const {signal}=controller;
     let running=false;
+    let retry: number | undefined;
+    let retries = 0;
     const resume=async()=>{
       if(running || navigator.onLine===false || signal.aborted)return;
       const source=continuityRef.current;
-      if(!source?.playState || source.session.localAuthority!=="verified")return;
+      if(!source || source.session.localAuthority!=="verified")return;
+      window.clearTimeout(retry);
       running=true;
+      let failedRead=false;
       const submittedBeforeRead=playerStateSubmittedMutationRef.current;
       const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source);
       try {
         const {readWildzLoginSave,prepareWildzLoginRecovery}=await import("../identity/wildz-resume-player");
-        const record=await readWildzLoginSave(signal);
+        const record=await readWildzLoginSave(signal).catch(error=>{
+          // A session can reconnect before its first authenticated GET
+          // succeeds. Retry only the read. Never replay a restore or seal.
+          failedRead=true;
+          throw error;
+        });
         if(!current())return;
         const delivered=record?.boundPlayer ?? record?.player;
         const localUploads=source.playerContinuity?.receipts.filter(row=>row.ownershipClaim) ?? [];
         const remoteIds=localUploads.length ? new Set(delivered?.receipts.map(row=>row.eventId)) : null;
-        const publishLocal=source.playerContinuity && (
+        const publishLocal=source.playState && source.playerContinuity && (
           (source.playState.actionHistory.some(event=>event.authority==="local")
             && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState)))))
           || (remoteIds && localUploads.some(row=>!remoteIds.has(row.eventId))
@@ -1649,12 +1660,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             ()=>continuityRef.current,identityActivationRevision > 0);
         }
       } catch { /* Offline play and verified local history remain available. */ }
-      finally { running=false; }
+      finally {
+        running=false;
+        if(failedRead && current() && retries < 2) retry=window.setTimeout(resume,++retries * 2000);
+      }
     };
     void resume();
     window.addEventListener("online",resume);
-    return ()=>{controller.abort();window.removeEventListener("online",resume);};
-  },[worldPainted,proofSessionConnected,standaloneMarket,identity?.keyId,identity?.actorId,identityActivationRevision,acceptSnapshot,queueGlobalPlayerStateSync]);
+    return ()=>{controller.abort();window.clearTimeout(retry);window.removeEventListener("online",resume);};
+  },[worldPainted,proofSessionConnected,standaloneMarket,identity?.keyId,identity?.actorId,identityActivationRevision,continuity?.restoreEpoch,acceptSnapshot,queueGlobalPlayerStateSync]);
 
   const persistPlayState = useCallback((playState: PlayState, playerContinuity: NonNullable<WildzContinuitySnapshot["playerContinuity"]>, source: WildzContinuitySnapshot) => {
     const current = continuityRef.current;

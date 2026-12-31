@@ -52,6 +52,12 @@ function inspectEnvelope(bytes: Uint8Array, visit?: (chunk: PngChunkLocation) =>
   return endedAt;
 }
 
+// Binding reads need only the trailer. Validate every chunk with the same
+// parser without copying the entire inventory into a discarded PNG basis.
+export function readWildzPngTrailer(bytes: Uint8Array) {
+  return bytes.slice(inspectEnvelope(bytes));
+}
+
 export function splitWildzPngEnvelope(bytes: Uint8Array): { pngBasis: Uint8Array; trailer: Uint8Array } {
   const endedAt = inspectEnvelope(bytes);
   return { pngBasis: bytes.slice(0, endedAt), trailer: bytes.slice(endedAt) };

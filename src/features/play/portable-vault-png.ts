@@ -77,11 +77,24 @@ export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, va
   return concatBytes(output);
 }
 
+// Keep the existing parser and CRC checks. Several namespaces can share
+// one synchronous read without materializing unrelated payload strings.
+export function readWildzPngPayloadGroups(source: Uint8Array, keywords: readonly string[]) {
+  const decoder = new TextDecoder();
+  const groups = keywords.map((): string[] => []);
+  for (const chunk of parsePng(source, true)) {
+    if (chunk.type !== "tEXt") continue;
+    const zero = chunk.data.indexOf(0);
+    if (zero < 0) continue;
+    const key = decoder.decode(chunk.data.subarray(0,zero));
+    const index = keywords.indexOf(key);
+    if (index !== -1) groups[index]!.push(decoder.decode(chunk.data).slice(key.length+1));
+  }
+  return groups;
+}
+
 export function readWildzPngPayloadChunks(source: Uint8Array, keyword: string) {
-  const prefix = `${keyword}\0`;
-  return parsePng(source, true).filter(chunk => chunk.type === "tEXt")
-    .map(chunk => new TextDecoder().decode(chunk.data)).filter(text => text.startsWith(prefix))
-    .map(text => text.slice(prefix.length));
+  return readWildzPngPayloadGroups(source,[keyword])[0]!;
 }
 
 export type EmbeddedReceizProofObject = {

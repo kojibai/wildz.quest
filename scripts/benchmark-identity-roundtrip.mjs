@@ -9,6 +9,7 @@ import {createWildzIdentityBoundPreparedVault} from '../.test-build/src/lib/rece
 import {requireWildzIdentityBindingFromEnvelope} from '../.test-build/src/lib/receiz/wildz-identity-binding.js'
 import {splitWildzPngEnvelope} from '../.test-build/src/lib/receiz/wildz-png-envelope.js'
 import {extractVerifiedWildzCards} from '../.test-build/src/lib/receiz/wildz-cross-platform-cards.js'
+import {packWildzCardSealPayload,unpackWildzCardSealPayload} from '../.test-build/src/lib/receiz/wildz-card-seal-payload.js'
 const count=Number(process.argv[2]??256)
 assert.ok(Number.isSafeInteger(count)&&count>0&&count<=10000)
 const {keyFile}=await createReceizIdentityKeyFile({owner:{uid:'pressure-test',username:'keeper'}})
@@ -26,6 +27,10 @@ for(let turn=0;turn<2;turn++){
  lap('prepareMs')
  const bytes=await createWildzIdentityBoundPreparedVault({prepared,keyFile})
  lap('bindMs')
+ const packed=await packWildzCardSealPayload(bytes)
+ lap('packMs')
+ assert.deepEqual(await unpackWildzCardSealPayload(packed),bytes)
+ lap('unpackMs')
  const uploaded=new Uint8Array(await new File([bytes],'seal.png',{type:'image/png'}).arrayBuffer())
  assert.equal((await requireWildzIdentityBindingFromEnvelope(uploaded)).keyId,keyFile.keyId)
  lap('fileAndBindingMs')
@@ -35,5 +40,5 @@ for(let turn=0;turn<2;turn++){
  lap('restoreMs')
  assert.deepEqual(restored.player,player)
  assert.deepEqual(restored.inventory.map(c=>c.id).sort(),inventory.map(c=>c.id).sort())
- console.log({...result,bytes:bytes.length})
+ console.log(JSON.stringify({...result,bytes:bytes.length,peakKiB:process.resourceUsage().maxRSS}))
 }

@@ -63,7 +63,8 @@ export function createWildzIdentityPlayerVaultPreparer(dependencies: {
   };
 }
 
-export function savePreparedWildzIdentityPlayerVault(artifact: WildzPreparedIdentityPlayerVault) {
+export function savePreparedWildzIdentityPlayerVault(artifact: WildzPreparedIdentityPlayerVault | File) {
   // Invoke sharing before yielding so a prepared Vault keeps the Save gesture.
+  if (!("filename" in artifact)) return saveBlobToDevice(artifact, artifact.name);
   return saveBlobToDevice(artifact.blob ?? new Blob([artifact.bytes.slice().buffer], { type: artifact.mimeType }), artifact.filename);
 }

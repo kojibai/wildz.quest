@@ -3,7 +3,7 @@ import { createWildzIdentityRepository } from "../wildz-identity-repository";
 import type { WildzGameImageKind } from "../wildz-game-image-export";
 import { sealWildzCardLocally } from "./seal-card";
 import type { sealAndReopen, WildzCardSealResult } from "./seal-and-reopen";
-import { createWildzIdentityPlayerCardBundleOffThread } from "../wildz-identity-export-client";
+import { createWildzIdentityPlayerCardBundleOffThread, releaseIdleWildzVaultWriter } from "../wildz-identity-export-client";
 import { inspectWildzPngProof } from "../wildz-png-envelope";
 
 type Sealer = ReturnType<typeof createReceizOfflineSealer>;
@@ -14,6 +14,11 @@ let worker: Worker | undefined;
 let sequence = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<number, { command: Command; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+function mobileVault() {
+  return typeof window !== "undefined" &&
+    ((window.navigator as (Navigator & { standalone?: boolean }) | undefined)?.standalone === true ||
+      window.matchMedia?.("(pointer: coarse)").matches === true);
+}
 function signerStorageAvailable() {
   return typeof window !== "undefined" && !!window.indexedDB;
 }
@@ -40,7 +45,7 @@ function request(command: Command, input?: Parameters<Sealer["seal"]>[0], allowE
       pending.delete(event.data.id); clearTimeout(entry.timer);
       if (entry.command === "seal" || entry.command === "vault") {
         seals++;
-        if (seals >= 4 || event.data.error) retireWhenIdle = true;
+        if (seals >= 4 || event.data.error || (entry.command === "vault" && mobileVault())) retireWhenIdle = true;
       }
       if (entry.command === "checkpoint" || (entry.command === "recover" && event.data.error)) retireWhenIdle = true;
       if (!pending.size) {
@@ -99,6 +104,7 @@ export async function sealFreshWildzPlayerVault(input: Parameters<typeof createW
   // this exact bundle before transferring it here.
   const bundle = await createWildzIdentityPlayerCardBundleOffThread(input);
   if (!bundle) return null;
+  if (mobileVault()) releaseIdleWildzVaultWriter(input.keyFile.keyId);
   const { hasProof, end } = inspectWildzPngProof(bundle.bytes);
   if (hasProof) throw new Error("wildz_existing_proof_must_be_reused_or_transitioned");
   if (end >= bundle.bytes.length) throw new Error("wildz_restore_binding_invalid");

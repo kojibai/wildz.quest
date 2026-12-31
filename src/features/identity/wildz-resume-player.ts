@@ -21,7 +21,7 @@ type LoginSave = Pick<WildzPlayerStateRecord,"playerId"|"player"|"binding"|"boun
 export async function prepareWildzLoginRecovery(source: WildzContinuitySnapshot, record: LoginSave | null,
   readKey: () => Promise<ReceizKeyFile>, database?: WildzContinuityDatabase, current = () => true) {
   const { session, playState: local } = source;
-  if (!local || session.localAuthority !== "verified" || !record?.binding || record.binding.keyId !== session.keyId
+  if (session.localAuthority !== "verified" || !record?.binding || record.binding.keyId !== session.keyId
     || !sameWildzPlayerCoordinate(session.actorId,record.playerId)) return null;
   const player = await openBoundPlayer(record.boundPlayer ?? record.player,record.binding,await readKey());
   if (!sameWildzPlayerCoordinate(player.playerId,session.actorId)) return null;
@@ -34,24 +34,39 @@ export async function prepareWildzLoginRecovery(source: WildzContinuitySnapshot,
   if (database && claims.length) await retainVerifiedWildzUploadOwnershipClaims(database,claims);
   if (!current()) return null;
   const cards = new Map(prepared.inventory.map(card => [card.id,card]));
-  for (const card of local.inventory) cards.set(card.id,card);
+  for (const card of local?.inventory ?? []) cards.set(card.id,card);
   const released = database ? (await readTransferReleases(database,session.actorId,[...cards.values()])).released : [];
   const restored = released.length ? removeWildzAssetsFromActiveVault(prepared,released) : prepared;
   const uploaded = claims.length ? await admitWildzUploadClaimCrewCustody({session,cards:restored.inventory,claims}) : null;
-  const later = hasLaterWildsPlayerLedger(restored,local);
-  const older = hasLaterWildsPlayerLedger(local,restored);
+  const later = local && hasLaterWildsPlayerLedger(restored,local);
+  const older = local && hasLaterWildsPlayerLedger(local,restored);
 
   // Verification may finish mid-step. Apply once to the live session without
   // overwriting local play, or reintroducing a card removed during the read.
   return (active: WildzContinuitySnapshot | null) => {
-    if (!current() || !active?.playState || active.session.localAuthority !== "verified"
+    if (!current() || !active || active.session.localAuthority !== "verified"
       || !isCurrentWildzGameplaySource(active,source)) return null;
     const live = active.playState;
+    // A verified identity can arrive before its first local player exists.
+    // Never invent a starter inventory or let a late read replace a player
+    // that appeared during verification. Only the bound original gets here.
+    if (!local || !live) {
+      if (local || live || source.playerContinuity || active.playerContinuity) return null;
+      return { ...active, playState: restored, playerContinuity: mergePlayerContinuity(null, player)!,
+        character: active.character ?? player.character ?? null,
+        crewCustody: mergeWildzCrewCustody(session.actorId,[active.crewCustody,uploaded],restored.inventory) };
+    }
     const held = released.length && live.inventory === local.inventory
       ? removeWildzAssetsFromActiveVault(live,released) : live;
     const fresh = active.playerContinuity === source.playerContinuity
       ? additions : missingUploadReceipts(active.playerContinuity,additions);
-    const advance = later && live === local;
+    // Shell publication can copy the outer object while retaining every
+    // gameplay field. Treat any changed value (including a removed card
+    // or a movement without a new ledger entry) as live progress.
+    const advance = later && (live === local ||
+      (Object.keys(live).length === Object.keys(local).length &&
+        (Object.keys(local) as (keyof typeof local)[]).every(key =>
+          Object.hasOwn(live,key) && Object.is(live[key],local[key]))));
     const playState = advance ? mergeWildsRemotePlayerPlayState({local:held,restored,actorId:session.actorId})
       : advanceHeldWildzCompanions(held,restored,session.actorId,older ? [] : fresh,uploaded,local);
     if (playState === live && !fresh.length) return null;
