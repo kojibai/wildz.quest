@@ -1,5 +1,5 @@
 import {useFrame} from "@react-three/fiber";
-import {useMemo,useRef} from "react";
+import {useEffect,useMemo,useRef} from "react";
 import * as THREE from "three";
 import {GOLDEN_ANGLE,INV_PHI} from "./wilds-natural-form";
 import {dreamLandscape} from "./dream-landscape";
@@ -136,6 +136,19 @@ export function DreamSky({flight:f}:{flight:Flight}) {
     }};
   },[f]);
   const stars=useRef<THREE.Points>(null);
+  // Keep the 1,200 positions resident. The vertex shader wraps the same
+  // star tunnel from a single travel distance instead of uploading it anew.
+  const starField=useMemo(()=>{
+    const distance={value:0};
+    const material=new THREE.PointsMaterial({size:.035,transparent:true,opacity:.84,color:"#daefff",depthWrite:false});
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.travel=distance;
+      shader.vertexShader="uniform float travel;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+        "vec3 transformed=position; transformed.z=7.5-mod(7.5-position.z-travel,35.);");
+    };
+    return {material,distance};
+  },[]);
+  useEffect(()=>()=>starField.material.dispose(),[starField]);
   const ark=useMemo(()=>new THREE.Color(),[]);
   useFrame(({size},delta)=>{
     const dt=Math.min(.08,delta);
@@ -161,13 +174,8 @@ export function DreamSky({flight:f}:{flight:Flight}) {
     uniforms.flash.value=f.burst*f.burst;
     const points=stars.current!;
     points.rotation.z+=dt*(.019+f.burst*.09);
-    const z=points.geometry.getAttribute("position");
     const travel=dt*(3+f.realm*1.2+f.burst*22+f.shield*3+f.perfect*9);
-    for(let i=2;i<sky.positions.length;i+=3){
-      sky.positions[i]+=travel;
-      if(sky.positions[i]>7.5)sky.positions[i]-=35;
-    }
-    z.needsUpdate=true;
+    starField.distance.value=(starField.distance.value+travel)%35;
   });
   return <>
     <mesh frustumCulled={false} renderOrder={-10}>
@@ -175,9 +183,9 @@ export function DreamSky({flight:f}:{flight:Flight}) {
       <shaderMaterial ref={material} uniforms={sky.uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader} depthWrite={false}/>
     </mesh>
     <DriftIslands flight={f} skyState={sky}/>
-    <points ref={stars} frustumCulled={false}>
+    <points ref={stars} material={starField.material} frustumCulled={false}>
       <bufferGeometry><bufferAttribute attach="attributes-position" args={[sky.positions,3]}/></bufferGeometry>
-      <pointsMaterial size={.035} transparent opacity={.84} color="#daefff" depthWrite={false}/>
+
     </points>
   </>;
 }

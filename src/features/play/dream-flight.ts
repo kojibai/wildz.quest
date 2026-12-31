@@ -17,7 +17,7 @@ export function startFlight(trial:WildsDreamTrial) {
   const seed=dreamSeed(trial.id);
   const realm=(seed+sky.moment.arkIndex+sky.moment.sides)%dreamRealms.length;
   return {trial, route:trial.rounds.flat(), taps:[] as WildsDreamTap[], x:0,y:-.36,aimX:0,aimY:-.36,
-    vx:0,vy:0,gateX:0,gateY:0,approach:0,misses:0,burst:0,shield:0,charge:1,
+    slalom:false,bank:0,climb:0,assist:0,precision:0,vx:0,vy:0,gateX:0,gateY:0,approach:0,misses:0,burst:0,shield:0,charge:1,
     elapsed:0,leg:0,realm,seed,bearing:seed,landscape:seed,streak:0,centers:0,perfect:0,sounded:false,phase:"flying" as "flying"|"lost",
     sky,breath:0,total:0,shards:0,foes:0,
     shardX:0,shardY:0,collected:false,enemy:false,locked:false,damage:0,hit:0,
@@ -97,6 +97,12 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?
     case 4: f.gateX-=sweep*Math.sin(wave);f.gateY+=sweep*Math.cos(wave);break;
     case 5: f.gateY-=sweep;f.gateX+=sweep*Math.cos(wave);break;
   }
+  if(f.slalom){
+    // Crossing alternating wind lanes rewards banking early. The same
+    // approach sweep tapers to zero so the final gate is always reachable.
+    f.gateX=(f.total%2?1:-1)*(.51+sweep)+.17*f.gateX;
+    f.gateY+=.1*Math.sin(wave)*Math.sin(Math.PI*f.approach);
+  }
   f.gateX=clampAim(f.gateX);f.gateY=clampAim(f.gateY);
   f.shardX=clampAim(-.54*f.gateX+.19*Math.sin(angle+f.leg));
   f.shardY=-.47*f.gateY+.11*Math.cos(f.leg*1.4);
@@ -104,7 +110,12 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?
   const targetX=guide?f.gateX:f.aimX,targetY=guide?f.gateY:f.aimY;
   const blend=1-Math.exp(-t*12);
   f.vx+=((targetX-f.x)*6-f.vx)*blend; f.vy+=((targetY-f.y)*6-f.vy)*blend;
+  const response=1-Math.exp(-t*9);
+  f.bank+=(Math.max(-.72,Math.min(.72,-f.vx*.22)) - f.bank)*response;
+  f.climb+=(Math.max(-.32,Math.min(.32,f.vy*.13)) - f.climb)*response;
   f.x=clampAim(f.x+f.vx*t); f.y=clampAim(f.y+f.vy*t);
+  if (Math.abs(f.x)===.82 && f.x*f.vx>0) f.vx=0;
+  if (Math.abs(f.y)===.82 && f.y*f.vy>0) f.vy=0;
   const sx=Math.max(1,aspect),sy=Math.max(1,1/aspect);
   const distance=Math.hypot((f.x-f.gateX)*sx,(f.y-f.gateY)*sy);
   if(!f.collected && f.approach<.76 && Math.hypot((f.x-f.shardX)*sx,(f.y-f.shardY)*sy)<.2){
@@ -122,12 +133,12 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?
   const prior=f.taps.at(-1)?.uPulse??f.trial.enteredUPulse;
   if(now<=prior || ((index===0||index===2||index===5) && now<prior+WILDS_DREAM_PREVIEW_UPULSES))return;
   let completed;
-  const passed=distance<.29 && (!f.enemy || f.damage>=1);
+  const passed=distance<.29+f.assist*.012 && (!f.enemy || f.damage>=1);
   if(passed){
     // Only a manually flown center earns extra guidance. Automatic
     // tracking after a nightmare cannot feed itself.
     if(!guide && distance<.115){
-      f.centers++;f.perfect=1.12;
+      f.precision++;f.centers++;f.perfect=1.12;
       f.charge=Math.min(1,f.charge+.22);
     }else f.centers=0;
     f.taps.push({rune,uPulse:now}); f.burst=.9; f.streak++; f.total++;

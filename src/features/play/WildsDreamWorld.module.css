@@ -40,3 +40,10 @@
 @keyframes dreamFloat{from{transform:translate(300px,218px)}to{transform:translate(300px,230px)}}
 @media(min-aspect-ratio:4/5){.horizon{width:100%;height:135%;top:-15%}.world .tide,.orchard{top:49%;width:min(45vh,420px)}}
 @media(max-height:560px){.recall{margin:3px var(--pad);font-size:12px;max-width:30%}.world .tide,.orchard{top:52%;width:56vh}.orchard span{font-size:10px;padding:1px 6px}}
+
+.world.echo{background:linear-gradient(#05051b38,transparent 37%,#08072140 66%,#080720ad);animation:dreamArrive .4s ease-out}
+.echo .horizon{width:100%;height:100%;top:-8%;opacity:.82}
+.world .orchard[data-trail=true] button{touch-action:none}
+.world footer .guideBack{display:block;margin:0 auto 4px;min-height:32px;padding:4px 16px;background:#090c2899;border-color:#c8bcff66;color:#fff1cc;font-size:12px;box-shadow:none}
+@keyframes dreamArrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.world.echo{animation:none}}

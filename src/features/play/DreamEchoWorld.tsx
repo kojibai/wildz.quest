@@ -1,11 +1,11 @@
 "use client";
 
-import {memo,useEffect,useId,useReducer,useRef,useState} from "react";
+import {memo,useEffect,useId,useReducer,useRef,useState,type PointerEvent} from "react";
 import {Icons} from "@/components/icons";
 import type {DreamProps} from "./WildsDreamWorld";
-import {advanceEcho,flashback,guideEcho,startEcho,targetRune,tideWindow,touchEcho,type DreamJourney} from "./dream-echoes";
-import {GOLDEN_ANGLE,INV_PHI,wildsPhiContour} from "./wilds-natural-form";
-import {dreamTurn} from "./dream-landscape";
+import {advanceEcho,flashback,guideEcho,startEcho,targetRune,tideWindow,touchEcho,type DreamChapter,type DreamJourney} from "./dream-echoes";
+import {GOLDEN_ANGLE,INV_PHI} from "./wilds-natural-form";
+
 import {dreamAtmosphere,dreamColors} from "./dream-flight";
 import {WILDS_DREAM_RUNES} from "./wilds-dream-trial";
 import styles from "./WildsDreamWorld.module.css";
@@ -17,36 +17,12 @@ const symbols=["shelter","summit","door","sprout","moon"] as const;
 // A memory picks the impossible landmark. The same gate in a different
 // dream has its own horizon, constellation, weather and moon.
 const DreamHorizon=memo(function DreamHorizon({journey,round,tide}:{journey:DreamJourney;round:number;tide:boolean}){
-  const id=useId().replace(/:/g,"");
   const memory=journey.echoes[round];
   const seed=(journey.seed+Math.imul(round,2654435761))>>>0;
   const icon=memory?({met:"moon",camp:"shelter",home:"shelter",built:"shelter",harvest:"sprout",
     discovered:"door",summit:"summit","summit-rest":"summit"} as const)[memory.kind]:symbols[seed%symbols.length];
-  const angle=dreamTurn(journey.seed,round);
-  const hue=(tide?217:156)+(journey.seed%39)-12+18*Math.sin(angle);
-  const fill=(name:string)=>"url(#"+id+name+")";
-  const random=(i:number)=>Math.abs(Math.sin((seed%65521+i)*53.73)*431.43)%1;
-  return <svg className={styles.horizon} viewBox="0 0 600 850" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <linearGradient id={id+"sky"} x2="0" y2="1">
-        <stop stopColor="#05091f"/><stop offset=".36" stopColor={"hsl("+hue+" 55% 24%)"}/>
-        <stop offset=".68" stopColor={"hsl("+(hue+38)+" 64% 45%)"}/><stop offset=".71" stopColor="#f1bd96"/>
-        <stop offset=".75" stopColor={"hsl("+hue+" 52% 25%)"}/><stop offset="1" stopColor="#04071b"/>
-      </linearGradient>
-      <radialGradient id={id+"glow"}><stop stopColor="#fff6cc" stopOpacity=".66"/><stop offset="1" stopColor="#c7baff" stopOpacity="0"/></radialGradient>
-      <linearGradient id={id+"moon"} x2=".6" y2="1">
-        <stop stopColor="#fffad9"/><stop offset=".34" stopColor="#ffd195"/><stop offset="1" stopColor="#d093c1" stopOpacity=".02"/>
-      </linearGradient>
-    </defs>
-    <rect width="600" height="850" fill={fill("sky")}/>
-    <circle cx="300" cy="227" r="242" fill={fill("glow")} opacity=".54"/>
-    {Array.from({length:88},(_,i)=><circle key={i} cx={300+Math.cos(angle+i*GOLDEN_ANGLE)*Math.sqrt(i)*41} cy={285+Math.sin(angle+i*GOLDEN_ANGLE)*Math.sqrt(i)*41}
-      r={.4+random(i+90)*1.3} fill={i%3?"#ffe7bc":"#bcfffc"} opacity={.3+random(i+14)*.7}/>)}
-    <g transform={"translate(300 216) rotate("+(21*Math.sin(angle))+")"}>
-      <circle r={65+seed%21} fill={fill("moon")}/>
-      {tide && <ellipse rx="136" ry="14" fill="none" stroke="#ffe4b1" strokeWidth="2" opacity=".65"/>}
-      <circle cx="106" cy="-19" r={7+seed%12} fill={fill("moon")}/>
-    </g>
+  return <svg className={styles.horizon} viewBox="0 0 600 850" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    {tide && <ellipse cx="300" cy="224" rx="102" ry="14" fill="none" stroke="#ffe4b1" strokeWidth="2" opacity=".65"/>}
     <g className={styles.island} transform="translate(300 224)">
       <path d="M-58 2 Q-14 -11 60 2 L28 14 15 44 3 25 -8 66 -22 21 -39 19Z" fill="#100f30"/>
       <path d="M-58 2Q-28 -6 60 2L28 8 -24 6Z" fill="#79d2bd"/>
@@ -59,9 +35,6 @@ const DreamHorizon=memo(function DreamHorizon({journey,round,tide}:{journey:Drea
         icon==="sprout"?<path d="M0 0V-21Q-35-16-41-50Q-14-53 0-26Q4-59 38-63Q38-29 4-21V0" fill="#064446"/>:
         <path d="M0 0Q-43-10-27-48Q-21-11 15-26L19-45 25-38 35-44 35-21Q28-7 11 0" fill="#13152f"/>}
     </g>
-    {[0,1,2].map(j=><path key={j} fill={["#30315d","#15243f","#081629"][j]} opacity={.66+j*.15}
-      d={"M0 625"+Array.from({length:41},(_,i)=>" L"+i*15+" "+(598-(.89+.3*wildsPhiContour(i*.64,angle+j*GOLDEN_ANGLE))*Math.abs(i-20)*(10-j*3)+j*11)).join("")+" V630 H0Z"}/>)}
-    {Array.from({length:26},(_,i)=><ellipse key={i} cx={300+Math.sin(i*3)*i*5} cy={632+i*5} rx={random(i+5)*68} ry={.7+i*.055} fill="#ffdaad" opacity={.55-i*.02}/>)}
   </svg>;
 });
 
@@ -76,15 +49,16 @@ const Flower=memo(function Flower({rune}:{rune:number}){
   </svg>;
 });
 
-export function DreamEchoWorld({trial,journey,kind,traceMemory,companionName,readKaiUPulse,sound,onComplete,onExit,resultMessage}:
-  DreamProps & {journey:DreamJourney;kind:"orchard"|"tide"}){
-  const [g]=useState(()=>startEcho(trial,kind,journey.seed));
+export function DreamEchoWorld({stage,trial,journey,kind,traceMemory,companionName,readKaiUPulse,sound,onComplete,onExit,resultMessage}:
+  Omit<DreamProps,"onComplete"> & {journey:DreamJourney;kind:"orchard"|"tide";stage:DreamChapter;
+    onComplete:(trial:DreamProps["trial"],taps:Parameters<DreamProps["onComplete"]>[1],misses:number,precision:number)=>void}){
+  const [g]=useState(()=>startEcho(trial,kind,stage.seed,stage));
   const [sky]=useState(()=>dreamAtmosphere(trial.enteredUPulse));
   const [,paint]=useReducer((x:number)=>x+1,0);
   const needle=useRef<SVGGElement>(null),dialog=useRef<HTMLElement>(null);
   const closed=useRef(false),started=useRef(false);
   const tide=kind==="tide",won=g.phase==="won",playing=g.phase==="play";
-  const name=tide?"The Turning Sea":"Echo Orchard";
+  const name=tide ? stage.variant?"Undertow":"The Turning Sea" : stage.variant?"Bloom trail":"Echo Orchard";
   const rune=targetRune(g);
   const keepsake=journey.echoes.at(-1);
   const echo=flashback(won?keepsake:journey.echoes[g.round]);
@@ -97,9 +71,25 @@ export function DreamEchoWorld({trial,journey,kind,traceMemory,companionName,rea
   function play(note:number){
     if(closed.current || g.phase!=="play")return;
     const complete=touchEcho(g,note,readKaiUPulse(),sound);
-    if(complete)onComplete(complete.trial,complete.taps);
+    if(complete)onComplete(complete.trial,complete.taps,g.misses,g.precision);
     if(g.misses===3)wake();
     else paint();
+  }
+  const stroke=useRef({pointer:-1,note:-1});
+  function bloom(event:PointerEvent<HTMLDivElement>){
+    if(!stage.variant || !event.isPrimary || g.phase!=="play")return;
+    const drag=stroke.current;
+    if(event.type==="pointerdown"){
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.pointer=event.pointerId;
+      drag.note=-1;
+    }
+    if(drag.pointer!==event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId))return;
+    const button=document.elementFromPoint(event.clientX,event.clientY)?.closest("button[data-note]");
+    const note=button instanceof HTMLElement ? Number(button.dataset.note) : -1;
+    if(note===drag.note)return;
+    drag.note=note;
+    if(note>=0)play(note);
   }
   function guide(){
     guideEcho(g,sound);paint();
@@ -153,9 +143,9 @@ export function DreamEchoWorld({trial,journey,kind,traceMemory,companionName,rea
   const lit=playing && g.help?rune:g.lit;
   const feedback=won?"Nine gates crossed":g.hurt?"Try again":!playing?tide?"Follow the star":"Watch the blooms":
     tide?WILDS_DREAM_RUNES[rune]+" gate":g.help?WILDS_DREAM_RUNES[rune]+" blooms next":"Play it back";
-  return <section className={styles.world} role="dialog" aria-modal="true" aria-label={name} data-hurt={g.hurt} ref={dialog} tabIndex={-1}>
+  return <section className={styles.world+" "+styles.echo} role="dialog" aria-modal="true" aria-label={name} data-hurt={g.hurt} ref={dialog} tabIndex={-1}>
     <DreamHorizon journey={journey} round={g.round} tide={tide}/>
-    <header><div><small>{sky.moment.weekday} · {sky.moment.ark} · {g.round+1} / 3</small><h2>{name}</h2></div>
+    <header><div><small>{sky.moment.ark} · Dream {stage.chapter+1} · {g.round+1} / 3</small><h2>{name}</h2></div>
       <button aria-label="Wake up" onClick={wake}><Icons.close size={21}/></button></header>
     <div className={styles.progress}><b>{g.taps.length} / 9</b>
       {g.trial.rounds.flat().map((r,i)=><i key={i} data-active={i===g.taps.length} style={{background:i<g.taps.length?dreamColors[r]:undefined}}/>)}
@@ -179,17 +169,18 @@ export function DreamEchoWorld({trial,journey,kind,traceMemory,companionName,rea
         <text textAnchor="middle" y="2" fontSize="42" fill={dreamColors[rune]}>{glyphs[rune]}</text>
         <text textAnchor="middle" y="30" fontSize="13" fill="#fff6e2" letterSpacing="2">{won?"✦":playing?"CATCH":"READY"}</text>
       </svg>
-    </button>:<div className={styles.orchard}>
+    </button>:<div className={styles.orchard} data-trail={stage.variant} onPointerDown={bloom} onPointerMove={bloom}>
       {WILDS_DREAM_RUNES.map((name,i)=><button key={i} disabled={!playing} aria-label={name+" flower"}
-        data-bloom={i===lit || g.pressed===i} style={{color:dreamColors[i],order:(i+(journey.seed>>>(g.round*2)))%4}} onClick={()=>play(i)}>
+        data-note={i} data-bloom={i===lit || g.pressed===i} style={{color:dreamColors[i],order:(i+(stage.seed>>>(g.round*2)))%4}} onClick={e=>{if(!stage.variant || e.detail===0)play(i)}}>
         <Flower rune={i}/><span>{i+1} · {name}</span>
       </button>)}
     </div>}
     <footer>
       <div className={styles.status} aria-live="polite">{feedback}</div>
-      <p>{won?resultMessage:g.hurt?"One light faded":tide?"Tap the dial when the star crosses the bright arc":
+      <p>{won?resultMessage:g.hurt?"One light faded":tide?stage.variant?"Catch the bright arc. Each hit reverses the current.":"Tap the dial when the star crosses the bright arc":
+        stage.variant && playing?"Trace the blooms in order. Lift or turn back to repeat.":
         playing?"Tap the flowers in the order they lit up":"Remember the flowers in order"}</p>
-      {won && keepsake && traceMemory && <button onClick={()=>{traceMemory(keepsake);wake();}}>Guide me back</button>}
+      {keepsake && traceMemory && <button className={styles.guideBack} onClick={()=>{traceMemory(keepsake);wake();}}>Guide me back</button>}
       {won?<button onClick={wake}>Return</button>:<button onClick={guide} disabled={!playing || g.help}>
         {g.help?companionName+(tide?" slows the tide":" lights the path"):"✧  Call "+companionName}
       </button>}

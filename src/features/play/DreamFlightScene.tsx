@@ -30,7 +30,7 @@ const Companion=memo(function Companion({card,index,f}:{card:PortableCardAsset;i
   </group>;
 });
 
-export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,keys,read,update,sides,sound}:{sound?:DreamSound;sides:number;flight:Flight;party:DreamParty;keys:Set<string>;read:()=>number;update:(completed:ReturnType<typeof stepFlight>)=>void}){
+export const DreamFlightScene=memo(function DreamFlightScene({flying=true,flight:f,party,keys,read,update,sides,sound}:{flying?:boolean;sound?:DreamSound;sides:number;flight:Flight;party:DreamParty;keys:Set<string>;read:()=>number;update:(completed:ReturnType<typeof stepFlight>)=>void}){
   const gate=useRef<THREE.Group>(null),pilot=useRef<THREE.Group>(null),burst=useRef<THREE.Group>(null);
   const shard=useRef<THREE.Group>(null), foe=useRef<THREE.Group>(null),beam=useRef<THREE.Mesh>(null);
   const trail=useRef<THREE.InstancedMesh>(null);
@@ -39,10 +39,26 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
   useEffect(()=>()=>tint.dispose(),[tint]);
   const halo=useRef<THREE.MeshBasicMaterial>(null);
   const aerial=useRef({...createGroundedWildsAerialState(origin,0),mode:"glide" as const});
+  const cursor=useRef(0);
   const first=useRef(true),last=useRef(-1),pulse=useRef(f.trial.enteredUPulse);
   const history=useMemo(()=>Array.from({length:36},()=>new THREE.Vector3()),[]);
   useFrame(({viewport,clock},delta)=>{
     const dt=Math.min(delta,.08), t=clock.elapsedTime;
+    if(!flying){
+      // Coast with the same party and sky while the next challenge is active.
+      // No gate simulation, trial reads, trail uploads or collision work.
+      const actor=pilot.current!;
+      const half=Math.min(viewport.width,viewport.height)*.5;
+      const ease=1-Math.exp(-dt*5);
+      f.x*=1-ease;f.y*=1-ease;f.elapsed+=dt;
+      f.burst=Math.max(0,f.burst-dt);f.shield=0;f.perfect=0;
+      f.breath=.5-.5*Math.cos(t*1.4);
+      actor.position.set(-.5*half+.08*half*Math.sin(t*.45),viewport.height*.22+.06*Math.sin(t*1.5),0);
+      actor.scale.setScalar(half*.21);
+      actor.rotation.set(-.24,.14*Math.sin(t),.08*Math.sin(t*.9));
+      first.current=true;
+      return;
+    }
     const dx=Number(keys.has("ArrowRight")||keys.has("d"))-Number(keys.has("ArrowLeft")||keys.has("a"));
     const dy=Number(keys.has("ArrowUp")||keys.has("w"))-Number(keys.has("ArrowDown")||keys.has("s"));
     if(dx)f.aimX=clampAim(f.aimX+dx*dt*1.2);
@@ -58,13 +74,13 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
     const halfX=viewport.width*.5,halfY=viewport.height*.5,s=Math.min(halfX,halfY);
     const actor=pilot.current!;
     actor.position.set(f.x*halfX,f.y*halfY+.028*Math.sin(t*3),0);
-    actor.rotation.set(-.36+f.vy*.075,-f.vx*.075,-f.vx*.15);
+    actor.rotation.set(-.36+f.climb,f.bank*.38,f.bank);
     actor.scale.setScalar(s*.39);
     const target=gate.current!,depth=1+(1-f.approach)*2.6;
     target.visible=f.phase==="flying";
     target.position.set(f.gateX*halfX*depth,f.gateY*halfY*depth,8*(1-depth));
     target.rotation.z=t*.47+f.breath*.18;
-    target.scale.setScalar(s*.29*(1.7-.7*f.approach));
+    target.scale.setScalar(s*(.29+f.assist*.012)*(1.7-.7*f.approach));
     tint.color.set(dreamColors[f.route[f.taps.length]??3]);
     halo.current!.color.copy(tint.color);
     halo.current!.opacity=.16+.25*f.breath+.18*f.perfect;
@@ -91,10 +107,10 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
     flare.rotation.z=t;
     const path=trail.current!;
     if(first.current){for(const h of history)h.copy(actor.position);first.current=false;}
-    const p=history.pop()!;
-    p.copy(actor.position);history.unshift(p);
+    cursor.current=(cursor.current+history.length-1)%history.length;
+    history[cursor.current]!.copy(actor.position);
     for(let i=0;i<history.length;i++){
-      const h=history[i],u=i/history.length;
+      const h=history[(cursor.current+i)%history.length]!,u=i/history.length;
       for(let side=0;side<2;side++){
         // Keep both trails attached to the wings as the camera perspective
         // widens behind the flyer, including at the edges of a phone screen.
@@ -112,6 +128,7 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
     <hemisphereLight intensity={2.1} color="#e4edff" groundColor="#a484ed"/>
     <directionalLight position={[4,5,3]} intensity={2.3} color="#fff2d3"/>
     <directionalLight position={[-4,1,-5]} intensity={4} color="#7dfbff"/>
+    <group visible={flying}>
     <group ref={gate}>
       <mesh material={tint}><torusGeometry args={[1,.044,8,64]}/></mesh>
       <mesh><torusGeometry args={[1.15,.008,4,64]}/><meshBasicMaterial color="#fff7d4"/></mesh>
@@ -140,6 +157,7 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
     <instancedMesh ref={trail} args={[undefined,undefined,72]} frustumCulled={false}>
       <sphereGeometry args={[1,5,4]}/><meshBasicMaterial color="#7dfdff" transparent opacity={.84} blending={THREE.AdditiveBlending}/>
     </instancedMesh>
+    </group>
     <group ref={pilot}>
       <group position={[0,-.75,0]}>
         <WildsExplorer worldPosition={origin} character={party.character} style={party.character.gender} look={party.look}

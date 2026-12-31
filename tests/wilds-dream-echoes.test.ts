@@ -108,3 +108,54 @@ test("successive dream chapters turn by the golden angle from the original beari
     assert.ok(Math.abs((after-before+turn)%turn-GOLDEN_ANGLE)<1e-10);
   }
 });
+
+test("six connected chapters carry contact timing, terrain, chances and assists without sharing rewards",async()=>{
+  const {firstDreamChapter,nextDreamChapter}=await import("../src/features/play/dream-echoes");
+  const {startFlight,stepFlight}=await import("../src/features/play/dream-flight");
+  const stage=firstDreamChapter({...dreamJourney(trial,"alice",[memory]),kind:"flight"},trial);
+  let chapter=stage,now=entered;
+  let player=applyWildsInput(initialPlayState,{type:"sleep",kaiUPulse:entered});
+  const chapters=new Set<string>();
+  const ids=new Set<string>();
+  for(let i=0;i<6;i++){
+    chapters.add(chapter.kind+":"+chapter.variant);
+    assert.equal(chapter.chapter,i);
+    let result:ReturnType<typeof stepFlight>,precision=0;
+    if(chapter.kind==="flight"){
+      const f=startFlight(chapter.trial);
+      f.slalom=chapter.variant;f.assist=chapter.help;
+      for(let j=0;j<4000 && !result;j++){
+        f.aimX=f.gateX;f.aimY=f.gateY;
+        now+=Math.floor(1e9/60/KAI_PULSE_DURATION_MS);
+        result=stepFlight(f,1/60,.49,now);
+        assert.ok(Number.isFinite(f.bank+f.climb));
+      }
+      precision=f.precision;
+    }else{
+      const g=startEcho(chapter.trial,chapter.kind,chapter.seed,chapter);
+      assert.equal(g.carry,chapter.help);
+      assert.equal(g.angle,chapter.lastRune*90);
+      assert.equal(g.misses,chapter.misses);
+      const play=drive(g,()=>false,true);
+      result=play.complete;
+      now=play.now;
+      precision=g.precision;
+    }
+    assert.ok(result);
+    assert.ok(verifyWildsDreamTrial(result.trial,result.taps,now));
+    const action={type:"dream-trial" as const,...result,kaiUPulse:now};
+    player=applyWildsInput(player,action);
+    assert.equal(applyWildsInput(player,action),player);
+    ids.add(result.trial.id);
+    const next=nextDreamChapter(chapter,result.trial,result.taps,1,precision);
+    assert.equal(next.misses,1);
+    assert.equal(next.trial.enteredUPulse,now);
+    assert.equal(next.help,Math.min(precision,3));
+    assert.notEqual(next.seed,chapter.seed);
+    chapter=next;
+  }
+  assert.equal(chapters.size,6);
+  assert.equal(ids.size,6);
+  const restored=restorePlayState(serializePlayState(player));
+  assert.equal(restored.actionHistory.filter(v=>ids.has(v.id)).length,6);
+});

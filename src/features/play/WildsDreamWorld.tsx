@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from "rea
 import { Icons } from "@/components/icons";
 
 import { WILDS_DREAM_RUNES, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
-import { callCompanion, clampAim, dreamColors, dreamRealms, startFlight, type DreamSound, type Flight, type stepFlight } from "./dream-flight";
+import { callCompanion, dreamAtmosphere, clampAim, dreamColors, dreamRealms, startFlight, type DreamSound, type Flight, type stepFlight } from "./dream-flight";
 import { DreamFlightScene, type DreamParty } from "./DreamFlightScene";
-import { dreamJourney, flashback, type DreamJourney, type DreamKind } from "./dream-echoes";
+import { dreamJourney, firstDreamChapter, nextDreamChapter, flashback, type DreamJourney, type DreamKind } from "./dream-echoes";
 import type { WildsJourneyMemory } from "./wilds-journey";
 import { DreamEchoWorld } from "./DreamEchoWorld";
 import styles from "./WildsDreamWorld.module.css";
@@ -28,12 +28,13 @@ export default function WildsDreamWorld({memories,previousKind,onDream,...props}
   memories:readonly WildsJourneyMemory[];previousKind?:DreamKind;onDream:(kind:DreamKind)=>void;
 }){
   const [journey]=useState(()=>dreamJourney(props.trial,props.party.identityKey,memories,previousKind));
-  useEffect(()=>{onDream(journey.kind);},[journey,onDream]);
-  return journey.kind==="flight"?<AstralFlight {...props} journey={journey}/>:
-    <DreamEchoWorld {...props} journey={journey} kind={journey.kind}/>;
+  return <AstralFlight {...props} journey={journey} onDream={onDream}/>;
 }
 
-export function AstralFlight({trial,party,sound,companionName,resultMessage,readKaiUPulse,onComplete,onExit,journey}:DreamProps & {journey?:DreamJourney}){
+export function AstralFlight({trial,party,sound,companionName,resultMessage,readKaiUPulse,onComplete,onExit,journey,traceMemory,onDream}:DreamProps & {journey?:DreamJourney;onDream?:(kind:DreamKind)=>void}){
+  const [stage,setStage]=useState(()=>journey ? firstDreamChapter(journey,trial) : null);
+  const flying=!stage || stage.kind==="flight";
+  useEffect(()=>{if(stage)onDream?.(stage.kind);},[stage,onDream]);
   const [flight]=useState(()=>{
     const f=startFlight(trial);
     if(journey)f.bearing=f.landscape=journey.seed;
@@ -50,6 +51,7 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
     onExit(flight.phase==="lost",flight.total,flight.level);
   };
   useEffect(()=>{
+    if(!flying)return;
     const prior=document.activeElement;
     dialog.current?.focus();
     const key=(event:KeyboardEvent)=>{
@@ -77,16 +79,43 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
       window.removeEventListener("keydown",key,true);window.removeEventListener("keyup",key,true);
       if(prior instanceof HTMLElement && prior.isConnected)prior.focus();
     };
-  },[flight,keys,sound]);
+  },[flight,keys,sound,flying]);
+  const completedId=useRef("");
+  const continueDream=useCallback((finished:WildsDreamTrial,taps:readonly WildsDreamTap[],misses:number,precision:number)=>{
+    if(closed.current || completedId.current===finished.id)return;
+    completedId.current=finished.id;
+    onComplete(finished,taps);
+    if(!stage)return;
+    const next=nextDreamChapter(stage,finished,taps,misses,precision,stage.kind==="flight"?flight.trial:undefined);
+    keys.clear();
+    // Flight already rolled its next pattern. Echoes start one at the last
+    // actual contact. Keep the existing sky, bearing, shards and party.
+    if(stage.kind!=="flight"){
+      flight.trial=next.trial;
+      flight.route=next.trial.rounds.flat();
+      flight.taps=[];flight.total+=taps.length;flight.level++;
+      flight.sky=dreamAtmosphere(next.trial.enteredUPulse);
+      flight.realm=(flight.realm+1+next.lastRune)%dreamRealms.length;
+    }
+    flight.misses=misses;flight.precision=0;
+    flight.seed=flight.landscape=next.seed;
+    flight.assist=next.help;flight.slalom=next.variant;
+    flight.leg=flight.approach=flight.damage=flight.vx=flight.vy=flight.bank=flight.climb=0;
+    flight.aimX=flight.x=0;flight.aimY=flight.y=-.36;
+    flight.collected=flight.enemy=flight.locked=flight.sounded=false;
+    flight.burst=.8;flight.lastCheckpoint=flight.elapsed;
+    setHud(readHud(flight));
+    setStage(next);
+  },[flight,keys,onComplete,stage]);
   const update=useCallback((completed:ReturnType<typeof stepFlight>)=>{
     if(closed.current)return;
     if(flight.phase==="lost"){exit.current();return;}
-    if(completed)onComplete(completed.trial,completed.taps);
+    if(completed){continueDream(completed.trial,completed.taps,flight.misses,flight.precision);if(stage)return;}
     const next=readHud(flight);
     setHud(prior=>(Object.keys(next) as (keyof typeof next)[]).some(key=>next[key]!==prior[key])?next:prior);
-  },[flight,onComplete]);
+  },[flight,continueDream,stage]);
   function steer(event:PointerEvent<HTMLDivElement>){
-    if(!event.isPrimary)return;
+    if(!flying || !event.isPrimary)return;
     if(event.type==="pointerdown")event.currentTarget.setPointerCapture(event.pointerId);
     if(!event.currentTarget.hasPointerCapture(event.pointerId))return;
     const rect=event.currentTarget.getBoundingClientRect();
@@ -95,15 +124,21 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
   }
   const rune=flight.route[hud.count]??3;
   const memory=flashback(journey?.echoes[Math.floor(hud.count/3)]);
-  return <section className={styles.world} data-hurt={hud.hurt} role="dialog" aria-modal="true" aria-label="Astral flight" ref={dialog} tabIndex={-1}>
+  return <section className={styles.world} data-hurt={flying && hud.hurt} role={flying?"dialog":undefined} aria-modal={flying || undefined} aria-label={flying?"Astral flight":undefined} ref={dialog} tabIndex={-1}>
     <div className={styles.stage} onPointerDown={steer} onPointerMove={steer}>
       <Canvas camera={{position:[0,0,8],fov:51,near:.1,far:60}} dpr={[1,1.5]} gl={{antialias:true,alpha:false}}
         fallback={<p>3D flight needs WebGL. Your explorer is still resting.</p>}>
-        <DreamFlightScene sides={flight.sky.moment.sides} party={party} flight={flight} keys={keys} read={readKaiUPulse} update={update} sound={sound}/>
+        <DreamFlightScene flying={flying} sides={flight.sky.moment.sides} party={party} flight={flight} keys={keys} read={readKaiUPulse} update={update} sound={sound}/>
       </Canvas>
     </div>
+    {stage && stage.kind!=="flight" && journey ? <DreamEchoWorld
+      key={stage.trial.id} stage={stage} kind={stage.kind} journey={journey} trial={stage.trial}
+      party={party} companionName={companionName} readKaiUPulse={readKaiUPulse} sound={sound}
+      resultMessage={resultMessage} traceMemory={traceMemory} onComplete={continueDream}
+      onExit={(lost,total,count)=>onExit(lost,total+stage.chapter*9,count+stage.chapter)}/>
+      : <>
     <header>
-      <div><small>{hud.day} &nbsp; / &nbsp; {hud.ark} &nbsp; · &nbsp; {hud.coordinate}</small><h2>{dreamRealms[hud.realm]}</h2></div>
+      <div><small>{hud.day} &nbsp; / &nbsp; {hud.ark} &nbsp; · &nbsp; {hud.coordinate}</small><h2>{stage?.variant?"Wind slalom":dreamRealms[hud.realm]}</h2></div>
       <button aria-label="Wake up" onClick={()=>exit.current()}><Icons.close size={21}/></button>
     </header>
     <div className={styles.progress}><b>{hud.count} / 9</b>
@@ -120,11 +155,12 @@ export function AstralFlight({trial,party,sound,companionName,resultMessage,read
       </div>
       <p>{hud.hurt?"Missed the gate · Keep flying":hud.shield?companionName+" is guiding you":
         hud.enemy?"Stay on the nightmare to fire together":
-        hud.checkpoint?resultMessage:hud.perfect?"Perfect center · "+hud.centers+" in a row":hud.total<1?"Drag or use arrows to fly through the ring":
+        hud.checkpoint?resultMessage:stage?.variant?"Bank left and right through the crosswind":hud.perfect?"Perfect center · "+hud.centers+" in a row":hud.total<1?"Drag or use arrows to fly through the ring":
         hud.total===1?"Collect gold crystals · Three mend a life":
         hud.total%3===0?"Fly through the center to recharge":"Cross nine gates to bring a vision home"}</p>
       <button disabled={hud.charge<100} onClick={()=>callCompanion(flight,sound)}>{hud.charge<100?"Recharging · "+hud.charge+"%":"✧  Call "+companionName}</button>
       <small>Companion guidance · Space</small>
     </footer>
+    </>}
   </section>;
 }
