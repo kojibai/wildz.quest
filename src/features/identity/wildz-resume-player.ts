@@ -2,7 +2,7 @@ import type { ReceizKeyFile } from "@receiz/sdk";
 import type { WildzContinuitySnapshot } from "../../lib/receiz/wildz-identity-adapter";
 import type { WildzPlayerStateRecord } from "../../lib/receiz/wildz-player-state-sync";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
-import { extractVerifiedWildzCards } from "../../lib/receiz/wildz-cross-platform-cards";
+import { wildzOwnerScope } from "../../lib/receiz/wildz-identity-repository";
 import { openBoundPlayer } from "../../lib/receiz/wildz-bound-player";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 import { admitWildzUploadClaimCrewCustody, mergeWildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
@@ -10,9 +10,9 @@ import { retainVerifiedWildzUploadOwnershipClaims, verifiedWildzUploadAdditions 
 import { readTransferReleases } from "./wildz-transfer-memory";
 import { removeWildzAssetsFromActiveVault } from "./wildz-ownership-reconciliation";
 import { isCurrentWildzGameplaySource } from "./wildz-gameplay-source";
-import { hasLaterWildsPlayerLedger } from "../play/wilds-play-state-source";
+import { hasLaterWildsPlayerLedger, retainWildsLocalPosition } from "../play/wilds-play-state-source";
 import { mergeWildsRemotePlayerPlayState } from "../play/wilds-player-vault";
-import { advanceHeldWildzCompanions, mergePlayerContinuity, prepareWildzPlayerPlayState, appendUploadReceipts, missingUploadReceipts } from "./wildz-restore";
+import { projectWildzQuarantinedInventory, advanceHeldWildzCompanions, mergePlayerContinuity, prepareWildzPlayerPlayState, appendUploadReceipts, missingUploadReceipts } from "./wildz-restore";
 
 type LoginSave = Pick<WildzPlayerStateRecord,"playerId"|"player"|"binding"|"boundPlayer">;
 
@@ -23,11 +23,25 @@ export async function prepareWildzLoginRecovery(source: WildzContinuitySnapshot,
   const { session, playState: local } = source;
   if (session.localAuthority !== "verified" || !record?.binding || record.binding.keyId !== session.keyId
     || !sameWildzPlayerCoordinate(session.actorId,record.playerId)) return null;
-  const player = await openBoundPlayer(record.boundPlayer ?? record.player,record.binding,await readKey());
+  const {player, assets, quarantinedAssets} = await openBoundPlayer(record.boundPlayer ?? record.player,record.binding,await readKey());
   if (!sameWildzPlayerCoordinate(player.playerId,session.actorId)) return null;
-  const { assets } = extractVerifiedWildzCards({pngBasis:null,verifiedPortableSnapshot:player,restoredVaultFiles:[]});
-  const prepared = prepareWildzPlayerPlayState(player,assets);
   if (!current()) return null;
+  let prepared = prepareWildzPlayerPlayState(player,assets);
+  if (quarantinedAssets.length) {
+    if (!database) throw Error("wildz_restore_retirement_authority_untrusted");
+    // Keep the complete signed delivery. Project eligible cards only on the
+    // incoming side, before comparing it with any stronger held history.
+    const scope = wildzOwnerScope(session.keyId,session.actorId);
+    const key = `wildz:retirement-quarantine:v1:${scope}:${player.payloadDigest}`;
+    await database.transaction(["meta"],"readwrite",async tx => {
+      if (tx.getAllKeysByPrefix ? (await tx.getAllKeysByPrefix("meta",key,1))[0] === key : await tx.get("meta",key)) return;
+      const bytes = new TextEncoder().encode(JSON.stringify({player,binding:record.binding}));
+      await tx.put("meta",{ bytes, mimeType:"application/json", name:"player.json" },key);
+    });
+    if (!current()) return null;
+    const ids = new Set(quarantinedAssets.map(card => card.id));
+    prepared = projectWildzQuarantinedInventory(prepared,prepared.inventory.filter(card => !ids.has(card.id)),quarantinedAssets);
+  }
   const additions = await verifiedWildzUploadAdditions(session,source.playerContinuity?.receipts ?? [],player.receipts);
   if (!current()) return null;
   const claims = additions.map(row => row.ownershipClaim);
@@ -60,15 +74,19 @@ export async function prepareWildzLoginRecovery(source: WildzContinuitySnapshot,
       ? removeWildzAssetsFromActiveVault(live,released) : live;
     const fresh = active.playerContinuity === source.playerContinuity
       ? additions : missingUploadReceipts(active.playerContinuity,additions);
-    // Shell publication can copy the outer object while retaining every
-    // gameplay field. Treat any changed value (including a removed card
-    // or a movement without a new ledger entry) as live progress.
+    // A delayed login may finish during camera or position updates. Carry
+    // those through a strictly later verified ledger. Any change to local
+    // history, inventory, balances or other gameplay keeps the stricter path.
+    const moved = live.player !== local.player || live.siteSpace !== local.siteSpace;
     const advance = later && (live === local ||
       (Object.keys(live).length === Object.keys(local).length &&
         (Object.keys(local) as (keyof typeof local)[]).every(key =>
-          Object.hasOwn(live,key) && Object.is(live[key],local[key]))));
-    const playState = advance ? mergeWildsRemotePlayerPlayState({local:held,restored,actorId:session.actorId})
+          Object.hasOwn(live,key) && (Object.is(live[key],local[key]) ||
+            (moved && (key === "player" || key === "siteSpace" || key === "explorationAtlas" ||
+              key === "partyTravelRevision" || key === "lastEvent"))))));
+    const merged = advance ? mergeWildsRemotePlayerPlayState({local:held,restored,actorId:session.actorId})
       : advanceHeldWildzCompanions(held,restored,session.actorId,older ? [] : fresh,uploaded,local);
+    const playState = advance && moved ? retainWildsLocalPosition(merged,live) : merged;
     if (playState === live && !fresh.length) return null;
     const playerContinuity = advance ? {...mergePlayerContinuity(active.playerContinuity,player)!,settings:player.settings}
       : appendUploadReceipts(active.playerContinuity,fresh);

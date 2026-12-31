@@ -129,6 +129,33 @@ test("native verified inspection admits received keeper and causal growth withou
   assert.equal(mergeWildzCrewCustody("keeper", [custody], []), null);
   assert.equal(f.opens(), 1);
 });
+test("a received card keeps its immutable proof through custody issuance and merge without another history copy", async () => {
+  const f = fixture();
+  const original = globalThis.structuredClone;
+  let cardCopies = 0;
+  globalThis.structuredClone = (value, options) => {
+    if ((value as { id?: string } | null)?.id === card.id) cardCopies++;
+    return original(value, options);
+  };
+  try {
+    const inspection = await f.codec.inspect({ bytes: sourceBytes, mimeType: "application/json" });
+    assert.equal(inspection.kind, "card-vault");
+    const received = inspection.assets[0]!;
+    const merged = mergeWildzCrewCustody("keeper", [readWildzArtifactCrewCustody(inspection)], [received]);
+    assert.ok(merged);
+    assert.ok(Object.isFrozen(received.manifest));
+    assert.equal(canOperateWildzCrewCard(received, "keeper", merged), true);
+    assert.equal(cardCopies, 0);
+    const altered = original(received);
+    altered.manifest.name = "edited";
+    assert.equal(canOperateWildzCrewCard(altered, "keeper", merged), false);
+    assert.equal(canOperateWildzCrewCard(received, "keeper", merged), true);
+    assert.equal(canOperateWildzCrewCard(received, "other", merged), false);
+  } finally {
+    globalThis.structuredClone = original;
+  }
+});
+
 test("bootstrap reopens only the recorded foreign source once and never scans original cards", async () => {
   const f = fixture();
   const inspected = await f.codec.inspect({ bytes: sourceBytes, mimeType: "application/json" });

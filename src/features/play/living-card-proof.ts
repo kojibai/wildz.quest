@@ -153,6 +153,9 @@ function historyProjectionForRevision(
     stage: revision.stage,
     ascensionRank: revision.ascensionRank,
     livingRevisionDigest: revision.digest,
+    // A revision can change form or life status without settling autonomy.
+    // Carry the exact held mandate and events through the same checkpoint.
+    ...(prior?.continuity ? { continuity: structuredClone(prior.continuity) } : {}),
     ...(prior?.observerMemory ? { observerMemory: structuredClone(prior.observerMemory) } : {})
   };
 }

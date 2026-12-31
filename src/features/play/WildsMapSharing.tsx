@@ -31,9 +31,10 @@ export function WildsMapSharing({ atlas, onImport, active = true }: {
   // file. A connectivity change must never enqueue a draw or a signature.
   const [, refresh] = useState(0);
   useEffect(() => {
-    // The atlas stays mounted for fast reopening. Walking and restoring
-    // update it while hidden, but only an open toolbar needs an export.
-    if (!active) return;
+    // A surface export samples terrain across the entire known world.
+    // Never start that raster or a seal while the player is navigating.
+    // Underground charts use the small, independent cave drawing path.
+    if (!active || atlas.rows.length) return;
     let live = true;
     const cancel = scheduleAfterPaint(() => {
       void prepared.prepare(atlas, false).then(() => {
@@ -43,7 +44,12 @@ export function WildsMapSharing({ atlas, onImport, active = true }: {
     return () => { live = false; cancel(); };
   }, [active, atlas, prepared]);
   const ready = offline ? prepared.peek(atlas) : null;
-  const nearby = useMemo(() => !!ready && canShareNearby(ready.blob, ready.filename), [ready]);
+  const nearby = useMemo(() => {
+    if (ready) return canShareNearby(ready.blob, ready.filename);
+    // Probe only the file type for an undrawn surface. The device checks the
+    // actual sealed file again at handoff.
+    return offline && atlas.rows.length > 0 && canShareNearby(new Blob([], { type: "image/png" }), "wildz-discovered-map.png");
+  }, [ready, offline, atlas.rows.length]);
   const mobileShare = nearby && usesMobileFilePicker();
   const input = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
@@ -64,6 +70,10 @@ export function WildsMapSharing({ atlas, onImport, active = true }: {
         if (error instanceof Error && error.message === "offline_seal_enrollment_required") return prepared.prepare(atlas, true);
         throw error;
       });
+      if ((share || usesMobileFilePicker()) && typeof navigator.share === "function" && navigator.userActivation?.isActive === false) {
+        setStatus("Map ready. Tap the button again to choose where to save it.");
+        return;
+      }
       const result = await saveBlobToDevice(artifact.blob, artifact.filename, share ? "share" : "save");
       setStatus(result === "native-share" ? "Your friend can add this file from their atlas." :
         "Map downloaded. Send the original so a friend can add your trails to their atlas.");

@@ -244,6 +244,13 @@ test("a verified Identity Seal publishes the same encrypted player source throug
   assert.ok(pendingLogin);
   assert.equal(pendingLogin({...source,playState:{...source.playState}})?.playState.beans,23);
   assert.equal(pendingLogin({...source,playState:{...source.playState,beans:55}})?.playState.beans ?? 55,55);
+  const position = {x:172,z:86};
+  const moving = pendingLogin({...source,playState:{...source.playState,player:position}});
+  assert.ok(moving);
+  assert.deepEqual(moving.playState.player,position);
+  assert.equal(moving.playState.beans,23);
+  assert.ok(moving.playState.achievements.includes("newest"));
+  assert.equal(pendingLogin({...source,playState:{...source.playState,player:position,inventory:[]}}),null);
   const resumed=await resumeBoundWildzPlayer(source,loginSave.record,key);
   assert.ok(resumed);
   assert.equal(resumed.playState.beans,23);

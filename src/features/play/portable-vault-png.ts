@@ -54,7 +54,14 @@ function makeChunk(type: string, data: Uint8Array) {
 
 /** Lossless application payload chunk; never use this to modify a sealed artifact. */
 export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, value: string | null) {
-  const prefix = `${keyword}\0`;
+  return withWildzPngPayloadChunks(source, [[keyword, value]]);
+}
+
+/** Rewrite only the requested transport metadata in one CRC-checked pass.
+ * Preserve the ordered bytes of every other chunk, including source blocks. */
+export function withWildzPngPayloadChunks(source: Uint8Array,
+  changes: readonly (readonly [string, string | null])[], trailer?: Uint8Array) {
+  const prefixes = changes.map(([key]) => key + "\0");
   // Keep one stable source through validation and copying. The parser checks
   // every CRC, so untouched chunks can go straight into the independent result.
   const bytes = source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
@@ -64,16 +71,21 @@ export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, va
   let offset = PNG_SIGNATURE.length;
   for (const { type, data } of chunks) {
     const end = offset + 12 + data.length;
-    if (type === "tEXt" && new TextDecoder().decode(data).startsWith(prefix)) {
+    const text = type === "tEXt" ? new TextDecoder().decode(data) : null;
+    if (text !== null && prefixes.some(prefix => text.startsWith(prefix))) {
       output.push(bytes.subarray(start, offset));
       start = end;
-    } else if (type === "IEND" && value !== null) {
-      output.push(bytes.subarray(start, offset), makeChunk("tEXt", new TextEncoder().encode(prefix + value)));
+    } else if (type === "IEND") {
+      output.push(bytes.subarray(start, offset));
+      for (const [key, value] of changes) {
+        if (value !== null) output.push(makeChunk("tEXt", new TextEncoder().encode(key + "\0" + value)));
+      }
       start = offset;
     }
     offset = end;
   }
   output.push(bytes.subarray(start));
+  if (trailer) output.push(trailer);
   return concatBytes(output);
 }
 
@@ -176,8 +188,12 @@ export function readWildzPlayerVaultAppendFromPng(source: Uint8Array): {
   return playerVaultAppend(readWildzProofAppendsFromPng(source));
 }
 
+export function playerVaultAppends(all: WildzProofAppendV1[]) {
+  return all.filter(append => append.kind === "player-vault");
+}
+
 function playerVaultAppend(all: WildzProofAppendV1[]) {
-  const appends = all.filter(append => append.kind === "player-vault");
+  const appends = playerVaultAppends(all);
   if (appends.length !== 1) throw new Error(appends.length ? "wildz_player_vault_append_duplicate" : "wildz_player_vault_append_missing");
   const append = appends[0]!;
   if (append.kind !== "player-vault") throw new Error("wildz_player_vault_append_missing");
@@ -419,7 +435,7 @@ export function createRetainedPortableVaultWriter() {
         cardSections = assets.map(asset => {
           const held = sections.get(asset);
           if (held) return held;
-          if (!verifyAndAdmitWildsCard(asset)) throw new Error("wilds_vault_cards_invalid");
+          if (!isAdmittedWildsCard(asset) && !verifyAndAdmitWildsCard(asset)) throw new Error("wilds_vault_cards_invalid");
           freezeProofValue(asset);
           const base = freezeProofValue(portableCardBaseProofAsset(asset));
           const append = assets.length >= COMPACT_VAULT_MIN_CARDS ? null : wildzProofAppendFor(asset, base);

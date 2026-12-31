@@ -57,6 +57,9 @@ export function createWorkerHarness(options: {
             store?.set(requestKey(request), precacheResponse(request));
           }
         },
+        async keys(request?: RequestInfo | URL | RequestLike) {
+          return [...(store?.keys() ?? [])].filter(url => !request || requestKey(request) === url).map(url => new Request(url));
+        },
         async match(request: RequestInfo | URL | RequestLike) {
           return store?.get(requestKey(request))?.clone();
         },

@@ -392,7 +392,7 @@ export function createWildsAudioRuntime(
   };
   const embodiedSources = new Map<AudioBufferSourceLike, { cleanup: () => void; gain: GainLike; sound: WildsEmbodiedSound }>();
   let airflowSource: AudioBufferSourceLike | null = null;
-  let programSources: Array<{ source: AudioBufferSourceLike; gain: GainLike; kind: "music" | "ambience" }> = [];
+  let programSources: Array<{ assetId: string; source: AudioBufferSourceLike; gain: GainLike; kind: "music" | "ambience" }> = [];
   let programMemory: WildsAudioMemory = { activeProgramId: null, enteredAt: 0, recent: [] };
   let sceneRequest = 0;
 
@@ -692,6 +692,7 @@ export function createWildsAudioRuntime(
     const now = context.currentTime;
     const end = now + next.crossfadeSeconds;
     const oldSources = programSources;
+    const transitioning = oldSources.length > 0;
     programSources = [];
     // The temporary low notes can still be rising when decoding finishes.
     // Release them briefly at their actual level instead of cutting mid-cycle.
@@ -712,13 +713,20 @@ export function createWildsAudioRuntime(
       const asset = WILDS_AUDIO_BY_ID.get(assetId);
       const buffer = buffers.get(assetId);
       if (!asset || !buffer || !context.createBufferSource || (asset.kind !== "music" && asset.kind !== "ambience")) continue;
+      // Two adjacent programs can share the exact same loop. Keep its
+      // playback position and live gain instead of layering a second copy.
+      const index = asset.loop ? oldSources.findIndex(layer => layer.assetId === assetId) : -1;
+      if (index !== -1) {
+        programSources.push(oldSources.splice(index, 1)[0]);
+        continue;
+      }
       const source = context.createBufferSource();
       const gain = context.createGain();
       const volume = Math.max(.0001,programVolume(asset.kind));
       source.buffer = buffer;
       source.loop = asset.loop;
       if (radio && asset.kind==="music") gain.gain.setValueAtTime(0,now);
-      else if (!oldSources.length) fadeIn(gain.gain, now, next.crossfadeSeconds, volume);
+      else if (!transitioning) fadeIn(gain.gain, now, next.crossfadeSeconds, volume);
       else {
         gain.gain.setValueAtTime(0.0001, now);
         gain.gain.exponentialRampToValueAtTime(volume, end);
@@ -727,7 +735,7 @@ export function createWildsAudioRuntime(
       gain.connect(asset.kind === "ambience" ? outdoorDestination(context) : context.destination);
       source.onended = () => { source.onended = null; source.disconnect(); gain.disconnect(); };
       source.start(now);
-      programSources.push({ source, gain, kind: asset.kind });
+      programSources.push({ assetId, source, gain, kind: asset.kind });
     }
     oldSources.forEach(({ source, gain, kind }) => {
       holdGain(gain.gain, now, programVolume(kind));

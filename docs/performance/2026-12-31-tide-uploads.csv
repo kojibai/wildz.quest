@@ -1,0 +1,11 @@
+build,fixture,open_ms,page_ms,file_to_confirm_ms,confirm_to_done_ms,misses_through_500ms_after,worst_gap_ms
+deployed_revision,108,51,9,6,215,2,53
+reference,108,34,10,12,204,1,51
+updated,108,35,10,11,159,0,26
+updated,1000,34,11,5,262,3,46
+reference,1000,36,14,4,625,24,423
+deployed_revision,1000,35,9,3,656,23,424
+reference,108m,37,10,12,179,1,50
+updated,108m,35,9,6,161,0,29
+updated,combo,36,15,5,1361,69,711
+reference,combo,34,10,4,1352,70,744

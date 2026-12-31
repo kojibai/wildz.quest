@@ -532,6 +532,42 @@ test("generic Vault traversal enforces node, depth, and restored-file bounds", (
   }), /wildz_restore_schema_unsupported/);
 });
 
+test("plain login recovers the signed game alongside isolated retirement evidence", async () => {
+  const retired = retiredAsset();
+  const healthy = assets(2)[1]!;
+  const identity = await createReceizIdentityKeyFile({
+    owner: { uid: "quarantine_recovery_uid", username: "artifact_codec_owner", displayName: "Keeper" }, portableState: null
+  });
+  const player = createWildsPlayerVault({
+    playerId: "artifact_codec_owner", exportedAt: "2026-07-15T15:00:00.000Z",
+    playState: { ...structuredClone(initialPlayState), inventory: [retired, healthy], discoveredCardIds: [healthy.manifest.familyId], selectedAssetId: retired.id },
+    settings: { avatarStyle: null, movementMode: "walk", audio: {}, cardOrder: "rarity" },
+    personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3", revision: 0, eventId: null }, receipts: []
+  });
+  const { encodeBoundPlayer } = await import("../src/lib/receiz/wildz-bound-player");
+  const { prepareWildzLoginRecovery } = await import("../src/features/identity/wildz-resume-player");
+  const database = createMemoryWildzContinuityDatabase();
+  const { session } = await createWildzIdentityRepository({ database }).prepare(identity.keyFile);
+  const delivery = { playerId: player.playerId, ...JSON.parse(await encodeBoundPlayer(player, identity.keyFile)) };
+  const source = { session, playState: null, playerContinuity: null, character: null, restoreEpoch: 5 };
+  const apply = await prepareWildzLoginRecovery(source, delivery, async () => identity.keyFile, database);
+  assert.ok(apply);
+  assert.equal(apply({ ...source, restoreEpoch: 6 }), null);
+  const next = apply(source);
+  assert.ok(next);
+  assert.deepEqual(next.playState.inventory.map(card => card.id), [healthy.id]);
+  assert.equal(next.playState.selectedAssetId, healthy.id);
+  assert.deepEqual(next.playState.quarantinedInventory, [retired]);
+  const evidence = database.dump().meta.find(([key]) => String(key).startsWith("wildz:retirement-quarantine:v1:"));
+  assert.ok(evidence);
+  const held = JSON.parse(new TextDecoder().decode((evidence[1] as { bytes: Uint8Array }).bytes));
+  assert.deepEqual(held.player, delivery.player);
+  assert.deepEqual(held.binding, delivery.binding);
+  const tampered = structuredClone(delivery);
+  tampered.player.playState.beans++;
+  await assert.rejects(prepareWildzLoginRecovery(source, tampered, async () => identity.keyFile, database));
+});
+
 test("identity recovery isolates untrusted mortality, preserves exact evidence, and keeps it out of gameplay across saves", async () => {
   const retired = retiredAsset();
   const healthy = assets(2)[1]!;

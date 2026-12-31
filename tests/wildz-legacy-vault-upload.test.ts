@@ -47,3 +47,40 @@ test("verified older portable cards restore locally into a different active Vaul
     assert.equal(inspection.proofObject, null, "restoration must not fabricate native custody evidence");
   } finally { globalThis.fetch = fetcher; }
 });
+
+test("adding one card reuses only the same owner's admitted ordered inventory", async () => {
+  const { createOwnerBoundInitialPlayState } = await import("../src/features/play/game-state");
+  const { admitLegacyCard } = await import("../src/features/play/living-card-proof");
+  const { admittedInventoryDiagnostics } = await import("../src/features/play/admitted-inventory");
+  const { createStoredWildzPlayState, loadWildzRestoredOwnerState } = await import("../src/features/identity/wildz-restore");
+  const { wildzOwnerScope } = await import("../src/lib/receiz/wildz-identity-repository");
+  const { embedPortableCardInPng } = await import("../src/features/play/card-export");
+  const database = createMemoryWildzContinuityDatabase();
+  const repository = createWildzIdentityRepository({ database });
+  const session = await repository.bootstrap();
+  const codec = createWildzArtifactCodec({ identityRepository: repository, commerceVaultReader: { inspect: inspectReceizCommerceVault } });
+  const scope = wildzOwnerScope(session.keyId, session.actorId);
+  const at = "2026-09-15T00:00:00.000Z";
+  const card = (index: number) => admitLegacyCard(sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: session.actorId, encounterId: "held-" + index, capturedAt: at
+  }), at);
+  const base = createOwnerBoundInitialPlayState(session.actorId, at);
+  const stored = createStoredWildzPlayState(session, { ...base, inventory: [...base.inventory, ...Array.from({length: 15}, (_, i) => card(i))] });
+  await database.transaction(["ownerStates"], "readwrite", tx => tx.put("ownerStates", stored, scope));
+  const held = (await loadWildzRestoredOwnerState({ database, session }))!.playState;
+  const bytes = embedPortableCardInPng(png, card(20));
+  const request = { surface: "card-vault" as const, preserveActiveIdentity: true, bytes, mimeType: "image/png",
+    name: "new-card.png", codec, repository, database, confirmCardOnly: true };
+  const before = admittedInventoryDiagnostics().verifierCalls;
+  const merged = await restoreWildzArtifactForSurface({ ...request, currentPlayState: held });
+  const extra = admittedInventoryDiagnostics().verifierCalls - before;
+  assert.ok(extra === 1, "verify the incoming card without replaying all held cards, calls=" + extra);
+  assert.equal(merged.playState.inventory.length, held.inventory.length + 1);
+  assert.deepEqual(merged.playState.inventory.slice(0, held.inventory.length), held.inventory);
+  const reopened = (await loadWildzRestoredOwnerState({ database, session }))!;
+  assert.deepEqual(reopened.playState.inventory, merged.playState.inventory);
+  const stale = admittedInventoryDiagnostics().verifierCalls;
+  const replay = await restoreWildzArtifactForSurface({ ...request, currentPlayState: held });
+  assert.ok(admittedInventoryDiagnostics().verifierCalls - stale >= merged.playState.inventory.length);
+  assert.deepEqual(replay.playState.inventory, merged.playState.inventory);
+});

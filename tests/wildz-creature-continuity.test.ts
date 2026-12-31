@@ -214,3 +214,21 @@ test("a visible due timer cannot settle an entire restored crew in one movement 
   assert.match(settlement, /\.slice\(0, 1\)/);
   assert.doesNotMatch(settlement, /return passiveCards\.reduce/);
 });
+
+test("retirement ends active settlement timers while retaining the mandate history", async () => {
+  const { sealRetirement } = await import("../src/features/games/lifecycle/creature-retirement");
+  const { active, assetId, due } = timeline();
+  const card = active.inventory.find(asset => asset.id === assetId)!;
+  assert.ok(isLivingCardAsset(card));
+  assert.notEqual(nextCreatureContinuityDueAt(card), null);
+  const { card: memorial } = sealRetirement(card, {
+    creatureId: card.id, previousRevisionDigest: card.manifest.revisions.at(-1)!.digest,
+    matchReceiptDigest: `sha256:${"a".repeat(64)}`, finalVitality: 0, teamOutcome: "victory",
+    retiredAt: due, kaiUPulse: card.manifest.history!.events.at(-1)!.kai.uPulse + 1
+  }, { verified: true, mortalOptIn: true });
+  assert.equal(nextCreatureContinuityDueAt(memorial), null);
+  const reopened = JSON.parse(JSON.stringify(memorial));
+  assert.equal(nextCreatureContinuityDueAt(reopened), null);
+  assert.deepEqual(creatureContinuityProjection(reopened), creatureContinuityProjection(card));
+  assert.equal(currentCreatureHistoryProjection(memorial).condition.life, "dead");
+});

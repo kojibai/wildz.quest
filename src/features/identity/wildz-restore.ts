@@ -24,6 +24,7 @@ import {
   normalizeWildsPlayerVaultInput,
   mergeWildsRemotePlayerPlayState,
   reconcileWildsPlayerVault,
+  takeImportedWildsPlayState,
   type WildsPlayerVaultPayload
 } from "../play/wilds-player-vault";
 import { initialWildsWorldProjection } from "../play/wilds-world-state";
@@ -278,7 +279,7 @@ export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, ass
     inventory: [...assets]
   }, player.playerId).inventory;
   const expected = new Map(normalizedExpected.map(asset => [asset.id, asset]));
-  const restored = normalizeWildsRuntimePlayState(player.playState, player.playerId);
+  const restored = takeImportedWildsPlayState(player) ?? normalizeWildsRuntimePlayState(player.playState, player.playerId);
   if (restored.inventory.length !== expected.size) throw new Error("wildz_restore_binding_invalid");
   for (const asset of restored.inventory) {
     const source = expected.get(asset.id);
@@ -290,6 +291,15 @@ export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, ass
     expected.delete(asset.id);
   }
   return restored;
+}
+
+export function projectWildzQuarantinedInventory(state: PlayState, inventory: PortableCardAsset[],
+  quarantinedAssets: PortableCardAsset[], importing = false): PlayState {
+  const selected = inventory.find(card => card.id === state.selectedAssetId) ?? inventory[0];
+  const evidence = [...(state.quarantinedInventory ?? []), ...quarantinedAssets];
+  return { ...state, inventory, selectedAssetId: selected?.id ?? "", selectedCardId: selected?.manifest.familyId ?? "",
+    quarantinedInventory: [...new Map(evidence.map(card => [card.proof.digest, card])).values()],
+    lastEvent: `${quarantinedAssets.length} creature retirement record(s) preserved for verification. ${importing ? "Eligible verified cards were added to your Vault." : "Your account and remaining Vault were restored."}` };
 }
 
 function defaultPlayerContinuity(): WildzPlayerContinuity {
@@ -716,7 +726,13 @@ export async function restoreWildzArtifactForSurface(input: {
       const sameActivePlayer = active
         ? sameActiveOwner || sameWildzPlayerCoordinate(active.actorId, session.actorId)
         : false;
-      const previous = storedOwnerState(stored, session);
+      // The active keeper may already hold every durable card, including
+      // when reopening an earlier signed game on the same installation.
+      // Reuse the durable save reader's exact ordered pin check. A stale
+      // roster, a different keeper or a cold activation still takes the
+      // ordinary verification path. Incoming cards are checked separately.
+      const previous = storedOwnerState(stored, session,
+        sameActiveOwner && (shouldMergeIntoActiveVault || activatesVerifiedIdentity) ? input.currentPlayState?.inventory : undefined);
       // A plain Receiz login resumes this exact owner's durable world before
       // considering the existing first-login Vault carry-over.
       const resumeStored = Boolean(verifiedIdentity && previous && !shouldMergeIntoActiveVault
@@ -798,10 +814,7 @@ export async function restoreWildzArtifactForSurface(input: {
       if (quarantinedAssets.length) {
         // An untrusted retirement must never remove an existing living card.
         const inventory = importingWithQuarantine ? next.inventory : next.inventory.filter(card => !quarantinedIds.has(card.id));
-        const selected = inventory.find(card => card.id === next.selectedAssetId) ?? inventory[0];
-        next = { ...next, inventory, selectedAssetId: selected?.id ?? "", selectedCardId: selected?.manifest.familyId ?? "",
-          quarantinedInventory: [...new Map([...(next.quarantinedInventory ?? []), ...quarantinedAssets].map(card => [card.id, card])).values()],
-          lastEvent: `${quarantinedAssets.length} creature retirement record(s) preserved for verification. ${importingWithQuarantine ? "Eligible verified cards were added to your Vault." : "Your account and remaining Vault were restored."}` };
+        next = projectWildzQuarantinedInventory(next, inventory, quarantinedAssets, importingWithQuarantine);
         // Exact source survives independently of the gameplay projection.
         await tx.put("meta", { bytes: input.bytes.slice(), mimeType: input.mimeType, name: input.name },
           `wildz:retirement-quarantine:v1:${scope}:${quarantinedAssets.map(card => card.proof.digest).join(":")}`);

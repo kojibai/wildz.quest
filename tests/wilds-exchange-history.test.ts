@@ -49,3 +49,22 @@ test("profile previews expose only a bounded framed reproduction and its signed 
     assert.deepEqual(sanitizePublicWildzProfile({...source,featuredPrints:[{...preview,...field}]}),legacy);
   }
 });
+
+test("opening history formats the original transaction timestamp and keeps unrelated threads private", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { WildsExchangeHistory } = await import("../src/features/play/WildsExchangeHistory");
+  const context = admit({ ...offer, offerId: "market:offer:fieldprint-date" });
+  const { conversation, message } = appendWildsDirectMessage({
+    context, clientMessageId: wildzMarketOfferMessageId(context), sender: buyer, recipient: seller, body: "Private"
+  });
+  const view = (actor: string) => renderToStaticMarkup(createElement(WildsExchangeHistory, {
+    actor, threads: [conversation], close() {}
+  }));
+  assert.doesNotMatch(view("unrelated"), /<time/);
+  const expected = new Intl.DateTimeFormat("en", {
+    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"
+  }).format(Date.parse(message.createdAt));
+  assert.ok(view(buyer.id).includes(expected));
+  assert.ok(view(seller.id).includes(expected));
+});

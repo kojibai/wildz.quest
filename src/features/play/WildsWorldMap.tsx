@@ -234,7 +234,8 @@ function WildsWorldMapView({
   const northNeedle = useRef<HTMLSpanElement>(null);
   const scaleBar = useRef<HTMLSpanElement>(null);
   const updateInstruments = useCallback((north: number, scale: ReturnType<typeof atlasScaleBar>) => {
-    if (northNeedle.current) northNeedle.current.style.transform = `rotate(${north.toFixed(3)}rad)`;
+    const rotation = `rotate(${north.toFixed(3)}rad)`;
+    if (northNeedle.current && northNeedle.current.style.transform !== rotation) northNeedle.current.style.transform = rotation;
     const bar = scaleBar.current;
     if (!bar || !scale) return;
     if (bar.textContent !== scale.label) bar.textContent = scale.label;

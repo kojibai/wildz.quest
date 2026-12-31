@@ -46,12 +46,19 @@ export async function prepareWildzProfilePublication(input: WildzProfileSigningI
       };
       activeWorker.onerror = event => { event.preventDefault(); finish(); resolve(null); };
       if (signal?.aborted) { abort(); return; }
-      try { activeWorker.postMessage({ input: signingInput, admittedCards, ...(publicCards ? { cardCount: publicCards.length } : {}) }); } catch { finish(); resolve(null); }
+      try { activeWorker.postMessage({ input: signingInput, admittedCards, ...(publicCards ? { cardCount: publicCards.length } : {}) }); } catch { finish(); resolve(null); return; }
       if (publicCards?.length) void (async () => {
-        for (const card of publicCards) {
+        // On WebKit a background turn can cost a display frame. Keep
+        // individual ordered posts, but share a short turn across small cards.
+        let index = 0;
+        while (index < publicCards.length) {
           const sent = await wildzGameplayBackground.run(() => {
-            if (stopped || signal?.aborted) return false;
-            activeWorker.postMessage({ card });
+            const start = performance.now();
+            const end = Math.min(index + 8, publicCards.length);
+            do {
+              if (stopped || signal?.aborted) return false;
+              activeWorker.postMessage({ card: publicCards[index++] });
+            } while (index < end && performance.now() - start < 1);
             return true;
           });
           if (!sent) break;

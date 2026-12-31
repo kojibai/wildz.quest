@@ -204,3 +204,35 @@ test('blocked source configuration performs no signing-key read, database open o
  await assert.rejects(openWildsResourcePackageExchangeBrowserV128({keyId:'a'.repeat(64),gameplayOwnerId:'fixture'},dependencies), /synthetic configuration blocked/);
  assert.deepEqual(calls,['configuration']);
 });
+
+test("parallel source session refusals share only the current client's pending renewal", async () => {
+  const path = "/api/wilds/wallet/source-sdk";
+  const calls: string[] = [];
+  let renewals = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const client = createWildsResourceSourceFetchV128(keyId, expected, {
+    configuration: async key => { assert.equal(key, keyId); renewals++; await pending; return expected; },
+    fetcher: async (_, init) => {
+      const body = String(init?.body);
+      const first = !calls.includes(body);
+      calls.push(body);
+      return first ? Response.json({ error: "receiz_wallet_read_scope_required" }, {
+        status: 409, headers: { "x-wildz-source-stage": "source-session" }
+      }) : new Response(body);
+    }
+  });
+  const send = (body: string, signal?: AbortSignal) => client(path, { method: "POST", body, signal });
+  const controller = new AbortController();
+  const resources = send("resources"), civic = send("civic"), cancelled = send("cancel", controller.signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  controller.abort();
+  release();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(await (await resources).text(), "resources");
+  assert.equal(await (await civic).text(), "civic");
+  assert.equal(renewals, 1);
+  assert.deepEqual(calls.sort(), ["cancel", "civic", "civic", "resources", "resources"]);
+  assert.equal(await (await send("later")).text(), "later");
+  assert.equal(renewals, 2);
+});

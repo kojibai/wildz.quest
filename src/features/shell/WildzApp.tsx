@@ -17,6 +17,7 @@ import {createWildzCreationLibrary} from "@/lib/receiz/wildz-creation-library";
 import {featuredChanged,readFeaturedPrints} from "../profile/featured-prints";
 import {defaultContinuityDatabase} from "@/lib/receiz/wildz-active-identity";
 import { nextWarmupPaint, scheduleAfterPaint, yieldOpeningPaint } from "../play/schedule-after-paint";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { audioSilenceChanged } from "../play/wildz-soundtrack";
@@ -125,25 +126,27 @@ import {
 } from "@/features/play/wildz-runtime-checkpoint";
 import { createWildzRuntimeCheckpointStore } from '@/features/play/wildz-runtime-checkpoint-store';
 import Image from "next/image";
-import dynamic from "next/dynamic";
 import { startTransition, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {useRouter} from "next/navigation";
 
 // Keep the campaign in the entry bundle for offline opening. Evaluate its
 // module in a separate task while the local database is opening.
 const campaign = createPrewarmedPanel(async () => {
-  // Fiber pulls in Three and its reconciler. Separate that cold work
-  // from registering the world components, using the same offline bundle.
+  // The material module already imports Three. Start the pixel worker
+  // here and give input a turn before Fiber initializes its reconciler.
   let start = performance.now();
+  const { prepareWildsPlantTextures } = await import(/* webpackMode: "eager" */ "../play/wilds-natural-material");
+  prepareWildsPlantTextures();
+  if (performance.now() - start >= 6) {
+    await yieldWildzForeground();
+    start = performance.now();
+  }
   await import(/* webpackMode: "eager" */ "@react-three/fiber");
   // Leave room for the owner read already in flight on an offline reopen.
   if (performance.now() - start >= 6) {
     await yieldOpeningPaint();
     start = performance.now();
   }
-  // Give the existing pixel worker the scene registration window too.
-  const { prepareWildsPlantTextures } = await import(/* webpackMode: "eager" */ "../play/wilds-natural-material");
-  prepareWildsPlantTextures();
   await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
   // The campaign registers several more milliseconds of modules. Keep
   // that optional work out of the same turn as a slow scene import.
@@ -151,10 +154,14 @@ const campaign = createPrewarmedPanel(async () => {
   return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
 });
 const PlayCampaign = campaign.Panel;
-const loadWildzProfileSheet = () => import("@/features/profile/WildzProfileSheet").then((module) => module.WildzProfileSheet);
-const loadWildzVaultSheet = () => import("@/features/profile/WildzVaultSheet").then((module) => module.WildzVaultSheet);
-const WildzProfileSheet = dynamic(loadWildzProfileSheet, { ssr: false });
-const WildzVaultSheet = dynamic(loadWildzVaultSheet, { ssr: false });
+// Preloading a module alone still leaves next/dynamic's first Suspense
+// transition on the tap. Use the same resolved component for both paths.
+const { Panel: WildzProfileSheet, load: loadWildzProfileSheet } = createPrewarmedPanel(
+  () => import("@/features/profile/WildzProfileSheet").then(module => module.WildzProfileSheet)
+);
+const { Panel: WildzVaultSheet, load: loadWildzVaultSheet } = createPrewarmedPanel(
+  () => import("@/features/profile/WildzVaultSheet").then(module => module.WildzVaultSheet)
+);
 
 
 type PendingPlayStateSave = {

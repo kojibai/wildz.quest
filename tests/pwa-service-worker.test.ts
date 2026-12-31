@@ -522,3 +522,22 @@ test("a manifest-bound game launch keeps the installed shell until the prepared 
   }
   assert.equal(worker.fetchCalls.length, 0);
 });
+
+test("reopening checks field voice keys without opening cached audio responses", async () => {
+  const worker = createWorkerHarness({ fetch: async () => new Response("sample") });
+  const prepare = () => worker.dispatchMessage({ type: "WILDZ_PREPARE_FIELD_VOICE" });
+  await prepare();
+  const count = worker.fetchCalls.length;
+  assert.ok(count > 1);
+  const open = worker.caches.open;
+  let responses = 0;
+  worker.caches.open = async name => {
+    const cache = await open(name);
+    return { ...cache, match: request => { responses++; return cache.match(request); } };
+  };
+  await prepare();
+  assert.equal(responses, 0);
+  assert.equal(worker.fetchCalls.length, count);
+  assert.equal(await (await worker.dispatchFetch(new Request(worker.fetchCalls[0].url))).response?.text(), "sample");
+  assert.equal(responses, 1);
+});

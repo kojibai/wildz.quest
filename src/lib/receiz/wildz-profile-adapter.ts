@@ -120,12 +120,12 @@ export async function publishCurrentWildzProfile(
     }
   }
   const needsCollectionConfirmation = options.confirmMarketCollection || options.ownershipClaims !== undefined || options.ownershipHistory !== undefined;
-  const confirmCollection = async (existing: PublicWildzProfile) => {
+  const confirmCollection = async (expectedProfile: string) => {
     if (!needsCollectionConfirmation) return true;
     const directory = await fetcher(`/api/wilds/market/collection?owner=${encodeURIComponent(profile.username)}`, {credentials: "omit", cache: "no-store", signal: options.signal})
       .then(response => response.ok ? response.json() : null).catch(() => null);
     options.signal?.throwIfAborted();
-    return directory?.ok === true && canonicalPortableCardJson(directory.profile) === canonicalPortableCardJson(existing)
+    return directory?.ok === true && canonicalPortableCardJson(directory.profile) === expectedProfile
       && canonicalPortableCardJson(directory.ownershipClaims ?? []) === canonicalPortableCardJson(options.ownershipClaims ?? [])
       && canonicalPortableCardJson(directory.ownershipHistory ?? []) === canonicalPortableCardJson(options.ownershipHistory ?? []);
   };
@@ -148,10 +148,14 @@ export async function publishCurrentWildzProfile(
         if (missing.some(id => !transferred.has(id))) throw Error("wildz_profile_publication_superseded");
       }
     }
-    const collectionConfirmed = existing ? await confirmCollection(existing) : false;
-    if (existing && collectionConfirmed && (!options.requireVaultDelivery || hasWildzProfileVaultDelivery(existing)) && canonicalPortableCardJson(existing) === canonicalPortableCardJson(sanitizePublicWildzProfile(profile))) {
-      pendingSourceProfiles.get(fetcher)?.delete(profile.username);
-      return existing;
+    // A stale profile or missing delivery already requires publication.
+    // The collection for that old version cannot confirm this one.
+    if (existing && (!options.requireVaultDelivery || hasWildzProfileVaultDelivery(existing))) {
+      const existingKey = canonicalPortableCardJson(existing);
+      if (existingKey === canonicalPortableCardJson(sanitizePublicWildzProfile(profile)) && await confirmCollection(existingKey)) {
+        pendingSourceProfiles.get(fetcher)?.delete(profile.username);
+        return existing;
+      }
     }
   }
   // The current signed collection carries its own exact card proofs. Publishing
@@ -172,8 +176,12 @@ export async function publishCurrentWildzProfile(
     }
     // An accepted append is not evidence that the public reader sees it yet.
     // Retry only the read while this exact successful write is awaiting delivery.
-    const confirmed = await fetchPublicWildzProfile(profile.username, fetcher, { signal: options.signal });
-    if (!confirmed || options.requireVaultDelivery && !hasWildzProfileVaultDelivery(confirmed) || canonicalPortableCardJson(confirmed) !== profileKey || !await confirmCollection(confirmed)) throw new Error("wildz_public_profile_publication_unconfirmed");
+    const [confirmed, collectionConfirmed] = await Promise.all([
+      fetchPublicWildzProfile(profile.username, fetcher, { signal: options.signal }),
+      confirmCollection(profileKey)
+    ]);
+    options.signal?.throwIfAborted();
+    if (!confirmed || options.requireVaultDelivery && !hasWildzProfileVaultDelivery(confirmed) || canonicalPortableCardJson(confirmed) !== profileKey || !collectionConfirmed) throw new Error("wildz_public_profile_publication_unconfirmed");
     pending.delete(profile.username);
     return confirmed;
   }

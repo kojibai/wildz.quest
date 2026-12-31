@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createAtlasRenderer } from "./graphics-startup";
-import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, events as pointerEvents, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { nearbyAtlasDiscoveries } from "./wilds-atlas-discoveries";
 import type {WildsExplorationAtlas} from "./wilds-exploration-atlas";
 import type { SavedPlace } from "./wilds-saved-places";
@@ -151,6 +151,20 @@ export function WildsAtlasCanvas({
   }) : [],[active,discoveries,sceneryCenter,currentPosition.origin]);
   // A pinch or drag must never also select a destination on release.
   const gesture = useRef({ pointers: new Map<number, { x: number; y: number }>(), moved: false });
+  // OrbitControls owns wheel and pan directly. Only a building drag or
+  // custom layer needs Fiber to pick geometry as the pointer moves.
+  const pickMoves = useRef(false);
+  pickMoves.current = Boolean(onDropBuild || renderMapLayer);
+  const mapEvents = useCallback<typeof pointerEvents>(store => {
+    const manager = pointerEvents(store);
+    const handlers = manager.handlers;
+    if (handlers) {
+      const { onPointerMove, onWheel } = handlers;
+      handlers.onPointerMove = event => { if (pickMoves.current) onPointerMove(event); };
+      handlers.onWheel = event => { if (pickMoves.current) onWheel(event); };
+    }
+    return manager;
+  }, []);
   const acceptTap = () => !gesture.current.moved;
   const atlasSparkleCount = reducedMotion ? 12 : Math.round(38 * qualityProfile.particles);
   // Drei converts string colors to fresh GPU attributes on each rerender.
@@ -194,6 +208,7 @@ export function WildsAtlasCanvas({
         dpr={qualityProfile.dpr}
         resize={{ debounce: 0, scroll: false }}
         frameloop={!active || graphicsLost ? "never" : reducedMotion ? "demand" : "always"}
+        events={mapEvents}
         gl={createAtlasRenderer}
         onCreated={({ gl }) => {
           // Shader log reads synchronize the GPU on first use, as in the world.
@@ -506,7 +521,7 @@ function AtlasCameraRig({
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const nextAngle = angle();
       const orbit = controls.current;
-      if (orbit && nextAngle !== null && previousAngle !== null) {
+      if (orbit && nextAngle !== null && previousAngle !== null && nextAngle !== previousAngle) {
         const delta = wildsAtlasTwistDelta(previousAngle, nextAngle);
         // Apply the exact finger angle; damping here would swallow small twists.
         const damping = orbit.enableDamping;
@@ -1193,7 +1208,7 @@ function CrewLight({ projection, marker, reducedMotion }: { projection: WildsAtl
   const displayed = useRef({ ...marker.position, y: targetY });
   const x = atlasLocalCoordinate(marker.position.x, projection.centerRegion.x, projection.regionUnit);
   const z = atlasLocalCoordinate(marker.position.z, projection.centerRegion.z, projection.regionUnit);
-  const initialPosition = useRef<[number, number, number]>([x, atlasTerrainHeight(marker.position.x, marker.position.z, projection.regionUnit,projection.origin) + .25, z]);
+  const initialPosition = useRef<[number, number, number]>([x, targetY, z]);
   useFrame((_, delta) => {
     if (!group.current) return;
     const position = displayed.current;

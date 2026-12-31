@@ -420,7 +420,9 @@ async function cacheVoiceFiles(paths) {
       cache: "reload",
       credentials: "omit"
     });
-    if (await cache.match(request)) continue;
+    // Installation needs only the key. Do not open the cached model or
+    // each field recording as a Response when the PWA returns to play.
+    if ((await cache.keys(request)).length) continue;
     await voiceDownload(cache, request.url);
   }
 }

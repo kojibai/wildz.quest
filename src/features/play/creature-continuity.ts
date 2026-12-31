@@ -230,7 +230,11 @@ function dueTimes(continuity: CreatureContinuityProjection, now: string) {
 }
 
 export function nextCreatureContinuityDueAt(asset: PortableCardAsset) {
-  const continuity = creatureContinuityProjection(asset);
+  if (!isLivingCardAsset(asset)) return null;
+  const projection = currentCreatureHistoryProjection(asset);
+  // A memorial retains its mandate and history but cannot roam again.
+  if (projection.condition.life === "dead" || projection.growth.life?.retired) return null;
+  const continuity = projection.continuity;
   const mandate = continuity?.mandate;
   if (!continuity || !mandate || mandate.status !== "active") return null;
   const hasLivedExperience = continuity.events.some((event) => CREATURE_CONTINUITY_ACTIONS.includes(event.kind as CreatureAutonomyAction));

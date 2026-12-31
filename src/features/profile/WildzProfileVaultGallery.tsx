@@ -149,7 +149,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       const asset = collection.get(card.id)?.asset;
       if (!asset) continue;
       const previous = lastWindow.current.get(card.id);
-      if (previous?.digest === card.proofDigest && previous.until > now) {
+      if (previous?.digest === card.proofDigest && previous.until > now && previous.value
+          && BigInt(previous.value.valuationKaiUPulse) / 1_000_000n === BigInt(at) / 1_000_000n) {
         next.set(card.id,previous);
         continue;
       }
@@ -159,7 +160,12 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     }
     return next;
   }, [active, batch, ownerAssets, first, end, batchLimit, openingCount, cards, collection, initialValues]);
-  useEffect(() => { lastWindow.current = windowPrices; }, [windowPrices]);
+  // Closing and measuring both produce an empty range. Keep the last
+  // bounded row window across those passes without extending its expiry.
+  useEffect(() => {
+    if (!ownerAssets) lastWindow.current = new Map();
+    else if (active && windowPrices.size) lastWindow.current = windowPrices;
+  }, [active, ownerAssets, windowPrices]);
   const hasMore = !range && batch && batchLimit < cards.length;
   useEffect(() => {
     // Only closing the sheet ends the browsing session. Card detail and

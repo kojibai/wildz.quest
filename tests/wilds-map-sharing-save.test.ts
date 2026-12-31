@@ -98,6 +98,24 @@ test("explicit Map Save retains the requested atlas while later discovery warmup
     paint();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(built, ["old", "requested", "new discovery"], "offline and online events never reseal the map");
+    device.onLine = true;
+    events.dispatchEvent(new Event("online"));
+    device.standalone = true;
+    device.canShare = () => true;
+    const surface = { ...atlas("surface"), rows: [{ z: 1, ranges: [{ minX: -5000, maxX: 5000 }] }] };
+    controls(true, surface);
+    assert.equal(controls(true, surface).length, 2);
+    paint();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(built.length, 3, "opening a surface atlas draws no export");
+    device.onLine = false;
+    events.dispatchEvent(new Event("offline"));
+    const request = controls(true, surface).find(el => el.props["aria-label"] === "Save map or share nearby");
+    assert.ok(request);
+    (request.props.onClick as () => void)();
+    for (let turn = 0; turn < 8; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await files.at(-1)!.text(), "surface");
+    assert.deepEqual(built, ["old", "requested", "new discovery", "surface"]);
   } finally {
     release(); panel.unmount(); hook.deregister(); delete globals[portKey];
     if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor); else Reflect.deleteProperty(globalThis, "window");

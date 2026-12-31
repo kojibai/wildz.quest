@@ -218,7 +218,20 @@ test("101 cards after three births reopen from the compact signed record with bo
     const signed = await createWildzIdentityBoundPreparedVault({ keyFile, prepared });
     assert.ok(isSegmentedWildzVault(signed));
     assert.equal((await requireWildzIdentityBindingFromEnvelope(signed)).keyId, keyFile.keyId);
-    const { player } = readVerifiedWildzPlayerVaultSections(splitWildzPngEnvelope(signed).pngBasis);
+    const { pngBasis } = splitWildzPngEnvelope(signed);
+    const { player, vaultDigest } = readVerifiedWildzPlayerVaultSections(pngBasis);
+    const { extractVerifiedWildzCardsCooperatively } = await import("../src/lib/receiz/wildz-cross-platform-cards");
+    const extracted = await extractVerifiedWildzCardsCooperatively({pngBasis,verifiedPortableSnapshot:null,restoredVaultFiles:[]});
+    assert.equal(extracted.primaryPlayerVaultDigest, vaultDigest);
+    assert.equal(extracted.player?.payloadDigest, player.payloadDigest);
+    const { takeImportedWildsPlayState } = await import("../src/features/play/wilds-player-vault");
+    assert.ok(extracted.player);
+    assert.equal(takeImportedWildsPlayState(player), undefined, "a different decode has no retained projection");
+    const projection = takeImportedWildsPlayState(extracted.player);
+    const { normalizeWildsRuntimePlayState } = await import("../src/features/play/game-state");
+    assert.deepEqual(projection, normalizeWildsRuntimePlayState(player.playState, player.playerId));
+    assert.deepEqual(extracted.player.playState.inventory.map(c => c.proof.digest), state.inventory.map(c => c.proof.digest));
+    assert.equal(takeImportedWildsPlayState(extracted.player), undefined, "the writable projection is handed off once");
     assert.equal(canonicalPortableCardJson(player), canonicalPortableCardJson(expected));
     assert.equal(writer.diagnostics().cardSectionsPrepared, 99 + 3 * i);
   }

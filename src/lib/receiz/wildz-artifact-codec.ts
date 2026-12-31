@@ -32,6 +32,7 @@ import type {
 } from "./receiz-commerce-vault";
 import {
   extractVerifiedWildzCardsCooperatively,
+  extractWildzRecoveryCards,
   type RestoredReceizVaultFile,
   type WildzCrossPlatformCardExtraction
 } from "./wildz-cross-platform-cards";
@@ -69,7 +70,10 @@ const crewCardChecks = new WeakMap<WildzCrewCustody, WeakMap<PortableCardAsset, 
 const inspectionCrewAdmissions = new WeakMap<object, WildzCrewCustody>();
 function issueCrewCustody(owner: string, entries: readonly CrewCustodyEntry[]): WildzCrewCustody {
   const token = Object.freeze({ owner });
-  crewAdmissions.set(token, entries.map(entry => ({...entry, card: structuredClone(entry.card),
+  // Only the runtime's exact, deeply frozen admission can be shared. A
+  // mutable caller still gets a private snapshot at this boundary.
+  crewAdmissions.set(token, entries.map(entry => ({...entry,
+    card: isAdmittedWildsCard(entry.card) ? entry.card : structuredClone(entry.card),
     ...(entry.ownershipWitness ? {ownershipWitness: Object.freeze({...entry.ownershipWitness})} : {})})));
   return token;
 }
@@ -724,45 +728,24 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       let extraction!: WildzCrossPlatformCardExtraction;
       let quarantinedAssets: PortableCardAsset[] = [];
       try {
-        extraction = await extractVerifiedWildzCardsCooperatively({
-          pngBasis,
-          verifiedPortableSnapshot,
-          restoredVaultFiles: commerce?.restoredFiles ?? [],
-          proofObjectPayload,
-          retirementAuthorityVerifier: input.retirementAuthorityVerifier
-        });
+        ({ extraction, quarantinedAssets } = await extractWildzRecoveryCards({
+          pngBasis, verifiedPortableSnapshot, restoredVaultFiles: commerce?.restoredFiles ?? [],
+          proofObjectPayload, retirementAuthorityVerifier: input.retirementAuthorityVerifier
+        }));
       } catch (error) {
-        if (error instanceof Error && error.message === "wildz_restore_retirement_authority_untrusted") {
-          try {
-            const quarantined = await extractVerifiedWildzCardsCooperatively({
-              pngBasis,
-              verifiedPortableSnapshot,
-              restoredVaultFiles: commerce?.restoredFiles ?? [],
-              proofObjectPayload,
-              // Parsing only: these assets never enter authoritative gameplay.
-              retirementAuthorityVerifier: { verifyRetirement: () => true }
-            });
-            if (!identityError && !commerceError && (input.allowQuarantinedCardImport
-              || (input.allowQuarantinedIdentityRecovery && identity && quarantined.player))) {
-              // Parsing does not authorize mortality. Keep the original player
-              // binding checks and restore affected cards only as quarantine.
-              extraction = quarantined;
-              quarantinedAssets = quarantined.assets.filter(card => isLivingCardAsset(card)
-                && livingCardHasIrreversibleMortality(card)
-                && !verifyLivingCardRetirementAuthority(card, input.retirementAuthorityVerifier));
-            } else return {
-              kind: "retirement-quarantine",
-              code: "wildz_restore_retirement_authority_untrusted",
-              memorialAssets: quarantined.assets,
-              artifactBytes: bytes.slice(),
-              player: null,
-              playerBinding: null
-            };
-          } catch {
-            return invalid("wildz_restore_retirement_authority_untrusted");
-          }
-        }
-        if (!quarantinedAssets.length) return invalid(normalizedError(error));
+        return invalid(normalizedError(error));
+      }
+
+      if (quarantinedAssets.length && (identityError || commerceError || !(input.allowQuarantinedCardImport
+        || (input.allowQuarantinedIdentityRecovery && identity && extraction.player)))) {
+        return {
+          kind: "retirement-quarantine",
+          code: "wildz_restore_retirement_authority_untrusted",
+          memorialAssets: extraction.assets,
+          artifactBytes: bytes.slice(),
+          player: null,
+          playerBinding: null
+        };
       }
 
       if (identityError) return invalid(identityError);
@@ -815,7 +798,6 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           playerBinding
         };
       }
-      const sealSourceDigest = identity ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer)), byte => byte.toString(16).padStart(2, "0")).join("") : "";
       const admitCrewInspection = async <T extends WildzArtifactInspection>(result: T): Promise<T> => {
         if (proofObject?.compatibility === "current-native" && proofObjectPayload) {
           const exact = await extractVerifiedWildzCardsCooperatively({ pngBasis: null, verifiedPortableSnapshot: null,
@@ -823,7 +805,7 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
               ? { verifyRetirement: () => true } : input.retirementAuthorityVerifier });
           const quarantinedIds = new Set(quarantinedAssets.map(card => card.id));
           const entries = exact.assets.filter(card => !quarantinedIds.has(card.id))
-            .map(card => ({ card: structuredClone(card), artifactSha256: proofObject!.artifactBasisSha256, ownershipWitness: admittedOwnershipWitness }));
+            .map(card => ({ card, artifactSha256: proofObject!.artifactBasisSha256, ownershipWitness: admittedOwnershipWitness }));
           if (entries.length) inspectionCrewAdmissions.set(result, issueCrewCustody(proofObject.ownerReceizId, entries));
         }
         else if (identity && (verifiedPortableSnapshot || playerBinding === "identity-v3-binding")) {
@@ -832,10 +814,15 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           const exact = playerBinding === "identity-v3-binding" || quarantinedAssets.length ? extraction : await extractVerifiedWildzCardsCooperatively({ pngBasis: null, verifiedPortableSnapshot,
             restoredVaultFiles: [], proofObjectPayload: null, retirementAuthorityVerifier: input.retirementAuthorityVerifier });
           const owner = identity.session.actorId;
-          const snapshotDigest = sealSourceDigest;
-          const entries = exact.assets.filter(card => !quarantinedAssets.includes(card) && !sameWildzPlayerCoordinate(card.manifest.ownerReceizId, owner))
-            .map(card => ({ card: structuredClone(card), artifactSha256: snapshotDigest }));
-          if (entries.length) inspectionCrewAdmissions.set(result, issueCrewCustody(owner, entries));
+          const excluded = new Set(quarantinedAssets);
+          const received = exact.assets.filter(card => !excluded.has(card) && !sameWildzPlayerCoordinate(card.manifest.ownerReceizId, owner));
+          // The snapshot hash is a custody reference only. With no received
+          // cards, there is no reference to issue or full file to copy here.
+          if (received.length) {
+            const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer);
+            const artifactSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+            inspectionCrewAdmissions.set(result, issueCrewCustody(owner, received.map(card => ({ card, artifactSha256 }))));
+          }
         }
         return result;
       };

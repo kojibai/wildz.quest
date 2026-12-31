@@ -471,3 +471,27 @@ test("login recovers appearance before publication and never shrinks an existing
   await assert.rejects(publish(["wilds:missing"]),/unconfirmed/);
   assert.equal(writes,1);
 });
+
+test("a stale public profile skips the obsolete collection read and still requires both current readbacks", async () => {
+  const old = sanitizePublicWildzProfile({ ...fernProfile, vault: [] });
+  const next = sanitizePublicWildzProfile({ ...old, displayName: "Current Fern" });
+  for (const stale of [false, true]) {
+    let writes = 0, reads = 0, collections = 0;
+    const fetcher: typeof fetch = async url => {
+      if (String(url).includes("market/collection")) {
+        collections++;
+        assert.equal(writes, 1);
+        return Response.json({ ok: true, profile: stale ? old : next, ownershipHistory: [], ownershipClaims: [] });
+      }
+      reads++;
+      return Response.json({ ok: true, profile: writes ? next : old });
+    };
+    const result = publishCurrentWildzProfile(next, [], fetcher, {
+      confirmExisting: true, confirmMarketCollection: true,
+      publishSourceProfile: async () => { writes++; return next; }
+    });
+    if (stale) await assert.rejects(result, /publication_unconfirmed/);
+    else assert.deepEqual(await result, next);
+    assert.deepEqual({ reads, writes, collections }, { reads: 2, writes: 1, collections: 1 });
+  }
+});

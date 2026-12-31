@@ -714,3 +714,30 @@ test("the same 97-card V3 Vault is card-only without SDK authority and cannot sw
   );
   assert.deepEqual(await target.repository.active(), active);
 });
+
+test("reopening an older signed game keeps the active owner's later catch, travel and exact history offline", async () => {
+  const fixture = await regressionArtifact();
+  const target = setup();
+  await target.repository.bootstrap();
+  const request = { ...target, surface: "card-vault" as const, bytes: fixture.identityCardBytes,
+    mimeType: "image/png", name: "earlier.png", confirmCardOnly: true, carryCurrentVault: true };
+  const original = await restoreWildzArtifactForSurface(request);
+  const { session } = original;
+  const caught = sealCollectedCard({ formId: "voltray-1", ownerReceizId: session.actorId,
+    encounterId: "post-checkpoint", capturedAt: "2026-09-17T12:00:00.000Z" });
+  const collected = applyWildsInput(original.playState, { type: "import-card", asset: caught });
+  const later = applyWildsInput(collected, { type: "move-vector", x: 1, z: 0, kaiUPulse: 123456789000000 });
+  assert.notDeepEqual(later.player, original.playState.player);
+  assert.ok(later.actionHistory?.some(row => row.authority === "local"));
+  await saveWildzRestoredPlayState({ database: target.database, session, playState: later });
+  const held = (await loadWildzRestoredPlayState({ database: target.database, session }))!;
+  assert.equal(held.inventory.length, 98);
+  assert.ok(held.inventory.some(card => card.id === caught.id));
+  const replay = await restoreWildzArtifactForSurface({ ...request, currentPlayState: held });
+  const cold = (await loadWildzRestoredPlayState({ database: target.database, session }))!;
+  for (const state of [replay.playState, cold]) {
+    assert.deepEqual(state.player, held.player);
+    assert.deepEqual(state.actionHistory, held.actionHistory);
+    assert.deepEqual(state.inventory, held.inventory);
+  }
+});

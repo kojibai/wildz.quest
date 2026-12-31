@@ -87,6 +87,10 @@ export async function loadWildsResourceSourceConfigurationV128(keyId:string,
 export function createWildsResourceSourceFetchV128(keyId:string,current:Configuration,
  dependencies:Readonly<{fetcher:typeof fetch;configuration(keyId:string):Promise<Configuration>}>=
   {fetcher:(...args)=>fetch(...args),configuration:loadWildsResourceSourceConfigurationV128}):typeof fetch{
+ // Atlas resource and civic reads can hit the same expired grant together.
+ // Share only in-flight configuration work within this exact client. Each
+ // request still checks its own signal and passes server admission separately.
+ let renewal:Promise<Configuration>|undefined;
  return async (request,init)=>{
   const response=await dependencies.fetcher(request,init);
   if(request!==sourceProxyPath||init?.method!=='POST'||response.status!==409
@@ -94,7 +98,8 @@ export function createWildsResourceSourceFetchV128(keyId:string,current:Configur
   const code=walletAuthorizationFailureCode(await response.clone().json().catch(()=>null));
   if(!readGrantFailures.has(code)&&!continuationFailures.has(code))return response;
   init.signal?.throwIfAborted();
-  const renewed=await dependencies.configuration(keyId);
+  renewal ??= dependencies.configuration(keyId).finally(()=>{renewal=undefined;});
+  const renewed=await renewal;
   init.signal?.throwIfAborted();
   if(renewed.applicationId!==current.applicationId||renewed.baseUrl!==current.baseUrl)throw new WildsResourceSourceConfigurationErrorV128('SOURCE_CONFIGURATION_CHANGED');
   return dependencies.fetcher(request,init);

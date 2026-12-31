@@ -1,6 +1,7 @@
 "use client";
 
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { lazy } from "react";
 
 // Request the first paint as the entry evaluates, so hydration and
@@ -16,6 +17,17 @@ async function loadShell() {
     // Both modules ship in the same offline shell.
     await entryPaint;
     let start = performance.now();
+    // The SDK entry also evaluates this public, pure dependency. Let the
+    // browser service input between it and the rest of the SDK on cold starts.
+    await import(/* webpackMode: "eager", webpackExports: [] */ "@receiz/sdk/valuation");
+    const evaluation = performance.now() - start;
+    if (evaluation >= 4) {
+      // A foreground continuation may run before paint. A cold import
+      // can already have spent most of the frame, so let it paint first.
+      if (evaluation >= 10) await yieldOpeningPaint();
+      else await yieldWildzForeground();
+      start = performance.now();
+    }
     const { prepareWildzOpeningServices } = await import(/* webpackMode: "eager" */ "./wildz-opening-services");
     prepareWildzOpeningServices();
     if (performance.now() - start >= 10) {
@@ -31,8 +43,11 @@ async function loadShell() {
       start = performance.now();
     }
     await import(/* webpackMode: "eager" */ "../../lib/receiz/wildz-published-ownership");
-    // Evaluate this existing static shell dependency in the smaller
-    // ownership slice. It mounts and reads data only when opened.
+    if (performance.now() - start >= 6) {
+      await yieldWildzForeground();
+      start = performance.now();
+    }
+    // The market mounts and reads data only when opened.
     await import(/* webpackMode: "eager" */ "../market/WildzMarketSheet");
     if (performance.now() - start >= 10) await yieldOpeningPaint();
   }

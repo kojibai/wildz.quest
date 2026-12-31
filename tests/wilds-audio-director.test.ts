@@ -357,3 +357,23 @@ it("walking shares a stalled music load and an online failure cannot retry on ev
   assert.equal(started, first);
   await runtime.destroy();
 });
+
+it("crossfades only changed layers and carries the running forest loop into the arena", async () => {
+  let starts = 0, stops = 0;
+  const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  const runtime = createWildsAudioRuntime(() => ({
+    currentTime: 1, destination: {}, resume: async () => {}, close: async () => {},
+    createOscillator: () => assert.fail(),
+    createGain: () => ({ gain: param, connect() {}, disconnect() {} }),
+    decodeAudioData: async () => ({}),
+    createBufferSource: () => ({ buffer: null, connect() {}, disconnect() {}, start() { starts++; }, stop() { stops++; } })
+  }), async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }));
+  await runtime.unlock();
+  const scene = { ...projectWildsAudioScene({ position: { x: 80, z: 80 } }), landmark: null, districtId: null, arenaProximity: "far" as const };
+  await runtime.setScene(scene);
+  assert.equal(starts, 2);
+  assert.equal(await runtime.setScene({ ...scene, landmark: "mortal-arena" }), "mortal-arena-idle");
+  assert.equal(starts, 3);
+  assert.equal(stops, 1);
+  await runtime.destroy();
+});

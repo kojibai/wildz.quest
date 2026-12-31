@@ -151,6 +151,16 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?:
   return result.value;
 }
 
+// The importer already normalized every gameplay field during verification.
+// Hand that private result to restore once. A later read, detached copy or
+// mutable payload always runs the normal parser again.
+const importedStates = new WeakMap<WildsPlayerVaultPayload, PlayState>();
+export function takeImportedWildsPlayState(player: WildsPlayerVaultPayload) {
+  const state = importedStates.get(player);
+  importedStates.delete(player);
+  return state;
+}
+
 // Only a pinned, importer-owned payload can span browser turns. Admission,
 // normalization and error reporting stay identical for synchronous readers.
 export function* verifyWildsPlayerVaultSteps(
@@ -180,7 +190,7 @@ export function* verifyWildsPlayerVaultSteps(
         }
       }
     }
-    normalizeWildsPlayerVaultInput({
+    const normalized = normalizeWildsPlayerVaultInput({
       playerId: value.playerId,
       exportedAt: value.exportedAt,
       playState: value.playState,
@@ -190,6 +200,7 @@ export function* verifyWildsPlayerVaultSteps(
       canonicalCursor: value.canonicalCursor,
       receipts: value.receipts
     });
+    if (sliced && !errors.length) importedStates.set(value, normalized.playState);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : "wilds_player_vault_invalid");
   }

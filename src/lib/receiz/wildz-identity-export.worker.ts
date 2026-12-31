@@ -2,7 +2,7 @@
 
 import type { ReceizKeyFile } from "@receiz/sdk";
 import { createRetainedPortableVaultWriter } from "../../features/play/portable-vault-png";
-import { verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "../../features/play/admitted-inventory";
+import { verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
 import { createVaultWorkerDeltaReader, type VaultWorkerDelta } from "./wildz-vault-worker-state";
 import type { createWildsPlayerVault, WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import {createWorkerWorkQueue} from "../../features/play/worker-work-queue";
@@ -32,14 +32,18 @@ workerScope.addEventListener("message", (event: MessageEvent<ExportWorkerRequest
         if (!verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
       }
       const playState = applyDelta(input.delta);
-      retainAdmittedWildsInventory(playState.inventory);
       const raw = { ...input.player, playState };
-      const cards = new Map(playState.inventory.map(card => [card.id, card]));
-      const assets = input.assetIds.map(id => {
-        const card = cards.get(id);
-        if (!card) throw new Error("wildz_vault_worker_card_missing");
-        return card;
-      });
+      // A complete save already has the ordered inventory. Only a selection
+      // needs another lookup. The writer retains admission for the whole state.
+      let assets = playState.inventory;
+      if (input.assetIds.length !== assets.length || !input.assetIds.every((id, i) => id === assets[i]!.id)) {
+        const cards = new Map(playState.inventory.map(card => [card.id, card]));
+        assets = input.assetIds.map(id => {
+          const card = cards.get(id);
+          if (!card) throw new Error("wildz_vault_worker_card_missing");
+          return card;
+        });
+      }
       const { prepared, playerPayloadDigest } = vaultWriter.prepare(new Uint8Array(input.artwork), assets, raw);
       const bytes = await createWildzIdentityBoundPreparedVault({
         keyFile: input.keyFile,

@@ -5,7 +5,11 @@ import {exchangesFor} from "./wilds-exchange-history";
 import type {WildsConversation} from "./wilds-messenger-core";
 import styles from "./WildsExchangeHistory.module.css";
 
-const dates=new Intl.DateTimeFormat("en",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+let dates: Intl.DateTimeFormat | undefined;
+function exchangeDate(at: string) {
+  dates ??= new Intl.DateTimeFormat("en",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+  return dates.format(Date.parse(at));
+}
 const count=12;
 export function WildsExchangeHistory({threads,actor,close}:{threads:readonly WildsConversation[];actor:string;close:()=>void}){
   const entries=useMemo(()=>exchangesFor(threads,actor),[threads,actor]);
@@ -32,7 +36,7 @@ export function WildsExchangeHistory({threads,actor,close}:{threads:readonly Wil
       {matches.slice(current*count,(current+1)*count).map(row=><details key={row.id}>
         <summary><div><strong>{row.title}</strong>
           <small>{row.sender} <ArrowRight size={13} aria-label="to"/> {row.recipient}</small>
-          <time dateTime={row.at}>{dates.format(Date.parse(row.at))}</time></div>
+          <time dateTime={row.at}>{exchangeDate(row.at)}</time></div>
           <b>{row.status}</b></summary>
         <dl>{Object.entries(row.fields).map(([name,value])=>value?<div key={name}><dt>{name}</dt><dd>{value}</dd></div>:null)}</dl>
       </details>)}

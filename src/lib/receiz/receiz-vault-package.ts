@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import type JSZip from "jszip";
 
 // Receiz Commerce v1 proof-block packages are restored locally. Every byte
 // admitted below is covered by the root, chunk, leaf, Merkle and backlink
@@ -318,7 +318,11 @@ function validateShard(value: Record<string, unknown>, label: string): VaultShar
 
 async function inspectPackage(bytesValue: Uint8Array) {
   if (bytesValue.byteLength > MAX_VAULT_BYTES) throw new Error("Receiz Vault package exceeds the bounded restore size.");
-  const zip = await JSZip.loadAsync(strictBuffer(bytesValue));
+  // Snapshot before yielding. Keep the decoder in the offline bundle, but
+  // don't initialize it just because the shell imports a custody reader.
+  const bytes = strictBuffer(bytesValue);
+  const { default: Zip } = await import(/* webpackMode: "eager" */ "jszip");
+  const zip = await Zip.loadAsync(bytes);
   const entries = Object.values(zip.files).filter((entry) => !entry.dir);
   if (entries.length > MAX_VAULT_CHUNKS + MAX_VAULT_FILES + 8) throw new Error("Receiz Vault package has too many entries.");
   const rootEntry = zip.file("root.receizvault.json");

@@ -1,12 +1,16 @@
 "use client";
 
-import jsQR from "jsqr";
 import React, { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { parseWildsWalletReceiveCoordinate, type WildsWalletReceiveCoordinate } from "./wilds-wallet-coordinate";
 
-function scanPixels(context: CanvasRenderingContext2D, width: number, height: number) {
-  const pixels = context.getImageData(0, 0, width, height);
-  return jsQR(pixels.data, width, height, { inversionAttempts: "dontInvert" })?.data ?? null;
+// Ship with the offline shell. Initialize only for a real scan and keep
+// the camera loop synchronous, with no import or promise per frame.
+export async function openWalletQrReader() {
+  const { default: jsQR } = await import(/* webpackMode: "eager" */ "jsqr");
+  return (context: CanvasRenderingContext2D, width: number, height: number) => {
+    const pixels = context.getImageData(0, 0, width, height);
+    return jsQR(pixels.data, width, height, { inversionAttempts: "dontInvert" })?.data ?? null;
+  };
 }
 
 export function WildsWalletQrScanner({ onCancel, onScan }: { onCancel(): void; onScan(coordinate: WildsWalletReceiveCoordinate): void }) {
@@ -25,6 +29,7 @@ export function WildsWalletQrScanner({ onCancel, onScan }: { onCancel(): void; o
   }, [onScan]);
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let scanPixels: Awaited<ReturnType<typeof openWalletQrReader>>;
     let frame = 0;
     let active = true;
     const tick = () => {
@@ -48,7 +53,14 @@ export function WildsWalletQrScanner({ onCancel, onScan }: { onCancel(): void; o
       .then(async (value) => {
         if (!active) { value.getTracks().forEach((track) => track.stop()); return; }
         stream = value;
-        if (videoRef.current) { videoRef.current.srcObject = value; await videoRef.current.play(); setStatus("Center the receiving QR inside the frame."); frame = window.requestAnimationFrame(tick); }
+        if (videoRef.current) {
+          videoRef.current.srcObject = value;
+          const [, read] = await Promise.all([videoRef.current.play(), openWalletQrReader()]);
+          if (!active || settledRef.current) return;
+          scanPixels = read;
+          setStatus("Center the receiving QR inside the frame.");
+          frame = window.requestAnimationFrame(tick);
+        }
       })
       .catch(() => setStatus("Camera access is unavailable. Choose a saved QR image instead."));
     return () => { active = false; window.cancelAnimationFrame(frame); stream?.getTracks().forEach((track) => track.stop()); };
@@ -58,16 +70,20 @@ export function WildsWalletQrScanner({ onCancel, onScan }: { onCancel(): void; o
     if (!file) return;
     const image = new Image();
     const url = URL.createObjectURL(file);
-    image.onload = () => {
+    image.onload = async () => {
       try {
+        const scanPixels = await openWalletQrReader();
         const canvas = canvasRef.current;
-        const context = canvas?.getContext("2d", { willReadFrequently: true });
-        if (!canvas || !context) throw new Error("canvas");
+        if (!canvas || settledRef.current) return;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("canvas");
         const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         const value = scanPixels(context, canvas.width, canvas.height);
         if (value) accept(value); else setStatus("No readable receiving QR was found in that image.");
+      } catch {
+        setStatus("That image could not be opened.");
       } finally { URL.revokeObjectURL(url); event.target.value = ""; }
     };
     image.onerror = () => { URL.revokeObjectURL(url); setStatus("That image could not be opened."); };

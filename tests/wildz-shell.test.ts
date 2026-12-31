@@ -35,13 +35,17 @@ test("optional shell surfaces stay off the first-world-draw path", () => {
   const source = read("src/features/shell/WildzApp.tsx");
   for (const name of ["Profile", "Vault"]) {
     assert.doesNotMatch(source, new RegExp(`import \\{ Wildz${name}Sheet \\} from`));
-    assert.match(source, new RegExp(`const Wildz${name}Sheet = dynamic\\(loadWildz${name}Sheet`));
+    const sheet = `Wildz${name}Sheet`;
+    assert.ok(source.includes(`const { Panel: ${sheet}, load: load${sheet} } = createPrewarmedPanel(
+  () => import("@/features/profile/${sheet}").then(module => module.${sheet})
+)`));
   }
   // Market must remain available synchronously; its split production chunk
   // failed to present during the real browser smoke test.
   assert.match(source, /import \{ WildzMarketSheet \} from/);
   const surfaceWarmup = source.slice(source.indexOf("// Optional surfaces"), source.indexOf("const campaignExplorer"));
   assert.match(surfaceWarmup, /if \(!worldPainted \|\| standaloneMarket\) return/);
+  assert.match(surfaceWarmup, /loadWildzProfileSheet, loadWildzVaultSheet,[\s\S]*await nextWarmupPaint\(\)/);
   assert.match(surfaceWarmup, /for \(const load of[\s\S]*await wildzGameplayBackground\.run/);
   assert.doesNotMatch(surfaceWarmup, /Promise\.all/);
 });

@@ -1,7 +1,7 @@
 import { yieldWildzForeground } from "../performance/wildz-foreground-yield";
 import { isVerifiedWildzCardDescendant, sameLivingOrigin } from "./wildz-card-descendant";
 import { admitLocallySealedWildsInventory } from "../../features/play/admitted-inventory";
-import { readWildzRestoreSections } from "../../features/play/portable-vault-png";
+import { playerVaultAppends, readWildzRestoreSections } from "../../features/play/portable-vault-png";
 import {
   canonicalPortableCardJson, canonicalHistoryParts,
   portableCardBaseProofAsset,
@@ -97,7 +97,27 @@ export function extractVerifiedWildzCards(input: ExtractionInput): WildzCrossPla
 }
 
 export async function extractVerifiedWildzCardsCooperatively(input: ExtractionInput): Promise<WildzCrossPlatformCardExtraction> {
-  const steps = extractCardSteps(input, true);
+  return readCardSteps(extractCardSteps(input, true));
+}
+
+// Recovery alone may carry untrusted mortality as evidence. Never substitute
+// an approving verifier or parse the entire signed document again. If an
+// untrusted head cannot be isolated exactly, refuse the whole recovery.
+export async function extractWildzRecoveryCards(input: ExtractionInput) {
+  // The base, append and player can carry separate decoded instances of
+  // the very same proof. Count distinct heads, never just the creature ID.
+  const isolated = new Set<string>();
+  const extraction = await readCardSteps(extractCardSteps(input, true, isolated));
+  const quarantinedAssets = isolated.size ? extraction.assets.filter(card => isolated.has(retirementHead(card))) : [];
+  if (quarantinedAssets.length !== isolated.size) throw Error("wildz_restore_retirement_authority_untrusted");
+  return { extraction, quarantinedAssets };
+}
+
+function retirementHead(card: PortableCardAsset) {
+  return JSON.stringify([card.id, card.proof.digest]);
+}
+
+async function readCardSteps(steps: ReturnType<typeof extractCardSteps>) {
   let start = performance.now();
   for (;;) {
     const result = steps.next();
@@ -109,7 +129,7 @@ export async function extractVerifiedWildzCardsCooperatively(input: ExtractionIn
   }
 }
 
-function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Generator<void, WildzCrossPlatformCardExtraction> {
+function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolated?: Set<string>): Generator<void, WildzCrossPlatformCardExtraction> {
   if (input.restoredVaultFiles.length > MAX_RESTORED_FILES) throw new Error("wildz_restore_schema_unsupported");
   const restoredBytes = input.restoredVaultFiles.reduce((total, file) => total + file.bytes.byteLength, 0);
   if (restoredBytes > MAX_RESTORED_BYTES) throw new Error("wildz_restore_artifact_too_large");
@@ -139,7 +159,8 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
     if (isLivingCardAsset(asset)
       && livingCardHasIrreversibleMortality(asset)
       && !verifyLivingCardRetirementAuthority(asset, input.retirementAuthorityVerifier)) {
-      throw new Error("wildz_restore_retirement_authority_untrusted");
+      if (!isolated) throw new Error("wildz_restore_retirement_authority_untrusted");
+      isolated.add(retirementHead(asset));
     }
   };
 
@@ -313,6 +334,9 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
     }
 
     try {
+      // A signed game has one player append. Its separate creature
+      // revisions are still checked below, and cannot count as players.
+      const singlePlayer = primary && playerVaultAppends(sections.appends).length === 1;
       for (const append of sections.appends) {
         rememberSchema(append.schema);
         if (append.kind === "player-vault") {
@@ -320,7 +344,7 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Genera
             throw new Error("wildz_restore_card_proof_invalid");
           }
           yield* rememberPlayerAppend(append.player, basesById);
-          if (primary && sections.appends.length === 1) primaryPlayerVaultDigest = vaultDigest;
+          if (singlePlayer) primaryPlayerVaultDigest = vaultDigest;
           continue;
         }
         if (basesById.get(append.base.assetId) !== append.base.proofDigest) {
