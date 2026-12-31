@@ -6,7 +6,7 @@ import { isLivingCardAsset } from "../play/living-card-types";
 import { verifyCreatureHistoryCooperatively, resumeCreatureHistoryVerification } from "../play/creature-history";
 import type { CreatureHistoryChain } from "../play/creature-history-types";
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
-import { pinPlainProofData, isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
+import { pinPlainProofData, isDeeplyFrozenPlainProofData, takeOpeningCardText } from "../play/immutable-proof-data";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
@@ -55,7 +55,7 @@ function cardDigest(card: PortableCardAsset, pinForRestore: boolean) {
     // Ordinary comparisons of mutable upload copies must stay uncached.
     const immutable = pinForRestore ? pinPlainProofData(card) : isDeeplyFrozenPlainProofData(card);
     if (pinForRestore && !immutable) throw Error("wildz_inventory_memory_not_plain");
-    pending = digest(JSON.stringify(card));
+    pending = digest((pinForRestore && immutable ? takeOpeningCardText(card) : undefined) ?? JSON.stringify(card));
     if (immutable) {
       cardDigests.set(card, pending);
       const captured = pending;

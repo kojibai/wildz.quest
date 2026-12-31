@@ -57,11 +57,19 @@ export function freezeProofData(value: unknown, seen?: WeakSet<object>) {
   Object.freeze(value);
 }
 
+// Only a freshly parsed, frozen card can consume its own wire bytes. Neither
+// the worker nor a caller can pair a different card with those bytes.
+const openingText = new WeakMap<object, string>();
+export function takeOpeningCardText(card: object) {
+  const text = openingText.get(card);
+  if (text !== undefined) openingText.delete(card);
+  return text;
+}
+
 // JSON.parse without a reviver constructs only plain data properties and
 // dense arrays. Freeze that private tree before any reference escapes.
 // No caller-owned object can opt out of the descriptor and cycle checks.
-export function parsePinnedProofPage(serialized: string): unknown {
-  const value: unknown = JSON.parse(serialized);
+export function parsePinnedProofPage(serialized: string[]): unknown[] {
   function pin(node: unknown) {
     if (node === null || typeof node !== "object") return;
     if (Array.isArray(node)) {
@@ -71,12 +79,16 @@ export function parsePinnedProofPage(serialized: string): unknown {
     }
     Object.freeze(node);
   }
-  pin(value);
-  // Index only the cards. The entire tree is frozen, but allocating a weak
-  // entry for every leaf makes large WeakSet resizes block a frame. A later
-  // independent check of a subtree still takes the normal descriptor walk.
-  if (Array.isArray(value)) {
-    for (const card of value) if (card && typeof card === "object") immutablePlainObjects.add(card);
-  }
-  return value;
+  // Index the roots only. Every descendant is already frozen.
+  if (!Array.isArray(serialized)) throw Error("wildz_owner_card_text_invalid");
+  return serialized.map(text => {
+    if (typeof text !== "string") throw Error("wildz_owner_card_text_invalid");
+    const card: unknown = JSON.parse(text);
+    if (card && typeof card === "object") {
+      pin(card);
+      immutablePlainObjects.add(card);
+      openingText.set(card, text);
+    }
+    return card;
+  });
 }

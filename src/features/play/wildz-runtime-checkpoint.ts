@@ -266,51 +266,59 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
   }
 }
 
-export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: {
+type CheckpointInput = {
   keyId: string;
   actorId: string;
   playState: PlayState;
-}, movement = false) {
+};
+
+export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: CheckpointInput, movement = false) {
+  return prepareWildzRuntimeRead(storage, input, movement)();
+}
+
+// Keep parsed bytes private. A large IDB read can release the main thread
+// between parsing and projection without changing the synchronous reader.
+export function prepareWildzRuntimeRead(storage: RuntimeStorage, input: CheckpointInput, movement: boolean) {
   const key = wildzRuntimeCheckpointKey(input.keyId, input.actorId);
   const serialized = storage.getItem(key);
-  if (!serialized) return input.playState;
-  try {
-    const checkpoint = parseWildsCheckpoint(serialized);
-    if (!checkpoint || checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA)
-      || checkpoint.keyId !== input.keyId
-      || checkpoint.actorId !== input.actorId
-      || typeof checkpoint.vaultRoot !== "string") {
-      storage.removeItem(key);
-      return input.playState;
-    }
-    const inventory = checkpoint.vaultRoot === vaultRoot(input.playState.inventory)
-      ? input.playState.inventory
-      : pendingInventoryFor(storage, {
-          keyId: input.keyId,
-          actorId: input.actorId,
-          vaultRoot: checkpoint.vaultRoot,
-          baseInventory: input.playState.inventory
-        }) ?? input.playState.inventory;
-    const admittedInventory = createAdmittedWildsInventory(inventory, input.actorId);
-    if (!admittedInventory) {
-      storage.removeItem(key);
-      return input.playState;
-    }
-    let restored = checkpoint.restore(admittedInventory);
-    if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
-    restored = retainClosedWildsCapture(restored, input.playState);
-    const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));
-    return {
-      ...retainWildsExploration(restored, input.playState),
-      inventory,
-      adventureConditions: reuseWildsTraversalConditionReferences(
-        restored.adventureConditions,
-        input.playState.adventureConditions,
-        traversalAssetIds
-      )
-    };
-  } catch {
+  const held = () => input.playState;
+  const invalid = () => {
     storage.removeItem(key);
     return input.playState;
-  }
+  };
+  if (!serialized) return held;
+  let checkpoint: ReturnType<typeof parseWildsCheckpoint>;
+  try {
+    checkpoint = parseWildsCheckpoint(serialized);
+  } catch { return invalid; }
+  if (!checkpoint || checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA)
+    || checkpoint.keyId !== input.keyId || checkpoint.actorId !== input.actorId
+    || typeof checkpoint.vaultRoot !== "string") return invalid;
+  return () => {
+    try {
+      const inventory = checkpoint.vaultRoot === vaultRoot(input.playState.inventory)
+        ? input.playState.inventory
+        : pendingInventoryFor(storage, {
+            keyId: input.keyId,
+            actorId: input.actorId,
+            vaultRoot: checkpoint.vaultRoot,
+            baseInventory: input.playState.inventory
+          }) ?? input.playState.inventory;
+      const admittedInventory = createAdmittedWildsInventory(inventory, input.actorId);
+      if (!admittedInventory) return invalid();
+      let restored = checkpoint.restore(admittedInventory);
+      if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
+      restored = retainClosedWildsCapture(restored, input.playState);
+      const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));
+      return {
+        ...retainWildsExploration(restored, input.playState),
+        inventory,
+        adventureConditions: reuseWildsTraversalConditionReferences(
+          restored.adventureConditions,
+          input.playState.adventureConditions,
+          traversalAssetIds
+        )
+      };
+    } catch { return invalid(); }
+  };
 }

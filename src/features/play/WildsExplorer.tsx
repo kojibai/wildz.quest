@@ -36,7 +36,7 @@ import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds
 import { createWildsExplorerLedgePose, prepareWildsExplorerLedgeHands, stowWildsExplorerLedgeEquipment, writeWildsExplorerLedgeHand, writeWildsExplorerLedgePose } from "./wilds-explorer-ledge-pose";
 import { wildsLandingCompression, type WildsLandingContact } from "./wilds-contact-motion";
 import { WILDS_CROUCH_EYE_DROP, type WildsPresenceMotion } from "./wilds-presence-motion";
-import { createWildsSleepingRigPlacement, sameWildsSleepSupport } from "./wilds-sleep-contact";
+import { createWildsSleepingRigPlacement, sameWildsSleepSupport, wildsSleepBank, type WildsSleepSupport, type WildsRestSurface, type WildsRestFit } from "./wilds-sleep-contact";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -51,7 +51,6 @@ import {
   writeWildsExplorerWingFlightPose
 } from "@/features/play/wilds-explorer-flight-pose";
 
-import type { WildsBedSleepPose } from "./wilds-construction-function";
 import { writeWildsJumpKick, createWildsExplorerJumpArms, sampleWildsHandPose, wildsHandReachAngles, writeWildsExplorerJumpArms, WILDS_FOREARM_LENGTH, WILDS_UPPER_ARM_LENGTH, type WildsHandAction, type WildsHandActionState } from "./wilds-player-actions";
 import { WILDS_JUMP_SPEED, type WildsVerticalTraversalState } from './wilds-vertical-traversal';
 import {WildsHeldCreationEquipmentMesh,type WildsHeldCreationEquipment} from './WildsHeldCreationEquipment';
@@ -350,7 +349,7 @@ export function WildsExplorer({
   running = false,
   crouched = false,
   presenceMotion,
-  sleepPose,
+  sleepPose: restPose,
   kaiUPulse,
   bodyReadiness = 100,
   aerialStateRef,
@@ -385,7 +384,7 @@ export function WildsExplorer({
   running?: boolean;
   crouched?: boolean;
   presenceMotion?: WildsPresenceMotion;
-  sleepPose?: WildsBedSleepPose;
+  sleepPose?: WildsSleepSupport;
   kaiUPulse?: number;
   bodyReadiness?: number;
   aerialStateRef?: MutableRefObject<WildsAerialTraversalState>;
@@ -401,7 +400,7 @@ export function WildsExplorer({
   aerialPalette?: Readonly<{ primary: string; accent: string; glow: string }>;
 }) {
   const readability = useWildsReadability();
-  const sleeping = Boolean(sleepPose);
+  const sleeping = Boolean(restPose);
   const breathClock = useRef({ kaiUPulse: kaiUPulse ?? 0, observedAt: 0 });
   useEffect(() => {
     breathClock.current.kaiUPulse = kaiUPulse ?? 0;
@@ -537,7 +536,8 @@ export function WildsExplorer({
   const reach=useRef(0);
   const handPoint = useMemo(() => new THREE.Vector3(), []);
   const placeSleepingRig = useRef<ReturnType<typeof createWildsSleepingRigPlacement> | null>(null);
-  const sleepContact = useRef<{ pose: WildsBedSleepPose; height: number } | null>(null);
+  const sleepTerrain = useRef<{ source: WildsSleepSupport; loam: (x:number,z:number) => number; pose: WildsRestSurface } | null>(null);
+  const sleepContact = useRef<{ pose: WildsRestSurface; height: number; fit: WildsRestFit; anatomy: typeof anatomy; look: typeof look } | null>(null);
 
   useLayoutEffect(() => {
     // The two spaces have separate coordinates. A crossing is not a long
@@ -714,6 +714,16 @@ export function WildsExplorer({
     const verticalVelocity = aerialStateRef?.current.verticalVelocity ?? 0;
     const breath = (playerBodyBreathExpansion(breathClock.current.kaiUPulse, Math.max(0, now - breathClock.current.observedAt)) - .5) * .036 * (1 + tiredness * .5) * readability.motionScale;
     const flightDrive = remote ? Number(moving) : load.flight;
+    // A restored sleeper can mount before the first ground patch. Refit
+    // once when those actual triangles arrive or the patch is replaced.
+    let sleepPose: WildsRestSurface | undefined = restPose;
+    const loamAtRest = restPose?.onTerrain && wildsFieldForScene(scene)?.visibleLoam;
+    if (loamAtRest && restPose?.onTerrain) {
+      if (sleepTerrain.current?.source !== restPose || sleepTerrain.current.loam !== loamAtRest) {
+        sleepTerrain.current = { source: restPose, loam: loamAtRest, pose: restPose.onTerrain(loamAtRest) };
+      }
+      sleepPose = sleepTerrain.current.pose;
+    } else if (sleepTerrain.current) sleepTerrain.current = null;
     const bodyPitch = sleepPose ? sleepPose.pitch : airborne
       ? aerialMode === "glide" ? -1.12 : THREE.MathUtils.lerp(verticalVelocity < -.2 ? -.32 : 0, -1.12, flightDrive)
       : 0;
@@ -746,6 +756,7 @@ export function WildsExplorer({
       if (facingRef) facingRef.current = facing.current;
     }
     writeWildsExplorerOrientation(root.current.rotation, sleepPose?.heading ?? facing.current, nextPitch, gather ? 1 - Math.exp(-22 * dt) : turnBlend);
+    if (sleepPose) root.current.rotateY(wildsSleepBank(sleepPose));
     root.current.position.x = sleepPose?.position[0] ?? 0;
     root.current.position.z = sleepPose?.position[2] ?? 0;
     root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : (load.bounce * .016 * (1 - effort) + runningRise - walkDrop) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
@@ -1120,10 +1131,10 @@ export function WildsExplorer({
       if (rightShoulder.current) rightShoulder.current.position.y += .052*wet*swim.rightArm.reach*(1-rightPose.weight);
     }
     if (sleeping) {
-      if (leftShoulder.current) leftShoulder.current.rotation.set(.03, 0, -.15);
-      if (rightShoulder.current) rightShoulder.current.rotation.set(.08, 0, .12);
-      if (leftElbow.current) leftElbow.current.rotation.x = .21;
-      if (rightElbow.current) rightElbow.current.rotation.x = .14;
+      if (leftShoulder.current) leftShoulder.current.rotation.set(-.154, 0, -.22);
+      if (rightShoulder.current) rightShoulder.current.rotation.set(-.145, 0, .18);
+      if (leftElbow.current) leftElbow.current.rotation.x = .095;
+      if (rightElbow.current) rightElbow.current.rotation.x = .085;
     } else {
       const relaxedSpread = grounded ? .076 + Math.abs(swing) * .045 : jumping ? jumpArms.spread : 0;
       if (leftShoulder.current) leftShoulder.current.rotation.z = -(relaxedSpread + swing * .08 * shoulderTravel + swim.leftArm.sweep * wet + .57 * slide) * (1 - leftPose.weight);
@@ -1270,7 +1281,7 @@ export function WildsExplorer({
         palm.rotation.set(Math.PI/2+.16-pose.pitch-pose.elbow-(side>0?.18*press:0),0,0);
       }
     }
-    if (hips.current && spine.current && leftKnee.current && rightKnee.current) {
+    if (!sleepPose && hips.current && spine.current && leftKnee.current && rightKnee.current) {
       writeWildsExplorerTrousers(trousers, hips.current, spine.current, leftKnee.current, rightKnee.current);
     }
     if (head.current && spine.current) {
@@ -1324,6 +1335,8 @@ export function WildsExplorer({
       satchel.current.visible = !sleeping;
     }
     if (scarf.current) {
+      // Let the shoulder wrap fall forward instead of lying under the back.
+      scarf.current.position.z = sleeping ? -.12 : .13;
       const wind = motion && !remote && !wet && !sleeping ? foliageWindForScene(scene) : undefined;
       const crosswind = wind ? wind.x * Math.cos(facing.current) - wind.y * Math.sin(facing.current) : 0;
       scarf.current.rotation.x = .18 + (Math.sin(elapsed * 5.5) * (moving ? .12 : .035) + load.drive * .06) * motion;
@@ -1354,12 +1367,31 @@ export function WildsExplorer({
       leftWing.current.rotation.x -= bankFlight * .7;
       rightWing.current.rotation.x += bankFlight * .7;
     }
-    if (sleepPose && !sameWildsSleepSupport(sleepContact.current?.pose, sleepPose)) {
-      const place = placeSleepingRig.current ??= createWildsSleepingRigPlacement();
-      const height = place(root.current, sleepPose);
-      sleepContact.current = { pose: sleepPose, height };
-      root.current.position.y = height;
-    } else if (!sleepPose) sleepContact.current = null;
+    if (sleepPose) {
+      let contact = sleepContact.current;
+      if (!contact || !sameWildsSleepSupport(contact.pose, sleepPose) || contact.pose.groundAt !== sleepPose.groundAt ||
+          contact.anatomy !== anatomy || contact.look !== look) {
+        if (hips.current && spine.current && leftKnee.current && rightKnee.current) {
+          writeWildsExplorerTrousers(trousers, hips.current, spine.current, leftKnee.current, rightKnee.current);
+        }
+        const place = placeSleepingRig.current ??= createWildsSleepingRigPlacement();
+        const fit = { back: 0, head: 0, leftHeel: 0, rightHeel: 0 };
+        const height = place(root.current, sleepPose, fit);
+        contact = sleepContact.current = { pose: sleepPose, height, fit, anatomy, look };
+      }
+      root.current.position.y = contact.height;
+      const { fit } = contact;
+      // Local +Z points into the support. Keep the waist skinned to the
+      // spine and lower the heels by rotating each leg from the hip.
+      if (spine.current) spine.current.position.z = fit.back;
+      if (head.current) head.current.position.z += fit.head;
+      if (hips.current && spine.current && leftKnee.current && rightKnee.current) {
+        const reach = WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN;
+        leftKnee.current.rotation.x = -Math.asin(fit.leftHeel / reach);
+        rightKnee.current.rotation.x = -Math.asin(fit.rightHeel / reach);
+        writeWildsExplorerTrousers(trousers, hips.current, spine.current, leftKnee.current, rightKnee.current);
+      }
+    } else if (sleepContact.current) sleepContact.current = null;
     // Read only active limbs, after IK, and only within the contact window.
     if (leftAction?.spar || rightAction?.spar) {
       const sample = (swing: WildsHandAction | null, end: THREE.Object3D | null) => {

@@ -1,3 +1,4 @@
+import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { createAdmittedWildsInventory } from "../play/admitted-inventory";
 import { prepareWildsIncomingInventory } from "../play/wilds-incoming-inventory";
 import { wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
@@ -458,6 +459,9 @@ export async function loadWildzRestoredOwnerState(input: {
       if (!remembered && inventory.length === record.playState.inventory.length) {
         await retainWildzInventoryMemory(input.database, input.session, inventory).catch(() => undefined);
       }
+      // On large cold starts, leave a frame between authenticating the
+      // ordered inventory and rebuilding every condition and growth row.
+      if (input.openingRead && inventory.length >= 2048) await yieldOpeningPaint();
       const stored = storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
       if (!stored) return null;
       const state = await withoutTransferredCards(input.database, input.session.actorId, stored.playState);

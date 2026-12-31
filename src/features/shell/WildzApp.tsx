@@ -993,7 +993,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const initialize = async () => {
       // Start the bundled renderer in parallel with local restore. The loader
       // already yields between renderer and campaign evaluation.
-      void campaign.load().catch(() => {
+      void campaign.load().then(async () => {
+        // Split the shared region genesis from both module evaluation and
+        // the player-specific terrain. Reuse the campaign's existing memo.
+        await yieldOpeningPaint();
+        if (active && !standaloneMarket) {
+          const { wildsWorldSourceGenesis } = await import(/* webpackMode: "eager" */ "../play/wilds-world-genesis");
+          wildsWorldSourceGenesis();
+        }
+      }).catch(() => {
         // The mounted component retries through its own loader.
       });
       const searchParams = new URLSearchParams(window.location.search);
@@ -1091,7 +1099,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (active) setIdentityError(cause instanceof Error ? cause.message : "Unable to prepare your Receiz ID.");
     });
     return () => { active = false; };
-  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore]);
+  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore, standaloneMarket]);
 
   const completeGenesis = useCallback(async (next: WildzCharacterGenesis) => {
     const current = continuityRef.current;

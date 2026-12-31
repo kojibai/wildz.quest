@@ -1,5 +1,4 @@
 import { WebGLRenderer, type WebGLRendererParameters } from 'three';
-import { yieldWildzForeground } from '../../lib/performance/wildz-foreground-yield';
 import { yieldOpeningPaint } from './schedule-after-paint';
 
 // Fiber also accepts an offscreen event target. Both game surfaces use DOM canvases.
@@ -57,17 +56,15 @@ export function createWorldRenderer(options: Options) {
   const canvas = options.canvas;
   const pending = !options.logarithmicDepthBuffer && typeof HTMLCanvasElement !== "undefined" &&
     canvas instanceof HTMLCanvasElement && canvas.isConnected && canvas.ownerDocument.visibilityState === "visible"
-    ? yieldOpeningPaint().then(async () => {
+    ? yieldOpeningPaint(undefined, "entry").then(async () => {
       if (!canvas.isConnected) throw new DOMException("Canvas unmounted", "AbortError");
       const started = performance.now();
       const renderer = await construct(options);
       // Driver initialization and Fiber configuration can each fit a frame
       // while their sum cannot. Share the same live renderer across the gap.
       const elapsed = performance.now() - started;
-      if (elapsed >= 9) {
-        // A complete frame of driver work needs a paint. Shorter calls
-        // can release input and resume without reserving another vsync.
-        await (elapsed >= 1000 / 60 ? yieldOpeningPaint() : yieldWildzForeground());
+      if (elapsed >= 6) {
+        await yieldOpeningPaint();
         if (!canvas.isConnected) {
           renderer.dispose();
           throw new DOMException("Canvas unmounted", "AbortError");

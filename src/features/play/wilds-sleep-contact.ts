@@ -3,6 +3,16 @@ import type { WildsClimbingLandmark } from "./wilds-climbing-landmarks";
 import type { WildsBedSleepPose } from "./wilds-construction-function";
 
 const BODY_LENGTH = 1.45;
+type Loam = (x: number, z: number) => number;
+export type WildsRestSurface = WildsBedSleepPose & { groundAt?: Loam };
+export type WildsSleepSupport = WildsRestSurface & { onTerrain?: (loam: Loam) => WildsRestSurface };
+
+// After pitch, the sleeper's local Y runs from feet to head. Rotate about
+// this axis to put both shoulders on the cross-slope without changing yaw.
+export function wildsSleepBank(pose: WildsBedSleepPose) {
+  const cross = (pose.slopeX ?? 0) * Math.cos(pose.heading) - (pose.slopeZ ?? 0) * Math.sin(pose.heading);
+  return Math.atan(cross * Math.sin(pose.pitch));
+}
 
 export function sameWildsSleepSupport(prior: WildsBedSleepPose | undefined, next: WildsBedSleepPose) {
   return prior === next || Boolean(prior && prior.heading === next.heading && prior.pitch === next.pitch
@@ -28,8 +38,8 @@ export function wildsSummitRestCenter(sites: readonly WildsClimbingLandmark[] | 
 /** Fit shoulders as well as both ends. A drop beyond the lip is never
  * a support plane. Only search other orientations on uneven ground. */
 export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => number,
-  summit?: ReturnType<typeof wildsSummitRestCenter>): WildsBedSleepPose {
-  let best: WildsBedSleepPose | undefined, score = Infinity;
+  summit?: ReturnType<typeof wildsSummitRestCenter>): WildsRestSurface {
+  let best: WildsRestSurface | undefined, score = Infinity;
   const fit = (cx:number, cz:number, ux:number, uz:number, run=BODY_LENGTH/2) => {
     const x = cx + ux * BODY_LENGTH / 2, z = cz + uz * BODY_LENGTH / 2;
     const sample = (t:number, side:number) => groundAt(x - t * ux - side * uz, z - t * uz + side * ux);
@@ -38,19 +48,21 @@ export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => 
     const mid=BODY_LENGTH/2;
     const toe = sample(mid-run,0), head = sample(mid+run,0);
     const slope = Math.max(-.32, Math.min(.32, (toe - head) / (2*run)));
+    const cross = summit ? 0 : Math.max(-.32, Math.min(.32, (sample(mid,.21) - sample(mid,-.21)) / .42));
     let high = -Infinity, low = Infinity;
     for (const t of [mid-run,mid-run*.5,mid,mid+run*.5,mid+run]) for (const side of [-.21,0,.21]) {
-      const height = sample(t,side) + slope * t;
+      const height = sample(t,side) + slope * t - cross * side;
       high = Math.max(high,height);
       low = Math.min(low,height);
     }
     // Prefer a continuous patch at the standing height. Never lower the
     // explorer into the rock when both ends hang over opposite drops.
-    high = Math.max(high, (x * ux + z * uz) * slope);
+    const slopeX = slope * ux - cross * uz, slopeZ = slope * uz + cross * ux;
+    high = Math.max(high, groundAt(0,0) + x * slopeX + z * slopeZ);
     const cost = high - low + Math.abs(slope) * .1 + Math.hypot(cx,cz) * .03;
     if (cost >= score) return;
     score = cost;
-    best = { position:[x,high,z], surfaceY:high, slopeX:slope*ux, slopeZ:slope*uz,
+    best = { groundAt, position:[x,high,z], surfaceY:high, slopeX, slopeZ,
       heading:Math.atan2(-ux,-uz), pitch:Math.PI / 2 + Math.atan(slope) };
   };
   if (summit) {
@@ -66,28 +78,59 @@ export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => 
   return best!;
 }
 
-/** Run once for a changed pose. Support uses the visible rig's actual vertices
- * in its parent space so hair, body scale and floor/bed slopes share contact. */
+export type WildsRestFit = {
+  back: number; head: number; leftHeel: number; rightHeel: number;
+};
+
+/** Measure only on entry or a change of support or outfit. Probe the rendered
+ * surface at the lowest point of each load-bearing part. A cuff, long hair or
+ * carried tool must never become a prop under the whole character. */
 export function createWildsSleepingRigPlacement() {
   const inverse = new Matrix4(), transform = new Matrix4(), vertex = new Vector3();
-  return (root: Group, pose: WildsBedSleepPose) => {
+  return (root: Group, pose: WildsRestSurface, fit?: WildsRestFit) => {
     const surfaceY = pose.surfaceY ?? pose.position[1];
     const slope = pose.slopeX ?? 0, slopeZ = pose.slopeZ ?? 0;
-    root.updateWorldMatrix(true, true);
+    root.updateWorldMatrix(true, false);
+    root.updateMatrixWorld(true);
     if (root.parent) inverse.copy(root.parent.matrixWorld).invert();
     else inverse.identity();
-    let lowest = Infinity;
+    let lowest = Infinity, pelvis = Infinity, back = Infinity, head = Infinity;
+    let left = Infinity, right = Infinity;
     root.traverseVisible(object => {
       const mesh = object as Mesh;
       if (!mesh.isMesh || object.userData.sleepCue) return;
       const positions = mesh.geometry?.getAttribute("position");
       if (!positions) return;
+      const parent = mesh.parent?.name;
       transform.multiplyMatrices(inverse, mesh.matrixWorld);
+      let gap = Infinity, x = 0, z = 0;
       for (let index = 0; index < positions.count; index++) {
-        vertex.fromBufferAttribute(positions, index).applyMatrix4(transform);
-        lowest = Math.min(lowest, vertex.y - (surfaceY + (vertex.x - pose.position[0]) * slope + (vertex.z - pose.position[2]) * slopeZ));
+        mesh.getVertexPosition(index, vertex).applyMatrix4(transform);
+        const offset = vertex.y - surfaceY - (vertex.x - pose.position[0]) * slope - (vertex.z - pose.position[2]) * slopeZ;
+        if (offset < gap) { gap = offset; x = vertex.x; z = vertex.z; }
       }
+      if (pose.groundAt) {
+        const plane = surfaceY + (x - pose.position[0]) * slope + (z - pose.position[2]) * slopeZ;
+        const actual = pose.groundAt(x, z);
+        // A boot beyond a summit lip must not pull the leg down a cliff.
+        if (Math.abs(plane - actual) < .2) gap += plane - actual;
+      }
+      lowest = Math.min(lowest, gap);
+      if (parent === "hips") pelvis = Math.min(pelvis, gap);
+      if (parent === "spine" && !mesh.name) back = Math.min(back, gap);
+      if (parent === "head") head = Math.min(head, gap);
+      if (parent === "leftBoot") left = Math.min(left, gap);
+      if (parent === "rightBoot") right = Math.min(right, gap);
     });
-    return Number.isFinite(lowest) ? root.position.y - lowest + .002 : surfaceY;
+    if (!Number.isFinite(lowest)) return surfaceY;
+    if (!fit || !Number.isFinite(pelvis)) return root.position.y - lowest + .002;
+    const scale = root.scale.z * Math.hypot(1, slope, slopeZ);
+    const settle = (gap: number, limit: number) => Number.isFinite(gap)
+      ? Math.max(-limit, Math.min(limit, (gap - pelvis) / scale)) : 0;
+    fit.back = settle(back, .065);
+    fit.head = settle(head, .105);
+    fit.leftHeel = settle(left, .14);
+    fit.rightHeel = settle(right, .14);
+    return root.position.y - pelvis + .001;
   };
 }

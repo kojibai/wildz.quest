@@ -1,0 +1,7 @@
+build,terrain,hips_mm,spine_mm,rearHair_mm,leftBoot_mm,rightBoot_mm,leftShin_mm,rightShin_mm,leftHand_mm,rightHand_mm
+reference,hay,127.2,112.4,88.8,178,136.2,212.3,170.5,337.4,228.2
+reference,stone,106.7,50.6,58,120.8,136.3,155.6,171.1,229.1,279.3
+reference,wood,77.6,20.3,29.7,90,117.1,126.2,153.3,192.9,274.8
+updated,hay,1,0.1,1,1,1,42.1,42,0.8,1.6
+updated,stone,0.9,0.2,1,1.1,1,41.4,41.3,2.6,3.3
+updated,wood,1,0.2,1,1,1,43.3,43.3,1.8,3

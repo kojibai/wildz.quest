@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ownerPages, receiveOwnerPages } from "../src/lib/storage/wildz-owner-pages";
+import { parsePinnedProofPage, takeOpeningCardText } from "../src/features/play/immutable-proof-data";
+import { ownerPages, receiveOwnerPages, takeOpeningTable } from "../src/lib/storage/wildz-owner-pages";
 import { readOpeningOwner } from "../src/lib/storage/wildz-opening-owner";
 import { prepareOpeningCards } from "../src/features/identity/wildz-inventory-memory";
 import { isAdmittedWildsCard } from "../src/features/play/admitted-inventory";
@@ -117,5 +118,54 @@ test("plain pages arrive deeply pinned, native-only values arrive unchanged", ()
     const read = receiveOwnerPages(() => {});
     for (const frame of frames.slice(0, -1)) read(frame);
     assert.deepEqual(read(frames.at(-1)!)?.value, input);
+  }
+});
+
+test("opening wire text is tied to the immutable parsed card and consumed once", () => {
+  const original = [{ name: "Éclair 🌿", carried: ["木".repeat(34000)] }, { id: "separate" }];
+  const texts = original.map(card => JSON.stringify(card));
+  const cards = parsePinnedProofPage(texts) as typeof original;
+  assert.deepEqual(cards, original);
+  assert.throws(() => cards[0]!.carried!.push("new"));
+  assert.equal(takeOpeningCardText(original[0]!), undefined);
+  assert.equal(takeOpeningCardText(cards[1]!), texts[1]);
+  assert.equal(takeOpeningCardText(cards[0]!), texts[0]);
+  assert.equal(takeOpeningCardText(cards[0]!), undefined);
+  assert.throws(() => parsePinnedProofPage(["{"]));
+  assert.throws(() => parsePinnedProofPage([{} as string]));
+});
+
+test("only complete private JSON condition tables can skip one duplicate copy", () => {
+  const frames = pages(source);
+  const header = frames[0]!;
+  assert.ok(header.kind === "start");
+  const receive = receiveOwnerPages(() => {});
+  receive(header);
+  const initial = header.value.playState as typeof source.playState;
+  initial.adventureConditions.added = { fatigue: 100 };
+  for (const frame of frames.slice(1, -1)) receive(frame);
+  const result = receive(frames.at(-1)!)?.value as typeof source;
+  assert.deepEqual(result, source);
+  assert.equal(takeOpeningTable(initial.adventureConditions), false);
+  assert.equal(takeOpeningTable(result.playState.adventureConditions), true);
+  assert.equal(takeOpeningTable(result.playState.adventureConditions), false);
+  assert.throws(() => receiveOwnerPages(() => {})(header), /wildz_owner_read_incomplete/);
+  const native = pages({ ...source, playState: { ...source.playState, adventureConditions: { row: new Uint8Array([1]) } } });
+  const consume = receiveOwnerPages(() => {});
+  for (const frame of native.slice(0, -1)) consume(frame);
+  const next = consume(native.at(-1)!)?.value as typeof source;
+  assert.equal(takeOpeningTable(next.playState.adventureConditions), false);
+});
+
+test("the opening reader keeps complete growth across pages and preserves absent legacy growth", () => {
+  const livingProgress = Object.fromEntries(Array.from({ length: 513 }, (_, i) => ["asset" + i, { eventIds: ["growth" + i] }]));
+  const full = { ...source, playState: { ...source.playState, livingProgress } };
+  for (const value of [full, source]) {
+    const receive = receiveOwnerPages(() => {});
+    const frames = pages(value);
+    for (const frame of frames.slice(0, -1)) receive(frame);
+    const result = receive(frames.at(-1)!)?.value as typeof full;
+    assert.deepEqual(result, value);
+    if (value === full) assert.equal(takeOpeningTable(result.playState.livingProgress), true);
   }
 });

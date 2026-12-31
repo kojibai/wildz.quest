@@ -410,3 +410,33 @@ test("a suspended page still uses the durable fallback when local storage is ful
   assert.deepEqual(restored.player, moved.player);
   assert.deepEqual(restored.explorationAtlas, moved.explorationAtlas);
 });
+
+test("a release during the paint after movement parsing discards the in-flight projection", async () => {
+  const f = fixture();
+  const owner = { ...scope, restoreEpoch: 1, durableOwner: true, playState: ownerWithVisit(912) };
+  const active = f.store();
+  await active.retainDurableAtlas(owner);
+  const next = active.prepare({ ...owner, playState: { ...owner.playState, player: { x: 2, z: 3 } } });
+  await next.commit(JSON.stringify(next.checkpoint));
+  const reader = f.store();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let clock = 0, frames = 0;
+  const now = test.mock.method(performance, "now", () => clock += 8);
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    document: { visibilityState: "visible" }, setTimeout, clearTimeout,
+    requestAnimationFrame(callback: FrameRequestCallback) {
+      frames++;
+      queueMicrotask(() => { reader.release(scope); callback(clock); });
+      return 1;
+    }, cancelAnimationFrame() {}
+  } });
+  try {
+    assert.equal(await reader.read(owner), owner.playState);
+    assert.equal(frames, 1);
+  } finally {
+    now.mock.restore();
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+  assert.deepEqual((await f.store().read(owner)).player, { x: 2, z: 3 });
+});

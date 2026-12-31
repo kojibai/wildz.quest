@@ -1,3 +1,4 @@
+import { yieldOpeningPaint } from "./schedule-after-paint";
 import type { WildzContinuityDatabase } from "@/lib/storage/wildz-indexed-db";
 import type { PlayState } from "./game-state";
 import {
@@ -6,7 +7,7 @@ import {
 } from "./wilds-exploration-atlas";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "./wilds-play-state-source";
 import {
-  WILDZ_RUNTIME_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, readWildzRuntimeCheckpoint,
+  WILDZ_RUNTIME_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, prepareWildzRuntimeRead, readWildzRuntimeCheckpoint,
   wildzRuntimeCheckpointKey, writePreparedWildzRuntimeCheckpoint
 } from "./wildz-runtime-checkpoint";
 
@@ -110,10 +111,10 @@ export function createWildzRuntimeCheckpointStore(options: {
     });
   }
 
-  function readSerialized(serialized: string, input: Input, movement: boolean) {
+  function prepareSerialized(serialized: string, input: Input, movement: boolean) {
     const key = keyFor(input);
     let invalid = false;
-    const state = readWildzRuntimeCheckpoint({
+    const consume = prepareWildzRuntimeRead({
       getItem(readKey) {
         if (readKey === key) return serialized;
         try { return options.getStorage().getItem(readKey); } catch { return null; }
@@ -121,7 +122,10 @@ export function createWildzRuntimeCheckpointStore(options: {
       setItem() {},
       removeItem(removedKey) { if (removedKey === key) invalid = true; }
     }, input, movement);
-    return invalid ? null : state;
+    return () => {
+      const state = consume();
+      return invalid ? null : state;
+    };
   }
 
   async function readLegacy(input: Input, record: LegacyRecord | null) {
@@ -129,7 +133,7 @@ export function createWildzRuntimeCheckpointStore(options: {
     let local = input.playState;
     try { local = readWildzRuntimeCheckpoint(options.getStorage(), input); } catch { /* Try IDB. */ }
     if (record?.schema !== fallbackSchema || typeof record.serialized !== "string") return local;
-    const fallback = readSerialized(record.serialized, input, false);
+    const fallback = prepareSerialized(record.serialized, input, false)();
     if (!fallback) {
       await options.database.transaction(["meta"], "readwrite", async tx => {
         const latest = await tx.get<typeof record>("meta", key);
@@ -286,23 +290,34 @@ export function createWildzRuntimeCheckpointStore(options: {
       const atlas = matchingBase(saved.record, saved.id, input);
       if (!atlas) return legacy;
       const base: Base = { id: saved.id, atlas, epoch: input.restoreEpoch, lastMovement: saved.head?.id };
-      bases.set(key, base);
       let state = legacy;
-      function recover(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
+      function prepareRecovery(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
         const held = delta ? { ...state, explorationAtlas: mergeWildsExplorationAtlases(state.explorationAtlas, delta) } : state;
-        const restored = readSerialized(serialized, { ...input, playState: held }, true);
-        if (!restored) return false;
-        state = prefer ? selectMovement(state, restored) : selectMovement(restored, state);
-        return true;
+        const consume = prepareSerialized(serialized, { ...input, playState: held }, true);
+        return () => {
+          const restored = consume();
+          if (!restored) return false;
+          state = prefer ? selectMovement(state, restored) : selectMovement(restored, state);
+          return true;
+        };
       }
-      if (saved.move && saved.head) recover(saved.move, saved.delta, true);
+      if (saved.move && saved.head) {
+        const started = performance.now();
+        const apply = prepareRecovery(saved.move, saved.delta, true);
+        if (performance.now() - started >= 4) {
+          await yieldOpeningPaint();
+          if (generation(key) !== fence) return input.playState;
+        }
+        apply();
+      }
+      bases.set(key, base);
       const recovered = new Set<string>();
       for (const exitKey of exitKeys(exitPrefix(key) + saved.id + ":")) {
         try {
           const raw = options.getStorage().getItem(exitKey);
           if (raw) {
             const exit: Exit = JSON.parse(raw);
-            if (recover(exit.serialized, exit.delta, exit.after === (saved.head?.id ?? null))) recovered.add(exitKey);
+            if (prepareRecovery(exit.serialized, exit.delta, exit.after === (saved.head?.id ?? null))()) recovered.add(exitKey);
           }
         } catch { /* A malformed exit cannot erase an atomic IDB movement. */ }
       }

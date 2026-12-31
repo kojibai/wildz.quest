@@ -1,0 +1,7 @@
+cards,first,build,mode,draws,seconds,estimated_misses,misses_including_touch,p99_ms,max_ms,over50,peak_mib,retained_mib,controls_ms,touch_ms,launch_misses,textures,buffers,programs
+5000,reference,reference,new,724,12.07,1,1,17.72,39.65,0,96.37,39.51,693,8,1,35,542,66
+5000,reference,reference,cold,604,10.06,0,0,22.96,25.78,0,201.46,83.08,1158,9,2,34,382,62
+5000,reference,reference,offline,367,6.11,0,0,23.66,25.19,0,151.81,88.72,984,5,1,34,364,62
+5000,reference,updated,new,728,12.1,0,0,17.78,21.14,0,91.45,39.86,643,8,0,36,546,65
+5000,reference,updated,cold,723,12.04,0,0,23.85,28.15,0,200.27,83.41,1099,9,0,34,382,62
+5000,reference,updated,offline,364,6.06,0,0,23.52,24.73,0,217.2,88.34,857,5,0,34,368,61

@@ -1,3 +1,4 @@
+import { takeOpeningTable } from "../../lib/storage/wildz-owner-pages";
 import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
 import { sameOrigin, carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
 import { creationFrameOffset, offsetCreationProjection } from "./creation/frame";
@@ -606,9 +607,25 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     && Array.from(state.inventory).every(isAdmittedWildsCard) ? state.inventory : undefined;
   // The atlas reader validates raw rows and retains its own immutable result.
   // Routing the original rows there avoids a full JSON copy on cold reopen.
+  const progress = takeOpeningTable(state.livingProgress);
+  const adventure = takeOpeningTable(state.adventureConditions);
+  const hearttree = takeOpeningTable(state.hearttreeConditions);
+  const serialized = serializePlayState({ ...state, inventory: admitted || sourceCards ? [] : state.inventory,
+    livingProgress: progress ? {} : state.livingProgress,
+    adventureConditions: adventure ? {} : state.adventureConditions,
+    hearttreeConditions: hearttree ? {} : state.hearttreeConditions,
+    explorationAtlas: initialPlayState.explorationAtlas });
+  // Worker pages were JSON-decoded directly into private rows. Keep that
+  // copy, then run the same migration, condition checks and receipt replay.
+  let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
+  if (progress || adventure || hearttree) {
+    source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
+    if (progress) source.state.livingProgress = state.livingProgress;
+    if (adventure) source.state.adventureConditions = state.adventureConditions;
+    if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
+  }
   return restorePlayStateSource(
-    serializePlayState({ ...state, inventory: admitted || sourceCards ? [] : state.inventory,
-      explorationAtlas: initialPlayState.explorationAtlas }),
+    source,
     ownerReceizId,
     admitted ?? undefined,
     sourceCards,
@@ -846,25 +863,33 @@ function restorePlayStateSource(
     const pendingIds = (Array.isArray(saved.pendingSyncAssetIds) && saved.pendingSyncAssetIds.length)
       || (Array.isArray(saved.pendingTravelGrowthEvents) && saved.pendingTravelGrowthEvents.length)
       ? new Set(migratedInventory.map(asset => asset.id)) : null;
-    const adventureConditions: Record<string, AdventureCardCondition> = Object.fromEntries(migratedInventory.map((asset) => {
+    const adventureConditions: Record<string, AdventureCardCondition> = {};
+    const hearttreeConditions: Record<string, HearttreeCardCondition> = {};
+    // The projector validates the adventure row. Use that validation once,
+    // then reproject only the rows affected by verified receipt consequences.
+    function restoreCondition(asset: PortableCardAsset) {
       const originalId = originalAssetIds?.get(asset.id) ?? asset.id;
       if (isLivingCardAsset(asset) && asset.manifest.history) {
         const sealed = currentCreatureHistoryProjection(asset).condition;
+        if (sealed.assetId === asset.id) {
+          hearttreeConditions[asset.id] = adventureConditionToHearttree(sealed);
+          return {
+            ...sealed,
+            injuries: [...sealed.injuries],
+            xp: { ...sealed.xp },
+            mastery: { ...sealed.mastery },
+            upgradeIds: [...sealed.upgradeIds],
+            receiptDigests: [...sealed.receiptDigests]
+          };
+        }
         validateAdventureCondition(sealed);
-        if (sealed.assetId === asset.id) return [asset.id, {
-          ...sealed,
-          injuries: [...sealed.injuries],
-          xp: { ...sealed.xp },
-          mastery: { ...sealed.mastery },
-          upgradeIds: [...sealed.upgradeIds],
-          receiptDigests: [...sealed.receiptDigests]
-        }];
       }
       const shared = saved.adventureConditions?.[asset.id] ?? saved.adventureConditions?.[originalId];
       if (shared) {
         try {
-          validateAdventureCondition(shared);
-          return [asset.id, { ...shared, assetId: asset.id, injuries: [...shared.injuries], xp: { ...shared.xp }, mastery: { ...shared.mastery }, upgradeIds: [...shared.upgradeIds], receiptDigests: [...shared.receiptDigests] }];
+          const projected = adventureConditionToHearttree(shared);
+          hearttreeConditions[asset.id] = projected.assetId === asset.id ? projected : { ...projected, assetId: asset.id };
+          return { ...shared, assetId: asset.id, injuries: [...shared.injuries], xp: { ...shared.xp }, mastery: { ...shared.mastery }, upgradeIds: [...shared.upgradeIds], receiptDigests: [...shared.receiptDigests] };
         } catch {
           // Invalid local projections fall through to the legacy Hearttree projection.
         }
@@ -874,30 +899,38 @@ function restorePlayStateSource(
         try {
           const remapped = { ...legacy, assetId: asset.id };
           projectHearttreeCard(asset, remapped);
-          return [asset.id, hearttreeConditionToAdventure(remapped)];
+          return hearttreeConditionToAdventure(remapped);
         } catch {
           // Invalid local projections fall back to an alive baseline; verified receipts impose death below.
         }
       }
-      return [asset.id, emptyAdventureCondition(asset.id)];
-    }));
+      return emptyAdventureCondition(asset.id);
+    }
+    for (const asset of migratedInventory) {
+      if (asset.id === "__proto__") {
+        for (const table of [adventureConditions, hearttreeConditions]) {
+          Object.defineProperty(table, asset.id, { writable: true, configurable: true, enumerable: true });
+        }
+      }
+      const condition = restoreCondition(asset);
+      adventureConditions[asset.id] = condition;
+      if (!Object.hasOwn(hearttreeConditions, asset.id) || !hearttreeConditions[asset.id]) hearttreeConditions[asset.id] = adventureConditionToHearttree(condition);
+    }
     for (const receipt of restoredHearttreeReceipts) {
       for (const [assetId, consequence] of Object.entries(receipt.consequences.cards)) {
+        if (!Object.hasOwn(adventureConditions, assetId)) continue;
         const condition = adventureConditions[assetId];
-        if (condition && consequence.lifeAfter === "dead") adventureConditions[assetId] = {
-          ...condition,
-          life: "dead",
-          retiredAt: condition.retiredAt ?? receipt.createdAt,
-          retirementCauseEventId: condition.retirementCauseEventId ?? `hearttree:${receipt.definition.id}:${receipt.digest}`,
-          receiptDigests: [...new Set([...condition.receiptDigests, receipt.digest])].slice(-512)
-        };
+        if (condition && consequence.lifeAfter === "dead") {
+          adventureConditions[assetId] = {
+            ...condition,
+            life: "dead",
+            retiredAt: condition.retiredAt ?? receipt.createdAt,
+            retirementCauseEventId: condition.retirementCauseEventId ?? `hearttree:${receipt.definition.id}:${receipt.digest}`,
+            receiptDigests: [...new Set([...condition.receiptDigests, receipt.digest])].slice(-512)
+          };
+          hearttreeConditions[assetId] = adventureConditionToHearttree(adventureConditions[assetId]!);
+        }
       }
-    }
-    // Project after receipt consequences. Reuse the admitted order instead of
-    // allocating two more arrays of key/value pairs for the whole Vault.
-    const hearttreeConditions: Record<string, HearttreeCardCondition> = {};
-    for (const { id } of migratedInventory) {
-      hearttreeConditions[id] = adventureConditionToHearttree(adventureConditions[id]!);
     }
     const civicProjection = projectWildsCivicHistory(Array.isArray(saved.civicEvents) ? saved.civicEvents.slice(-2_048) : []);
     const ecologyProjection = projectWildsEcologyHistory(Array.isArray(saved.ecologyEvents) ? saved.ecologyEvents.slice(-2_048) : []);

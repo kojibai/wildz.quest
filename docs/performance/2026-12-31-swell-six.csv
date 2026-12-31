@@ -1,0 +1,13 @@
+cards,build,mode,controls_ms,movement_ms,touch_ms,median_tick_ms,estimated_misses,max_callback_ms,over50,after_controls
+1000,reference,new,805,863,8,16.665,4,47.04,0,2
+1000,reference,cold,750,810,10,16.665,3,45.11,0,0
+1000,reference,offline,554,613,6,16.665,0,31.065,0,0
+1000,updated,new,670,726,7,16.665,1,43.545,0,0
+1000,updated,cold,706,750,10,16.665,0,40.35,0,0
+1000,updated,offline,586,657,8,16.665,1,39.085,0,0
+5000,reference,new,680,730,7,16.665,0,41.465,0,0
+5000,reference,cold,1165,1229,10,16.665,3,48.815,0,0
+5000,reference,offline,948,980,6,16.665,1,49.75,0,0
+5000,updated,new,668,720,9,16.665,1,46.765,0,1
+5000,updated,cold,1226,1299,11,16.665,3,59.41,1,3
+5000,updated,offline,832,864,7,16.665,0,30.475,0,0

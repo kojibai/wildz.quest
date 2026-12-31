@@ -958,10 +958,13 @@ function WildsScene({
     if (state.playerBreaths?.mode !== "sleep" || swimming || aerialStateRef.current.mode !== "ground") return undefined;
     const { x, z } = state.player;
     const naturalGround = siteSpace.spaceId === "wildz.space.outer.v1" && Math.abs(activeFloorY - outdoorFloorY) < .05;
-    return projectWildsGroundSleepPose((dx, dz) => {
-      if (!naturalGround) return 0;
-      return outdoorSurfaceAt(x + dx, z + dz) - activeFloorY;
-    }, naturalGround ? wildsSummitRestCenter(siteRuntime.physical.climbingLandmarks, x, activeFloorY, z) : undefined);
+    if (!naturalGround) return projectWildsGroundSleepPose(() => 0);
+    const summit = wildsSummitRestCenter(siteRuntime.physical.climbingLandmarks, x, activeFloorY, z);
+    const fit = (loam?: (x: number, z: number) => number) => projectWildsGroundSleepPose((dx, dz) => {
+      const y = outdoorSurfaceAt(x + dx, z + dz, loam, activeFloorY);
+      return (Number.isFinite(y) ? y : outdoorSurfaceAt(x + dx, z + dz)) - activeFloorY;
+    }, summit);
+    return { ...fit(), onTerrain: fit };
   }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, outdoorSurfaceAt, siteRuntime, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
   // The sleeper lies across the surface, offset from the standing anchor.
