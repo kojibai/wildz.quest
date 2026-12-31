@@ -1,4 +1,5 @@
 "use client";
+import { passkeyButtonEnabled, recoverAppIdentity } from "../../lib/receiz/app-identity-recovery";
 import { useGalleryCards } from "./use-gallery-cards";
 import { WildzPrintGallery } from "./WildzPrintGallery";
 import { friendlyWildzRestoreError } from "../identity/wildz-restore";
@@ -339,6 +340,18 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
       </> : null}
     </section>
     {editable ? <section className="wildz-profile-proof-actions" aria-label="Receiz identity controls">
+      {passkeyButtonEnabled && onAuthenticateIdentitySeal &&
+        <button type="button" disabled={identityAuthenticating || identitySealSaving}
+          onClick={async () => {
+            setRestore({phase: "working", message: "Opening Receiz ID…"});
+            try {
+              const original = await recoverAppIdentity();
+              await onAuthenticateIdentitySeal(original);
+              setRestore({phase: "success", message: "Welcome back. Your Vault is open."});
+            } catch {
+              setRestore({phase: "error", message: "Couldn’t open that Receiz ID. You can still choose your original file."});
+            }
+          }}>Use a Receiz passkey</button>}
       <input
         accept="image/png,image/jpeg,image/webp,.receizbundle,application/vnd.receiz.bundle+json,application/json,application/octet-stream"
         className="wilds-import-input"
