@@ -2,7 +2,7 @@
 
 import type { ReceizKeyFile } from "@receiz/sdk";
 import { createRetainedPortableVaultWriter } from "../../features/play/portable-vault-png";
-import { verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
+import { admitWorkerCards, restoreWorkerInventory } from "../performance/wildz-worker-inventory";
 import { createVaultWorkerDeltaReader, type VaultWorkerDelta } from "./wildz-vault-worker-state";
 import type { createWildsPlayerVault, WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import {createWorkerWorkQueue} from "../../features/play/worker-work-queue";
@@ -28,8 +28,12 @@ workerScope.addEventListener("message", (event: MessageEvent<ExportWorkerRequest
   const input = event.data;
   void enqueue(async () => {
     try {
-      for (const card of input.delta.cards?.changed ?? []) {
-        if (!verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
+      const cards = input.delta.cards;
+      if (cards) {
+        if (cards.changed.length === cards.order.length) {
+          await restoreWorkerInventory({keyId:input.keyFile.keyId, actorId:input.player.playerId},cards.changed);
+        }
+        admitWorkerCards(cards.changed, "wilds_vault_cards_invalid");
       }
       const playState = applyDelta(input.delta);
       const raw = { ...input.player, playState };

@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import {isWildzPng} from "./wildz-png-envelope";
 import {parseReceizPortableAssetDocument, receizBase64UrlDecode, serializeReceizPortableAssetDocument} from "@receiz/sdk";
 import type {
@@ -39,10 +40,6 @@ export type WildzAdmittedArtifact = Readonly<{
   ownershipWitness?: WildzOwnershipWitness | null;
 }>;
 
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.slice().buffer;
-}
-
 /** The sealed payload can be the SDK's ownership document. Its inner media
  * stays immutable across claims while the enclosing document gains the append. */
 export async function readWildzPortableOwnershipDocument(bytes: Uint8Array) {
@@ -72,7 +69,7 @@ export function readWildzPortableCardMedia(document: Awaited<ReturnType<typeof p
 }
 
 export async function sha256WildzArtifactBytes(bytes: Uint8Array) {
-  const result = new Uint8Array(await crypto.subtle.digest("SHA-256", strictArrayBuffer(bytes)));
+  const result = new Uint8Array(await crypto.subtle.digest("SHA-256", nativeSnapshotBytes(bytes)));
   return Array.from(result, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

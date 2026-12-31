@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import { pngCrc32 as crc32 } from "../png-crc32";
 import { deriveKaiKlokMoment } from "../../features/play/kai-klok-moment";
 import {
@@ -47,12 +48,6 @@ function roundedRectPath(
   context.lineTo(x, y + r);
   context.quadraticCurveTo(x, y, x + r, y);
   context.closePath();
-}
-
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
 }
 
 function concatBytes(parts: readonly Uint8Array[]) {
@@ -121,7 +116,7 @@ async function renderPortableSealArtwork() {
   }
 
   const compressed = new Uint8Array(await new Response(
-    new Blob([strictArrayBuffer(pixels)]).stream().pipeThrough(new CompressionStream("deflate"))
+    new Blob([nativeSnapshotBytes(pixels)]).stream().pipeThrough(new CompressionStream("deflate"))
   ).arrayBuffer());
   const header = new Uint8Array(13);
   header.set(uint32Bytes(SEAL_SIZE), 0);

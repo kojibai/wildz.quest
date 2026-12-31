@@ -738,3 +738,40 @@ test('retained creations survive compact travel, cold recovery and edited rows w
   const replaced = store.prepare({ ...scope, restoreEpoch: 3, playState: moved });
   assert.equal(replaced.checkpoint.playState.ownedWorldAdditions.creations![id], owned.creations![id]);
 });
+
+test('durable walking saves transfer held building histories once, return no duplicates and reopen offline', async () => {
+  const { createOwnerBoundInitialPlayState } = await import('../src/features/play/game-state');
+  const { createWildzDurableSaveProcessor } = await import('../src/lib/performance/wildz-durable-save-projection');
+  const { createWildzDurablePlayStateSaver } = await import('../src/lib/performance/wildz-durable-save');
+  const { loadWildzRestoredOwnerState } = await import('../src/features/identity/wildz-restore');
+  const f = fixture(), built = new WildsWorldService({checkpoint: checkpointWildsWorld(f.world)}).execute(f.command, authority);
+  const owned = await prepareReceivedWildsWorldProofs(structuredClone(projectWildsOwnedWorldAdditions(built.projection, actorId)));
+  const playState = { ...createOwnerBoundInitialPlayState(actorId), ownedWorldAdditions: owned };
+  const session = {schema:'receiz.wildz.identity_session.v1', keyId:'durable-creation', actorId, username:null, displayName:null,
+    portableStateStatus:'verified', localAuthority:'verified', remoteStatus:'offline'} as const;
+  const database = createMemoryWildzContinuityDatabase(), process = createWildzDurableSaveProcessor(database);
+  type Packet = Parameters<typeof process>[0];
+  type Reply = import('../src/lib/performance/wildz-durable-save-projection').WildzDurableSaveReply;
+  const packets: Packet[] = [];
+  const worker = {
+    onmessage: null as ((event: MessageEvent<Reply>) => void) | null, onerror:null,
+    postMessage(packet:Packet) {packets.push(structuredClone(packet));}, terminate() {}
+  };
+  const saver = createWildzDurablePlayStateSaver({createWorker:()=>worker});
+  for (let i=0;i<3;i++) {
+    const pending = saver.save({session,playState:{...playState,player:{x:i,z:0}}}, async()=>assert.fail());
+    const packet = packets[i];
+    const reply = await process(packet);
+    worker.onmessage?.({data:structuredClone(reply)} as MessageEvent<Reply>);
+    const saved = await pending;
+    assert.equal(Object.keys(packet.input.playState.ownedWorldAdditions.creations ?? {}).length,i ? 0 : 1);
+    assert.deepEqual(reply.playState.ownedWorldAdditions.creationEvents,{});
+    assert.equal(saved.ownedWorldAdditions.creations![f.command.instanceId],owned.creations![f.command.instanceId]);
+    assert.deepEqual(saved.ownedWorldAdditions.creationEvents,owned.creationEvents);
+  }
+  saver.close();
+  await assert.rejects(createWildzDurableSaveProcessor(database)(packets[1]),/version_invalid/);
+  const cold = await loadWildzRestoredOwnerState({database,session});
+  assert.deepEqual(cold?.playState.ownedWorldAdditions.creations,owned.creations);
+  assert.deepEqual(cold?.playState.ownedWorldAdditions.creationEvents,owned.creationEvents);
+});

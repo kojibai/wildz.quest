@@ -493,3 +493,19 @@ test("persisted wrapping keys reject wrong algorithm extractability and extra us
     );
   }
 });
+
+test("native snapshots reuse exact ordinary byte views and isolate shared memory",async()=>{
+  const { nativeSnapshotBytes } = await import("../src/lib/receiz/wildz-native-snapshot");
+  const bytes = new Uint8Array([5,6,7,8]);
+  assert.equal(nativeSnapshotBytes(bytes),bytes);
+  const view = bytes.subarray(1,3);
+  assert.equal(nativeSnapshotBytes(view),view);
+  const blob = new Blob([nativeSnapshotBytes(view)]);
+  bytes.fill(0);
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()),new Uint8Array([6,7]));
+  const shared = new Uint8Array(new SharedArrayBuffer(4));
+  shared[1]=9;
+  const isolated=nativeSnapshotBytes(shared.subarray(1,2));
+  shared.fill(0);
+  assert.deepEqual(isolated, new Uint8Array([9]));
+});

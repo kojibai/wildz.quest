@@ -20,7 +20,7 @@ const KEY = "receiz.wildz.inventory_memory_key.v1";
 // bounded coordinate also carries the original native ownership witness.
 const MAX_COORDINATE_CHARS = 2048;
 type Owner = { keyId: string; actorId: string };
-type Memory = Owner & { schema: typeof SCHEMA; verifier: typeof VERIFIER; kind: string; coordinates: readonly string[]; digest: string; signature: Uint8Array };
+type Memory = Owner & { order?: readonly string[]; schema: typeof SCHEMA; verifier: typeof VERIFIER; kind: string; coordinates: readonly string[]; digest: string; signature: Uint8Array };
 const cardDigests = new WeakMap<PortableCardAsset, Promise<string>>();
 const authenticatedHeads = new WeakSet<Memory>();
 
@@ -151,13 +151,48 @@ export async function authenticatedInventoryHistories(memory: Memory, inventory:
     ? chains : null;
 }
 
+// One previous successful write per kind and database. References are weak
+// so retiring a crew or changing owner cannot pin an entire Vault in memory.
+// This only elides identical writes. It never issues an admission or a key.
+type LastWrite = { cards: WeakRef<PortableCardAsset>[]; memory: Memory };
+const writes = new WeakMap<WildzContinuityDatabase, Map<string, LastWrite>>();
+
+function sameCoordinates(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((item,i) => item === right[i]);
+}
+
+function sameStoredMemory(current: Memory | null, prior: Memory) {
+  return current?.schema === prior.schema && current.verifier === prior.verifier && current.kind === prior.kind
+    && current.keyId === prior.keyId && current.actorId === prior.actorId && current.digest === prior.digest
+    && Array.isArray(current.coordinates) && sameCoordinates(prior.coordinates,current.coordinates)
+    && current.signature instanceof Uint8Array && current.signature.length === prior.signature.length
+    && prior.signature.every((byte,i) => byte === current.signature[i]);
+}
+
 /** Retain only an inventory already admitted by the actual card verifier.
  * This device-held authenticated head is an optimization, never portable authority.
  * Its bytes and key remain durable, independently of service-worker caches. */
 export async function retainWildzInventoryMemory(database: WildzContinuityDatabase, owner: Owner,
   inventory: readonly PortableCardAsset[], options: { kind: "crew-custody"; coordinates: readonly string[] } | undefined = undefined) {
-  const memory = await prepareWildzInventoryMemory(database, owner, inventory, options);
-  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", memory, wildzInventoryMemoryKey(owner, memory.kind)));
+  const kind = options?.kind ?? "inventory";
+  const last = writes.get(database)?.get(kind);
+  const key = wildzInventoryMemoryKey(owner,kind);
+  const cards = [...inventory];
+  const custody = options && {kind:options.kind,coordinates:[...options.coordinates]};
+  if (last && last.memory.keyId === owner.keyId && last.memory.actorId === owner.actorId &&
+      (!custody || sameCoordinates(last.memory.coordinates,custody.coordinates)) &&
+      last.cards.length === cards.length && last.cards.every((ref,i) => ref.deref() === cards[i] && isAdmittedWildsCard(cards[i]!))) {
+    // A different tab, restore or storage eviction can change the saved head.
+    const current = await database.read<Memory>("meta",key);
+    if (sameStoredMemory(current,last.memory)) return;
+  }
+  const memory = await prepareWildzInventoryMemory(database, owner, cards, custody);
+  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", memory, key));
+  if (typeof WeakRef !== "undefined") {
+    const byKind = writes.get(database) ?? new Map<string, LastWrite>();
+    byKind.set(kind,{memory,cards:cards.map(card => new WeakRef(card))});
+    writes.set(database,byKind);
+  }
 }
 
 /** Prepare outside IndexedDB so a transfer and its authenticated custody checkpoint commit together. */
@@ -187,7 +222,9 @@ export async function prepareWildzInventoryMemory(database: WildzContinuityDatab
   const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));
-  return { ...basis, signature };
+  // The order is only a lookup hint for assembling a complete predecessor
+  // after an insertion. It cannot authenticate a card or modify the v1 head.
+  return { ...basis, signature, ...(options ? {} : { order: captured.map(card => card.id) }) };
 }
 
 export async function readWildzInventoryMemoryHead(database: WildzContinuityDatabase, owner: Owner, kind = "inventory",
@@ -211,13 +248,40 @@ export async function matchesWildzInventoryMemoryHead(memory: Memory, inventory:
   return await inventoryDigest(inventory, pinForRestore) === memory.digest;
 }
 
+// A new worker can receive the first capture together with all previously
+// held cards. Recover only the complete prior sequence. Even a forged order
+// has to match every frozen byte and the original authenticated checkpoint.
+// All remaining entries go through the normal card verifier.
+export async function restoreWildzWorkerPredecessor(database: WildzContinuityDatabase, owner: Owner,
+  inventory: PortableCardAsset[]) {
+  const memory = await readWildzInventoryMemoryHead(database, owner);
+  if (!memory) return;
+  const order = memory.order;
+  if (Array.isArray(order) && order.length && order.length <= inventory.length &&
+      (order.length !== inventory.length || order.some((id,i)=>inventory[i]?.id !== id))) {
+    const byId = new Map(inventory.map(card=>[card?.id,card]));
+    const prior: PortableCardAsset[] = [];
+    for (const id of order) {
+      const card = byId.get(id);
+      if (!card) break;
+      prior.push(card);
+      byId.delete(id);
+    }
+    if (prior.length === order.length && await restoreExactInventory(memory,prior)) return;
+  }
+  await restoreExactInventory(memory,inventory);
+}
+
 /** Authenticate the small previously admitted head and match the actual bytes.
  * A claimed digest/verified flag cannot replace either check. Nothing is cleared on a miss. */
 export async function restoreWildzInventoryMemory(database: WildzContinuityDatabase, owner: Owner,
   inventory: PortableCardAsset[]): Promise<PortableCardAsset[] | null> {
+  const memory = await readWildzInventoryMemoryHead(database, owner);
+  return memory ? restoreExactInventory(memory,inventory) : null;
+}
+
+async function restoreExactInventory(memory: Memory, inventory: PortableCardAsset[]) {
   try {
-    const memory = await readWildzInventoryMemoryHead(database, owner);
-    if (!memory) return null;
     // Snapshot order before yielding. No card is admitted until every frozen
     // card matches the authenticated head, including the final batch.
     const captured = Object.freeze([...inventory]);

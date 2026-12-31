@@ -30,7 +30,10 @@ function rememberAdmittedCard(asset: PortableCardAsset) {
 
 /** The one explicit proof boundary for externally supplied cards. */
 export function verifyAndAdmitWildsCard(asset: PortableCardAsset) {
+  // Count every explicit boundary call, including a hit. The portable
+  // verifier's execution counter measures actual proof work separately.
   verifierCalls += 1;
+  if (admittedCards.has(asset)) return true;
   // Verify the final immutable candidate once, so private verifier provenance
   // belongs to the same object that admission retains.
   freezeProofData(asset);

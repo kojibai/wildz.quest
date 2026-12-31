@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import { createWildzWalletObservationStore } from "./wildz-wallet-observation";
 import { projectWildsWalletFromIdentityAccount } from "../../features/play/wallet/wilds-wallet-source-authority";
 import { projectWildsWalletSummary } from "./wilds-wallet-projections";
@@ -127,14 +128,8 @@ function sessionMetaKey(keyId: string) {
   return `${IDENTITY_SESSION_PREFIX}${keyId}`;
 }
 
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
-
 function identityAdditionalData(keyId: string) {
-  return strictArrayBuffer(new TextEncoder().encode(`${ENCRYPTED_IDENTITY_SCHEMA}:${keyId}`));
+  return nativeSnapshotBytes(new TextEncoder().encode(`${ENCRYPTED_IDENTITY_SCHEMA}:${keyId}`));
 }
 
 function isWrappingKey(value: unknown): value is CryptoKey {
@@ -265,7 +260,7 @@ export function createWildzIdentityRepository(options: {
   if (!webCrypto?.subtle) throw new Error("wildz_identity_web_crypto_unavailable");
 
   const legacySourceDigest = async (raw: string) => {
-    const digest = await webCrypto.subtle.digest("SHA-256", strictArrayBuffer(new TextEncoder().encode(raw)));
+    const digest = await webCrypto.subtle.digest("SHA-256", nativeSnapshotBytes(new TextEncoder().encode(raw)));
     return receizBase64UrlEncode(new Uint8Array(digest));
   };
 
@@ -367,11 +362,11 @@ export function createWildzIdentityRepository(options: {
       const ciphertext = await webCrypto.subtle.encrypt(
         {
           name: "AES-GCM",
-          iv: strictArrayBuffer(iv),
+          iv: nativeSnapshotBytes(iv),
           additionalData: identityAdditionalData(session.keyId)
         },
         key,
-        strictArrayBuffer(plaintext)
+        nativeSnapshotBytes(plaintext)
       );
       return {
         session,
@@ -428,11 +423,11 @@ export function createWildzIdentityRepository(options: {
         const plaintext = await webCrypto.subtle.decrypt(
           {
             name: "AES-GCM",
-            iv: strictArrayBuffer(receizBase64UrlDecode(record.ivB64Url)),
+            iv: nativeSnapshotBytes(receizBase64UrlDecode(record.ivB64Url)),
             additionalData: identityAdditionalData(record.keyId)
           },
           key,
-          strictArrayBuffer(receizBase64UrlDecode(record.ciphertextB64Url))
+          nativeSnapshotBytes(receizBase64UrlDecode(record.ciphertextB64Url))
         );
         keyFile = parseReceizIdentityArtifactText(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
       } catch {

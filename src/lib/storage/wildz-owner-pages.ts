@@ -57,7 +57,23 @@ export function* ownerPages(value: unknown): Generator<Frame> {
     for (let offset = 0; offset < tables[kind].length; offset += size) {
       const rows = tables[kind].slice(offset, offset + size);
       if (!jsonTree(rows)) yield { kind, offset, rows };
-      else if (kind === "inventory") yield { kind, offset, json: rows.map(row => JSON.stringify(row)) };
+      else if (kind === "inventory") {
+        // Count encoded characters too. A single older creature can carry
+        // more history than an entire page of new cards.
+        let json: string[] = [], chars = 0, at = offset;
+        for (const row of rows) {
+          const text = JSON.stringify(row);
+          if (json.length && chars + text.length > 1024 * 1024) {
+            yield {kind, offset: at, json};
+            at += json.length;
+            json = [];
+            chars = 0;
+          }
+          json.push(text);
+          chars += text.length;
+        }
+        if (json.length) yield {kind, offset: at, json};
+      }
       else yield { kind, offset, table: JSON.stringify(rows) };
     }
   }

@@ -40,3 +40,14 @@ test("identical decoded card contents reuse verification while changed bytes wit
   assert.equal(verifyAnyWildsCard(changed).ok, false);
   assert.equal(wildsCardVerificationDiagnostics().executions, after.executions + 1);
 });
+
+test("the shared admission boundary returns immediately for its own frozen objects", () => {
+  const card = createOwnerBoundInitialPlayState("held_owner").inventory[0]!;
+  assert.equal(verifyAndAdmitWildsCard(card),true);
+  const before = wildsCardVerificationDiagnostics();
+  for(let i=0;i<1000;i++) assert.equal(verifyAndAdmitWildsCard(card),true);
+  assert.deepEqual(wildsCardVerificationDiagnostics(),before);
+  const altered = structuredClone(card);
+  altered.manifest.name += "!";
+  assert.equal(verifyAndAdmitWildsCard(altered),false);
+});

@@ -202,3 +202,15 @@ test("one page of read-ahead preserves order and stops at the terminal frame", a
   assert.equal(sent, frames.length);
   assert.equal(stopped, 1);
 });
+
+test("large histories never accumulate into a single 64-card opening page", () => {
+  const payload = "a".repeat(230_000);
+  const held = {...source, playState:{...source.playState, inventory:source.playState.inventory.map(card=>({...card,payload}))}};
+  const frames = pages(held);
+  for(const frame of frames) if ("json" in frame) {
+    assert.ok(frame.json.length === 1 || frame.json.reduce((n,str)=>n+str.length,0) <= 1024 * 1024);
+  }
+  const receive=receiveOwnerPages(()=>{});
+  for (const frame of frames.slice(0,-1)) receive(frame);
+  assert.deepEqual(receive(frames.at(-1)!)?.value,held);
+});

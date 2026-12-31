@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import type { DocumentVerifyResponse } from "@receiz/sdk";
 import type { PortableCardAsset } from "../../features/play/portable-card";
 import type { WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
@@ -66,14 +67,8 @@ function validSignatureV4(value: unknown) {
     && Number(cert.expiresAtMs) > Number(cert.issuedAtMs);
 }
 
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
-
 async function sha256Hex(bytes: Uint8Array) {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", strictArrayBuffer(bytes)));
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", nativeSnapshotBytes(bytes)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -214,7 +209,7 @@ export async function verifyProofSealedWildzVault(input: {
   let verification: DocumentVerifyResponse;
   try {
     verification = await input.verifier.verifyArtifact(new Blob(
-      [strictArrayBuffer(verificationBytes)],
+      [nativeSnapshotBytes(verificationBytes)],
       { type: input.mimeType }
     ));
   } catch {

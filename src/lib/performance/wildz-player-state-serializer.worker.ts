@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 
+import { createWorkerWorkQueue } from "../../features/play/worker-work-queue";
+import { restoreWorkerInventory } from "./wildz-worker-inventory";
 import { createPlayerRunWriter } from "./wildz-player-runs";
 import { createWildzPlayerProjection, type WildzPlayerProjectionMessage } from "./wildz-player-state-projection";
 import type { WildzPlayerStateSigningMessage } from "./wildz-player-state-serializer";
@@ -7,6 +9,7 @@ import type { WildzPlayerStateSigningMessage } from "./wildz-player-state-serial
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 const project = createWildzPlayerProjection();
 const write = createPlayerRunWriter();
+const enqueue = createWorkerWorkQueue();
 
 // Wait for each part receipt before producing another run. The window
 // retains its existing owner, online and cancellation checks for every POST.
@@ -27,16 +30,22 @@ workerScope.addEventListener("message", async (event: MessageEvent<WildzPlayerPr
       const signed = await signWildzPlayerStatePublication(message.publication, message.actorId, message.origin, message.keyFile);
       workerScope.postMessage({ id: message.id, ok: true, body: JSON.stringify({ signedPublication: signed, part: message.publication.part }) });
     } else {
-      // Encode in message order to preserve the worker's inventory/atlas deltas.
-      const player = project(message);
-      if (message.resetRuns) write.clear();
-      const bound = message.keyFile
-        ? await (await import("../receiz/wildz-bound-player")).bindWildzPlayer(player,message.keyFile)
-        : null;
-      const body = bound && message.incremental
-        ? await write(bound,JSON.stringify([player.playerId,bound.binding.keyId]),(run,index)=>stage(message.id,run,index))
-        : JSON.stringify(bound ?? {player});
-      workerScope.postMessage({ id: message.id, ok: true, body });
+      // Serialize projections, but allow signing replies to pass during a
+      // staged write. The write itself can be waiting on such a signature.
+      await enqueue(async () => {
+        if (message.keyFile && !message.inventoryDelta && !message.reuseInventory) {
+          await restoreWorkerInventory({keyId:message.keyFile.keyId, actorId:message.input.playerId},message.input.playState.inventory);
+        }
+        const player = project(message);
+        if (message.resetRuns) write.clear();
+        const bound = message.keyFile
+          ? await (await import("../receiz/wildz-bound-player")).bindWildzPlayer(player,message.keyFile)
+          : null;
+        const body = bound && message.incremental
+          ? await write(bound,JSON.stringify([player.playerId,bound.binding.keyId]),(run,index)=>stage(message.id,run,index))
+          : JSON.stringify(bound ?? {player});
+        workerScope.postMessage({ id: message.id, ok: true, body });
+      });
     }
   } catch (cause) {
     workerScope.postMessage({

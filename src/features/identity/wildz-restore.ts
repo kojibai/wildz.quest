@@ -1,3 +1,4 @@
+import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-immutability";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { createAdmittedWildsInventory } from "../play/admitted-inventory";
 import { prepareWildsIncomingInventory } from "../play/wilds-incoming-inventory";
@@ -407,6 +408,10 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   // this exact owner already holds the same proof pins, discard those copies
   // and validate the stored gameplay using the known immutable source cards.
   // Changed or externally supplied inventories retain the full verifier path.
+  // These rows belong to the transaction's private clone. Pin before
+  // normalization so the normal projector reads them without a JSON copy.
+  const world = record.playState.ownedWorldAdditions;
+  if (world) retainReceivedWildsWorldProofs({creations:world.creations, creationEvents:world.creationEvents});
   const storedInventory = record.playState.inventory;
   const knownInventory = runtimeInventory && createAdmittedWildsInventory(runtimeInventory, session.actorId)
     && Array.isArray(storedInventory) && storedInventory.length === runtimeInventory.length

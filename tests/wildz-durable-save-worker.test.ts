@@ -197,3 +197,47 @@ test("mixed import checks only the unfamiliar body on each side of the worker bo
   const reopened = await loadWildzRestoredOwnerState({ database, session });
   assert.deepEqual(reopened?.playState.inventory, [...state.inventory, admitLegacyCard(imported, imported.manifest.capturedAt)]);
 });
+
+test("a new worker uses the owner's authenticated inventory once and rejects a changed card under the same digest", async () => {
+  const {retainWildzInventoryMemory} = await import("../src/features/identity/wildz-inventory-memory");
+  const {admittedInventoryDiagnostics} = await import("../src/features/play/admitted-inventory");
+  const db = createMemoryWildzContinuityDatabase();
+  const state = initial();
+  await retainWildzInventoryMemory(db,session,state.inventory);
+  const before = admittedInventoryDiagnostics();
+  const verified = wildsCardVerificationDiagnostics().executions;
+  const saved = await createWildzDurableSaveProcessor(db)(structuredClone(message("cold",state)));
+  assert.equal(saved.inventoryPins.length,state.inventory.length);
+  assert.equal(admittedInventoryDiagnostics().verifierCalls,before.verifierCalls);
+  assert.equal(wildsCardVerificationDiagnostics().executions,verified);
+  const bad = structuredClone(message("tamper",state));
+  bad.input.playState.inventory[0]!.manifest.name += "!";
+  await assert.rejects(createWildzDurableSaveProcessor(db)(bad),/card_invalid/);
+  const reopened=await loadWildzRestoredOwnerState({database:db,session});
+  assert.deepEqual(reopened?.playState.inventory,state.inventory);
+});
+
+test("a first handoff after capture checks the addition once without trusting order hints or an altered predecessor", async()=>{
+  const {retainWildzInventoryMemory,wildzInventoryMemoryKey}=await import("../src/features/identity/wildz-inventory-memory");
+  const {admittedInventoryDiagnostics}=await import("../src/features/play/admitted-inventory");
+  const db=createMemoryWildzContinuityDatabase(), state=initial();
+  const add=(id:string)=>sealCollectedCard({formId:"mintcub-1",ownerReceizId:session.actorId,encounterId:id,capturedAt:"2026-10-07T00:00:00.000Z"});
+  const base=admitLocallySealedWildsInventory([...state.inventory,add("held")]);
+  const inventory=[base[0]!,add("capture"),base[1]!];
+  await retainWildzInventoryMemory(db,session,base);
+  const before=admittedInventoryDiagnostics().verifierCalls;
+  const packet=()=>structuredClone(message("first",{...state,inventory}));
+  const saved=await createWildzDurableSaveProcessor(db)(packet());
+  assert.equal(admittedInventoryDiagnostics().verifierCalls-before,1);
+  assert.deepEqual(saved.inventoryPins.map(p=>p.id),inventory.map(c=>c.id));
+  await retainWildzInventoryMemory(db,session,base);
+  const bad=packet();
+  bad.input.playState.inventory[0]!.manifest.name+="!";
+  await assert.rejects(createWildzDurableSaveProcessor(db)(bad),/card_invalid/);
+  const key=wildzInventoryMemoryKey(session);
+  const prior=await db.read<object>("meta",key);
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...prior,order:[inventory[1]!.id,inventory[2]!.id]},key));
+  const forged=packet();
+  forged.input.playState.inventory[1]!.manifest.name+="!";
+  await assert.rejects(createWildzDurableSaveProcessor(db)(forged),/card_invalid/);
+});

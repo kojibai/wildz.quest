@@ -1,5 +1,5 @@
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
-import { verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
+import { admitWorkerCards } from "./wildz-worker-inventory";
 import { creationBase, retainReceivedWildsWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import { mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas, type WildsExplorationAtlas } from "../../features/play/wilds-exploration-atlas";
@@ -34,9 +34,7 @@ export function createWildzPlayerProjection() {
         ? applyInventoryDelta(base.inventory, message.inventoryDelta, "wildz_player_projection_delta_invalid")
         : base.inventory;
     } else {
-      // A fresh worker has no admission provenance. Verify its own copies
-      // once, before normalization, retaining the original slot order.
-      for (const card of inventory) if (!card || !verifyAndAdmitWildsCard(card)) throw Error("wildz_player_projection_card_invalid");
+      admitWorkerCards(inventory, "wildz_player_projection_card_invalid");
     }
     let world = input.playState.ownedWorldAdditions;
     if (message.creationBaseId !== undefined) {

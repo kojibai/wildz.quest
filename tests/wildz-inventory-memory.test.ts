@@ -250,3 +250,49 @@ test("pinning tracks ancestors across deep evidence and permits shared immutable
   }
   assert.equal(pinPlainProofData({ [Symbol("hidden")]: {} }), false);
 });
+
+test("unchanged inventory and crew reuse committed memory, missing heads and changed witnesses are written", async () => {
+  const database = createMemoryWildzContinuityDatabase();
+  const inventory = createOwnerBoundInitialPlayState(session.actorId).inventory;
+  const crew = {kind:"crew-custody" as const,coordinates:["first"]};
+  await retainWildzInventoryMemory(database,session,inventory);
+  await retainWildzInventoryMemory(database,session,inventory,crew);
+  let writes = 0;
+  const run = database.transaction.bind(database);
+  database.transaction = (stores,mode,operation) => {
+    if(mode==="readwrite") writes++;
+    return run(stores,mode,operation);
+  };
+  for(let i=0;i<4;i++) {
+    await retainWildzInventoryMemory(database,session,[...inventory]);
+    await retainWildzInventoryMemory(database,session,[...inventory],crew);
+  }
+  assert.equal(writes,0);
+  await retainWildzInventoryMemory(database,session,inventory,{...crew,coordinates:["second"]});
+  assert.equal(writes,1);
+  await run(["meta"],"readwrite",tx=>tx.delete("meta",wildzInventoryMemoryKey(session)));
+  await retainWildzInventoryMemory(database,session,inventory);
+  assert.equal(writes,2);
+  assert.ok(await restoreWildzInventoryMemory(database,session,structuredClone(inventory)));
+  await assert.rejects(retainWildzInventoryMemory(database,session,structuredClone(inventory)),/unadmitted/);
+});
+
+test("sync and export workers reuse a matching held source and fall back only on missing or changed evidence",async()=>{
+  const { restoreWorkerInventory, admitWorkerCards } = await import("../src/lib/performance/wildz-worker-inventory");
+  const {database}=await fixture();
+  const cards=createOwnerBoundInitialPlayState(session.actorId).inventory;
+  await retainWildzInventoryMemory(database,session,cards);
+  const before=admittedInventoryDiagnostics().verifierCalls;
+  const copies=structuredClone(cards);
+  await restoreWorkerInventory(session,copies,database);
+  admitWorkerCards(copies,"invalid");
+  assert.equal(admittedInventoryDiagnostics().verifierCalls,before);
+  const unrelated=structuredClone(cards);
+  await restoreWorkerInventory({...session,keyId:"different"},unrelated,database);
+  admitWorkerCards(unrelated,"invalid");
+  assert.equal(admittedInventoryDiagnostics().verifierCalls,before+cards.length);
+  const changed=structuredClone(cards);
+  changed[0]!.manifest.name += "!";
+  await restoreWorkerInventory(session,changed,database);
+  assert.throws(()=>admitWorkerCards(changed,"invalid"),/invalid/);
+});

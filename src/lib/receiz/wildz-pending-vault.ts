@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import { receizBase64UrlEncode } from "@receiz/sdk";
 import type {
@@ -44,12 +45,6 @@ export interface WildzPendingVaultRepository {
 const RESUME_ID_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const MIME_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,127}$/i;
-
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
 
 function copyRecord(record: WildzPendingVaultRestore): WildzPendingVaultRestore {
   return { ...record, bytes: record.bytes.slice(), player: { ...record.player } };
@@ -116,7 +111,7 @@ function validRecord(value: unknown): value is WildzPendingVaultRestore {
 }
 
 async function sha256Hex(webCrypto: Crypto, bytes: Uint8Array) {
-  const digest = new Uint8Array(await webCrypto.subtle.digest("SHA-256", strictArrayBuffer(bytes)));
+  const digest = new Uint8Array(await webCrypto.subtle.digest("SHA-256", nativeSnapshotBytes(bytes)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

@@ -1,3 +1,4 @@
+import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import {readCreationImage,verifyCreationImageAssets} from '../../features/play/creation/image';
 import { readReceizIdentityArtifact } from "@receiz/sdk";
@@ -32,12 +33,8 @@ export type WildzExportProofObjectCreator = ReceizClient["assets"]["createProofO
 
 export const MAX_WILDZ_PROOF_OBJECT_BYTES = 64 * 1024 * 1024;
 
-function strictArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.slice().buffer;
-}
-
 async function sha256Hex(bytes: Uint8Array) {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", strictArrayBuffer(bytes)));
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", nativeSnapshotBytes(bytes)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
