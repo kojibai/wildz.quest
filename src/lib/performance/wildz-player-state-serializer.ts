@@ -1,8 +1,10 @@
+import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
+import { inventoryChanges } from "./wildz-inventory-delta";
+import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import type { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import type { WildzPlayerProjectionMessage } from "./wildz-player-state-projection";
 import type { ReceizKeyFile } from "@receiz/sdk";
 import type { WildzPlayerStatePublication } from "../receiz/wildz-player-state-signing";
-import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { isNormalizedWildsExplorationAtlas, wildsExplorationCheckpointDelta, type WildsExplorationAtlas } from "../../features/play/wilds-exploration-atlas";
 
 export type WildzPlayerStateProjectionInput = Parameters<typeof createWildsPlayerVault>[0];
@@ -38,14 +40,15 @@ export function createWildzPlayerStateSerializer(options: {
 } = {}): WildzPlayerStateSerializer {
   let worker: ProjectionWorker | null = null;
   let unavailable = false;
-  let lastInventory: WildzPlayerStateProjectionInput["playState"]["inventory"] | undefined;
+  let previous: { id: string; owner: string; inventory: Parameters<typeof inventoryChanges>[0];
+    held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   const pending = new Map<string, { resolve(value: string | null): void; reject(cause: Error): void }>();
 
   const close = () => {
     worker?.terminate();
     worker = null;
-    lastInventory = undefined;
+    previous = undefined;
     lastAtlas = undefined;
     for (const request of pending.values()) request.resolve(null);
     pending.clear();
@@ -65,7 +68,7 @@ export function createWildzPlayerStateSerializer(options: {
         pending.delete(event.data.id);
         if (event.data.ok) request.resolve(event.data.body);
         else {
-          lastInventory = undefined;
+          previous = undefined;
           lastAtlas = undefined;
           request.reject(new Error(event.data.error));
         }
@@ -108,18 +111,14 @@ export function createWildzPlayerStateSerializer(options: {
           // Structured cloning a restored Vault on every movement sync blocks
           // the caller even though JSON is generated in a worker. Send those
           // exact immutable cards only when the inventory actually changes.
-          let inventoryDelta: WildzPlayerProjectionMessage["inventoryDelta"];
-          if (inventory && lastInventory) {
-            inventoryDelta = { length: inventory.length, changes: [] };
-            for (let index = 0; index < inventory.length; index++) {
-              const card = inventory[index]!;
-              if (!isAdmittedWildsCard(card)) { inventoryDelta = undefined; break; }
-              if (card !== lastInventory[index]) inventoryDelta.changes.push({ index, card });
-            }
-          }
-          const reuseInventory = !!inventoryDelta && inventoryDelta.length === lastInventory?.length
-            && !inventoryDelta.changes.length;
-          if (reuseInventory) inventoryDelta = undefined;
+          const base = previous?.owner === input.playerId ? previous : undefined;
+          const delta = inventory && base
+            ? inventoryChanges(base.inventory, inventory) : undefined;
+          const reuseInventory = delta && delta.length === base?.inventory.length && !delta.changes.length && !delta.moves?.length;
+          const world = input.playState?.ownedWorldAdditions;
+          const held = creationBase(world);
+          const reuseCreations = held && base?.held && unchangedRows(base.held.creations, held.creations)
+            && unchangedRows(base.held.creationEvents, held.creationEvents);
           const atlas = input.playState?.explorationAtlas;
           let atlasBaseId: string | undefined;
           let territory = atlas;
@@ -132,7 +131,8 @@ export function createWildzPlayerStateSerializer(options: {
           }
           const playState = input.playState && {
             ...input.playState,
-            inventory: reuseInventory || inventoryDelta ? [] : inventory,
+            inventory: delta ? [] : inventory,
+            ...(reuseCreations ? { ownedWorldAdditions: { ...world, creations: {}, creationEvents: {} } } : {}),
             explorationAtlas: territory
           };
           activeWorker.postMessage({
@@ -140,14 +140,19 @@ export function createWildzPlayerStateSerializer(options: {
             ...(keyFile ? { keyFile } : {}),
             input: playState ? { ...input, playState } : input,
             ...(reuseInventory ? { reuseInventory: true } : {}),
-            ...(inventoryDelta ? { inventoryDelta } : {}),
+            ...(delta ? { inventoryBaseId: base!.id } : {}),
+            ...(delta && !reuseInventory ? { inventoryDelta: delta } : {}),
+            ...(reuseCreations ? { creationBaseId: base!.id } : {}),
             ...(atlasBaseId ? { atlasBaseId } : {})
           });
           lastAtlas = isNormalizedWildsExplorationAtlas(atlas) ? { id, owner: input.playerId, value: atlas } : undefined;
-          if (!reuseInventory) lastInventory = inventory?.slice();
+          // Never reuse a slot that was mutable at dispatch, even if
+          // the caller later admits that same object after an edit.
+          previous = inventory ? { id, owner: input.playerId,
+            inventory: inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
         } catch {
           pending.delete(id);
-          lastInventory = undefined;
+          previous = undefined;
           lastAtlas = undefined;
           resolve(null);
         }

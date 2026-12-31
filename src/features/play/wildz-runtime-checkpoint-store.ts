@@ -1,7 +1,7 @@
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { yieldOpeningPaint } from "./schedule-after-paint";
 import type { WildzContinuityDatabase } from "@/lib/storage/wildz-indexed-db";
-import { retainedProofIndex } from "./wilds-received-proof-immutability";
+import { creationBase, unchangedRows } from "./wilds-received-proof-immutability";
 import type { PlayState } from "./game-state";
 import {
   mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas,
@@ -15,22 +15,6 @@ import {
 
 type Scope = { keyId: string; actorId: string };
 type Input = Scope & { playState: PlayState; restoreEpoch?: number; durableOwner?: boolean };
-// Only the durable owner's existing reader supplies this index. Capture the
-// maps, since an index may be edited in place even when its rows are frozen.
-function creationBase(world: PlayState["ownedWorldAdditions"]) {
-  const creations = world?.creations && retainedProofIndex(world.creations);
-  const creationEvents = world?.creationEvents && retainedProofIndex(world.creationEvents);
-  if (creations && creationEvents && Object.keys(creations).length && Object.keys(creationEvents).length) {
-    return { creations, creationEvents };
-  }
-}
-function unchangedRows(held: object, current?: object) {
-  if (!current) return false;
-  const rows = retainedProofIndex(current);
-  return !!rows && Object.keys(held).length === Object.keys(rows).length
-    && Object.entries(held).every(([key, row]) => Object.getOwnPropertyDescriptor(rows, key)?.value === row);
-}
-
 type Base = {
   held?: ReturnType<typeof creationBase>;
   id: string;

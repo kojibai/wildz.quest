@@ -1,3 +1,4 @@
+import type { PlayState } from "./game-state";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
@@ -15,6 +16,21 @@ export function retainedProofIndex<T extends object>(table: T): T | undefined {
     if (typeof key !== "string" || !field?.enumerable || !("value" in field) || !retainedProofs.has(field.value)) return;
   }
   return Object.freeze({...table});
+}
+
+// Capture mutable indexes. Only retained, immutable rows can be reused.
+export function creationBase(world: PlayState["ownedWorldAdditions"]) {
+  const creations = world?.creations && retainedProofIndex(world.creations);
+  const creationEvents = world?.creationEvents && retainedProofIndex(world.creationEvents);
+  if (creations && creationEvents && Object.keys(creations).length && Object.keys(creationEvents).length) {
+    return { creations, creationEvents };
+  }
+}
+export function unchangedRows(held: object, current?: object) {
+  if (!current) return false;
+  const rows = retainedProofIndex(current);
+  return !!rows && Object.keys(held).length === Object.keys(rows).length
+    && Object.entries(held).every(([key, row]) => Object.getOwnPropertyDescriptor(rows, key)?.value === row);
 }
 
 type Rows = [string, unknown][];

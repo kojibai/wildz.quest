@@ -1,3 +1,6 @@
+import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
+import { verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
+import { creationBase, retainReceivedWildsWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import { mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas, type WildsExplorationAtlas } from "../../features/play/wilds-exploration-atlas";
 import type { WildzPlayerStateProjectionInput } from "./wildz-player-state-serializer";
@@ -8,26 +11,42 @@ export type WildzPlayerProjectionMessage = {
   input: WildzPlayerStateProjectionInput;
   reuseInventory?: boolean;
   atlasBaseId?: string;
-  inventoryDelta?: { length: number; changes: Array<{ index: number; card: WildzPlayerStateProjectionInput["playState"]["inventory"][number] }> };
+  inventoryBaseId?: string;
+  creationBaseId?: string;
+  inventoryDelta?: InventoryDelta;
 };
 
 /** Worker-local references reduce copying. The emitted player vault stays complete. */
 export function createWildzPlayerProjection() {
-  let inventory: WildzPlayerStateProjectionInput["playState"]["inventory"] | undefined;
+  let previous: { id: string; owner: string; inventory: WildzPlayerStateProjectionInput["playState"]["inventory"];
+    held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   return (message: WildzPlayerProjectionMessage) => {
-    if (message.reuseInventory && !inventory) throw new Error("wildz_player_projection_inventory_missing");
-    let nextInventory = inventory;
-    if (message.inventoryDelta) {
-      if (!inventory) throw new Error("wildz_player_projection_inventory_missing");
-      nextInventory = inventory.slice(0, message.inventoryDelta.length);
-      for (const { index, card } of message.inventoryDelta.changes) {
-        if (!Number.isInteger(index) || index < 0 || index >= message.inventoryDelta.length) throw new Error("wildz_player_projection_delta_invalid");
-        nextInventory[index] = card;
-      }
-      if (nextInventory.length !== message.inventoryDelta.length || Array.from(nextInventory).some(card => !card)) throw new Error("wildz_player_projection_delta_invalid");
-    }
     const { input } = message;
+    const base = previous?.owner === input.playerId ? previous : undefined;
+    let inventory = input.playState.inventory;
+    if (message.inventoryDelta || message.reuseInventory) {
+      if (!base || base.id !== message.inventoryBaseId || inventory.length || (message.reuseInventory && message.inventoryDelta))
+        throw Error("wildz_player_projection_inventory_missing");
+      inventory = message.inventoryDelta
+        ? applyInventoryDelta(base.inventory, message.inventoryDelta, "wildz_player_projection_delta_invalid")
+        : base.inventory;
+    } else {
+      // A fresh worker has no admission provenance. Verify its own copies
+      // once, before normalization, retaining the original slot order.
+      for (const card of inventory) if (!card || !verifyAndAdmitWildsCard(card)) throw Error("wildz_player_projection_card_invalid");
+    }
+    let world = input.playState.ownedWorldAdditions;
+    if (message.creationBaseId !== undefined) {
+      if (!base?.held || message.creationBaseId !== base.id
+        || !world?.creations || !world.creationEvents || Object.keys(world.creations).length || Object.keys(world.creationEvents).length)
+        throw Error("wildz_player_projection_creation_missing");
+      world = { ...world, creations: { ...base.held.creations }, creationEvents: { ...base.held.creationEvents } };
+    } else if (world) {
+      // Only the worker's private copy. Freezing saves a JSON round trip
+      // through normalizeWildsRuntimePlayState, never proof validation.
+      retainReceivedWildsWorldProofs({ creations: world.creations, creationEvents: world.creationEvents });
+    }
     let territory = input.playState.explorationAtlas;
     if (message.atlasBaseId) {
       if (lastAtlas?.id !== message.atlasBaseId || lastAtlas.owner !== input.playerId) throw new Error("wildz_player_projection_atlas_missing");
@@ -41,12 +60,15 @@ export function createWildzPlayerProjection() {
       ...input,
       playState: {
         ...input.playState,
-        inventory: message.reuseInventory || message.inventoryDelta ? nextInventory! : input.playState.inventory,
+        inventory,
+        ownedWorldAdditions: world,
         explorationAtlas: atlas
       }
     });
     // Cache only after normalization/verification succeeds.
-    inventory = player.playState.inventory;
+    // Normalization can migrate or merge cards. Delta slots refer to
+    // the input sequence, never to the resulting display order.
+    previous = { id: message.id, owner: input.playerId, inventory: inventory.slice(), held: creationBase(world) };
     lastAtlas = { id: message.id, owner: input.playerId, value: atlas };
     return player;
   };

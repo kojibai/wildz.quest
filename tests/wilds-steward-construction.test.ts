@@ -244,3 +244,30 @@ describe("source-authoritative steward construction", () => {
     }), /materials_insufficient/);
   });
 });
+
+it("reuses exact immutable harvest hashes and checks nested edits on mutable copies", async t => {
+  const {verifyWildsHarvestedSourceState} = await import("../src/features/play/wilds-steward-construction");
+  const source = projectWildsResourceRegion(0,0)[6]!;
+  const receipt = createWildsMaterialHarvest({source,current:initialWildsHarvestedSourceState(source),
+    ownerReceizId:"explorer:replay",actorPosition:source.position,kaiUPulse:2_000_000});
+  const stringify = JSON.stringify;
+  let hashes = 0;
+  t.mock.method(JSON,"stringify",(value:unknown,...args:unknown[])=>{
+    if (value && typeof value==="object" && "schema" in value && (value.schema===receipt.lot.schema || value.schema===receipt.source.schema)) hashes++;
+    return Reflect.apply(stringify,JSON,[value,...args]);
+  });
+  for (let n=0;n<5;n++) {
+    assert.equal(verifyWildsMaterialLot(receipt.lot),true);
+    assert.equal(verifyWildsHarvestedSourceState(receipt.source),true);
+  }
+  assert.equal(hashes,2);
+  const nested = {...receipt.lot.source};
+  const shallow = Object.freeze({...receipt.lot,source:nested});
+  assert.equal(verifyWildsMaterialLot(shallow),true);
+  nested.kaiUPulse++;
+  assert.equal(verifyWildsMaterialLot(shallow),false);
+  const copy = {...receipt.source};
+  assert.equal(verifyWildsHarvestedSourceState(copy),true);
+  copy.revision++;
+  assert.equal(verifyWildsHarvestedSourceState(copy),false);
+});

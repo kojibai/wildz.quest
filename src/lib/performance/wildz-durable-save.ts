@@ -1,26 +1,9 @@
+import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
 import type { PlayState } from "../../features/play/game-state";
 import { isAdmittedWildsCard, retainAdmittedWildsInventory, verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
 import { wildzGameplayBackground } from "./wildz-gameplay-background";
 import { wildzInventoryPinsMatch, type WildzDurableSaveInput, type WildzDurableSaveMessage, type WildzDurableSaveReply } from "./wildz-durable-save-projection";
-
-function inventoryChanges(previous: PlayState["inventory"], next: PlayState["inventory"]) {
-  const changes: Array<{ index: number; card: PlayState["inventory"][number] }> = [];
-  const moves: Array<{ index: number; from: number }> = [];
-  let positions: Map<PlayState["inventory"][number], number> | undefined;
-  next.forEach((card, index) => {
-    if (card === previous[index]) return;
-    // A removal or insertion can shift every later card. Only the very
-    // same immutable object can refer back to a committed worker slot.
-    if (!positions && previous[index] && previous[index].id !== card.id) {
-      positions = new Map(previous.map((held, i) => [held, i]));
-    }
-    const from = positions?.get(card);
-    if (from === undefined) changes.push({ index, card });
-    else moves.push({ index, from });
-  });
-  return { length: next.length, changes, ...(moves.length ? { moves } : {}) };
-}
 
 type DurableSaveWorker = {
   onmessage: ((event: MessageEvent<WildzDurableSaveReply>) => void) | null;

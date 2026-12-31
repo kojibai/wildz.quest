@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import {worldGridKey,worldDistance,type WorldPoint} from "./wilds-world-frame";
 import {frameTerrain} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
@@ -420,6 +421,17 @@ function sourceStateBasis(state: Omit<WildsHarvestedSourceStateV1, "head">) {
   return state;
 }
 
+// Reuse only the content check of an exact, deeply immutable receipt.
+// Ownership, source membership, reach and available quantity remain live.
+const verifiedHarvestHeads = new WeakSet<object>();
+function matchesHarvestHead(value: WildsHarvestedSourceStateV1 | WildsMaterialLotV1) {
+  if (verifiedHarvestHeads.has(value)) return true;
+  const { head, ...basis } = value;
+  if (head !== digest(basis)) return false;
+  if (Object.isFrozen(value) && isDeeplyFrozenPlainProofData(value)) verifiedHarvestHeads.add(value);
+  return true;
+}
+
 export function verifyWildsHarvestedSourceState(value: unknown): value is WildsHarvestedSourceStateV1 {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const state = value as Partial<WildsHarvestedSourceStateV1>;
@@ -429,8 +441,7 @@ export function verifyWildsHarvestedSourceState(value: unknown): value is WildsH
     || !Number.isSafeInteger(state.revision) || (state.revision ?? -1) < 0
     || (state.parentHead !== null && !HEAD.test(state.parentHead ?? ""))
     || !HEAD.test(state.head ?? "")) return false;
-  const { head, ...basis } = state as WildsHarvestedSourceStateV1;
-  return head === digest(basis);
+  return matchesHarvestHead(state as WildsHarvestedSourceStateV1);
 }
 
 export function initialWildsHarvestedSourceState(source: WildsResourceSource): WildsHarvestedSourceStateV1 {
@@ -463,8 +474,7 @@ export function verifyWildsMaterialLot(value: unknown): value is WildsMaterialLo
     || Boolean(lot.contributors.creatureSubjectId) !== Boolean(lot.contributors.creatureHead)
     || (lot.contributors.creatureSubjectId !== undefined && !ID.test(lot.contributors.creatureSubjectId))
     || (lot.contributors.creatureHead !== undefined && !HEAD.test(lot.contributors.creatureHead))) return false;
-  const { head, ...basis } = lot as WildsMaterialLotV1;
-  return head === digest(basis);
+  return matchesHarvestHead(lot as WildsMaterialLotV1);
 }
 
 export function createWildsMaterialHarvest(input: Readonly<{

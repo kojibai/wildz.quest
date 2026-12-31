@@ -213,7 +213,7 @@ export function createWildsClearanceFoodItem(input:Readonly<{ownerReceizId:strin
     ownerReceizId:input.ownerReceizId,sourceId:plant.sourceId,foodKind:plant.foodKind,cropDay:input.cropDay,slot:input.slot,gatheredKaiUPulse:input.kaiUPulse,
     clearance:{schema:'wildz.clearance-food.v1',clearanceId:input.clearanceId,pileId:input.pileId,sourceHead:input.sourceHead,clearanceKaiUPulse:input.clearanceKaiUPulse,pickupHead:input.pickupHead}};
 }
-function validItem(value: unknown, owner: string, sources: WildsNourishmentSources, lastKaiUPulse: number, animalSources: Readonly<Record<string, WildsAnimalFoodReceipt>> = {}, importedItems: Readonly<Record<string, WildsImportedFood>> = {}): value is WildsFoodItem {
+function validItem(value: unknown, owner: string, sources: WildsNourishmentSources, lastKaiUPulse: number, animalSources: Readonly<Record<string, WildsAnimalFoodReceipt>> = {}, importedItems: Readonly<Record<string, WildsImportedFood>> = {}, plants?: ReadonlyMap<string, WildsNourishmentPlant>): value is WildsFoodItem {
   if (record(value) && typeof value.itemId === "string" && importedItems[value.itemId]) {
     const imported=importedItems[value.itemId]!;
     if (!validImportedFood(imported)) return false;
@@ -232,7 +232,7 @@ function validItem(value: unknown, owner: string, sources: WildsNourishmentSourc
         &&(consumedFuelMicroBreaths===undefined||consumedKaiUPulse!==undefined&&integer(consumedFuelMicroBreaths,Math.round(plant.fuelBreaths*1_000_000)));
     }catch{return false;}
   }
-  const plant = wildsNourishmentPlantById(value.sourceId);
+  const plant = (typeof value.sourceId === "string" ? plants?.get(value.sourceId) : undefined) ?? wildsNourishmentPlantById(value.sourceId);
   const animalReceipt = typeof value.sourceId === 'string' ? animalSources[value.sourceId] : undefined;
   const animalFood = animalReceipt ? wildsAnimalFoodSource(animalReceipt) : null;
   const food = plant ?? animalFood;
@@ -274,12 +274,18 @@ export function restoreWildsNourishmentState(value: unknown, ownerReceizId: stri
     if (record(receipt) && exactKeys(receipt, ['sourceId', 'animalId', 'action', 'cycle', 'kaiUPulse']) && key === receipt.sourceId
       && integer(receipt.kaiUPulse, value.lastKaiUPulse) && wildsAnimalFoodSource(receipt as WildsAnimalFoodReceipt)) animalFoodSources[key] = { ...receipt } as WildsAnimalFoodReceipt;
   }
+  // Reuse this restore's canonical terrain lookups for all items from
+  // the same crop. Do not retain player sources between restores.
+  const plants = new Map<string, WildsNourishmentPlant>();
   for (const [key, source] of Object.entries(value.sources)) {
     const plant = wildsNourishmentPlantById(key);
-    if (plant && validSourceState(source, plant) && source.lastKaiUPulse <= value.lastKaiUPulse) sources[key] = { ...source };
+    if (plant && validSourceState(source, plant) && source.lastKaiUPulse <= value.lastKaiUPulse) {
+      sources[key] = { ...source };
+      plants.set(key, plant);
+    }
   }
   for (const [key, item] of Object.entries(value.items)) {
-    if (validItem(item, ownerReceizId, sources, value.lastKaiUPulse, animalFoodSources, importedItems) && key === item.itemId) items[key] = { ...item };
+    if (validItem(item, ownerReceizId, sources, value.lastKaiUPulse, animalFoodSources, importedItems, plants) && key === item.itemId) items[key] = { ...item };
   }
   const unavailableItemIds=Array.isArray(value.unavailableItemIds)?[...new Set(value.unavailableItemIds.filter((id):id is string=>typeof id==='string' && Boolean(items[id])))].sort():[];
   const nativeItemIds=Array.isArray(value.nativeItemIds)?[...new Set(value.nativeItemIds.filter((id):id is string=>typeof id==='string' && Boolean(items[id])))].sort():[];

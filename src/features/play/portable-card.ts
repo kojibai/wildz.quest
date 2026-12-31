@@ -201,7 +201,9 @@ export function canonicalPortableCardJson(value: unknown) {
 // and nested legacy checkpoints. Keep only one small run of turns encoded.
 // Do not retain a second sorted object graph for the lifetime of the card.
 export const dialogueStreamingThreshold = 4096;
-const historyBranches = new Set(["player", "playState", "inventory", "personalEvents", "receipts", "asset","manifest","history","projection","observerMemory","memory",
+// Stream individual world rows as well. A single combined canonical copy
+// of every build and event can be larger than the rest of the Vault.
+const historyBranches = new Set(["player", "playState", "ownedWorldAdditions", "creations", "creationEvents", "inventory", "personalEvents", "receipts", "asset","manifest","history","projection","observerMemory","memory",
   "events","eventLedger","effects","turns","observedTurns"]);
 
 export function canonicalHistoryParts(value: unknown, key = "") {
