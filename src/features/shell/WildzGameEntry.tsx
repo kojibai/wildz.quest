@@ -5,7 +5,7 @@ import { lazy } from "react";
 
 // Request the first paint as the entry evaluates, so hydration and
 // the existing paint opportunity can overlap on a warm offline reopen.
-const entryPaint = typeof window === "undefined" ? undefined : yieldOpeningPaint();
+const entryPaint = typeof window === "undefined" ? undefined : yieldOpeningPaint(window, "entry");
 
 // Begin the SDK's own shared preparation before the game modules execute.
 // Never await a remote observation here. The shell retains its normal

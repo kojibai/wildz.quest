@@ -84,7 +84,7 @@ test("large opening imports give the loader a paint and can continue when frames
   }
 });
 
-test("a stale opening callback yields once without extending the hidden-tab deadline", async () => {
+test("a stale initial entry callback yields once without extending the hidden-tab deadline", async () => {
   for (const hide of [false, true]) {
     const frames = clock();
     const tasks = new Map<number, () => void>();
@@ -100,7 +100,7 @@ test("a stale opening callback yields once without extending the hidden-tab dead
       next();
     };
     let ready = false;
-    const opening = yieldOpeningPaint(runtime).then(() => { ready = true; });
+    const opening = yieldOpeningPaint(runtime, "entry").then(() => { ready = true; });
     const deadline = tasks.get(32);
     frames.frame();
     run(0);
@@ -118,4 +118,26 @@ test("a stale opening callback yields once without extending the hidden-tab dead
     frames.frame();
     assert.equal(tasks.size, 0);
   }
+});
+
+test("a late shader or restore continuation never requests a second frame", async () => {
+  const frames = clock();
+  let requested = 0;
+  const runtime = {
+    ...frames, document: { visibilityState: "visible" as const },
+    performance: { now: () => 27 },
+    requestAnimationFrame(callback: FrameRequestCallback) {
+      requested++;
+      return frames.requestAnimationFrame(callback);
+    },
+    setTimeout(callback: () => void, delay: number) {
+      return delay === 32 ? 3 : frames.setTimeout(callback);
+    },
+    clearTimeout(id: number) { if (id !== 3) frames.clearTimeout(); }
+  };
+  const continuation = yieldOpeningPaint(runtime);
+  frames.frame();
+  frames.task();
+  assert.equal(requested, 1);
+  await continuation;
 });

@@ -42,7 +42,7 @@ export function sampleAfterPaint(sample: () => void, period: number,
 // paints. Separate those imports on visible launches only. A tab hidden
 // after scheduling must still be able to continue without another frame.
 export function yieldOpeningPaint(runtime: PaintRuntime & {performance?: Pick<Performance, "now">; document: Pick<Document, "visibilityState">} | undefined =
-  typeof window === "undefined" ? undefined : window): Promise<void> {
+  typeof window === "undefined" ? undefined : window, phase: "entry" | "continuation" = "continuation"): Promise<void> {
   if (!runtime || runtime.document.visibilityState !== "visible") return Promise.resolve();
   return new Promise(resolve => {
     let task: number | undefined;
@@ -56,7 +56,7 @@ export function yieldOpeningPaint(runtime: PaintRuntime & {performance?: Pick<Pe
         // On a warm reopen even the first callback can arrive a frame late.
         // Do not stack another large import on that overdue frame. Keep
         // the original deadline across the retry, including on tab hide.
-        if (!retried && runtime.document.visibilityState === "visible" &&
+        if (phase === "entry" && !retried && runtime.document.visibilityState === "visible" &&
             runtime.performance && runtime.performance.now() - stamp >= 1000 / 60) {
           retried = true;
           frame = runtime.requestAnimationFrame(afterFrame);

@@ -1,0 +1,9 @@
+build,action,median_tick_ms,press_to_credit_ms,worst_draw_ms,misses,long_tasks,long_animation_frames
+updated,hay,16.665,39,29,0,0,0
+updated,bond,16.665,,18,0,0,0
+reference,hay,16.665,54,30,0,0,0
+reference,bond,16.665,,24,0,0,0
+reference,hay,16.665,57,40,0,0,0
+reference,bond,16.665,,38,0,0,0
+updated,hay,16.665,30,29,0,0,0
+updated,bond,16.665,,20,0,0,0
