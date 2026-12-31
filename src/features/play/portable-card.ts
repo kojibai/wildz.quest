@@ -266,11 +266,18 @@ export function digestCarriedHistory(value: unknown) {
 // historical format on mismatch. Preserve the original bytes and digest,
 // and never mix a legacy traversal with the immutable English cache.
 export function matchesPlayerVaultDigest(value: {schema: string}, digest: string) {
+  const check = playerVaultDigestSteps(value,digest);
+  let step = check.next();
+  while (!step.done) step = check.next();
+  return step.value;
+}
+
+export function* playerVaultDigestSteps(value: {schema:string},digest:string): Generator<undefined,boolean> {
   if (value.schema !== "receiz.wilds_player_vault.v3" || !/^sha256:[a-f0-9]{64}$/.test(digest)) return false;
-  if (digestCarriedHistory(value) === digest) return true;
+  if ((yield* carriedHistoryDigestSteps(value)) === digest) return true;
   const posix = new Intl.Collator("en-US-u-va-posix");
   return posix.resolvedOptions().locale.includes("posix")
-    && finishDigest(digestSteps(historyParts(value, "", posix.compare))) === digest;
+    && (yield* digestSteps(historyParts(value, "", posix.compare))) === digest;
 }
 
 function finishDigest(steps: Generator<undefined,string>) {

@@ -1,7 +1,7 @@
 import type { ReceizKeyFile } from "@receiz/sdk";
 import { portableCardBaseProofAsset } from "../../features/play/portable-card";
 import { vaultBaseDigest } from "../../features/play/vault-source-blocks";
-import { extractWildzRecoveryCards } from "./wildz-cross-platform-cards";
+import { readDeliveredPlayerCards } from "./wildz-cross-platform-cards";
 import type { WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import { createWildzIdentityBinding, requireWildzPlayerBinding } from "./wildz-identity-binding";
 
@@ -26,11 +26,8 @@ export async function encodeBoundPlayer(player: WildsPlayerVaultPayload, keyFile
 export async function openBoundPlayer(player: WildsPlayerVaultPayload, binding: unknown, keyFile: ReceizKeyFile) {
   if (!binding || player?.schema !== "receiz.wilds_player_vault.v3" || player.appearance)
     throw Error("wildz_restore_binding_invalid");
-  // The V3 reader runs the full Vault verifier, including every imported
-  // card, before we check the signature against that same complete player.
-  const { extraction, quarantinedAssets } = await extractWildzRecoveryCards({
-    pngBasis: null, verifiedPortableSnapshot: player, restoredVaultFiles: []
-  });
+  // Check the V3 source, including any new cards, before binding it.
+  const { extraction, quarantinedAssets } = await readDeliveredPlayerCards(player);
   if (extraction.player !== player) throw Error("wildz_restore_binding_invalid");
   await requireWildzPlayerBinding(keyFile, { player, vaultDigest: inventoryDigest(player) }, binding);
   return { player, assets: extraction.assets, quarantinedAssets };

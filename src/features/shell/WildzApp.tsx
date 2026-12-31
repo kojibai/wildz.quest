@@ -1636,10 +1636,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source);
       try {
         const {readWildzLoginSave,prepareWildzLoginRecovery}=await import("../identity/wildz-resume-player");
-        const record=await readWildzLoginSave(signal).catch(error=>{
+        const record=await readWildzLoginSave(signal,globalThis.fetch,source.playState).catch(error=>{
           // A session can reconnect before its first authenticated GET
           // succeeds. Retry only the read. Never replay a restore or seal.
-          failedRead=true;
+          failedRead=!(error instanceof Error && error.message==="wildz_login_rows_invalid");
           throw error;
         });
         if(!current())return;

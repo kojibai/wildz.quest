@@ -1,3 +1,4 @@
+import { LOGIN_ROWS, readLoginStream } from "../../lib/performance/wildz-login-rows";
 import type { ReceizKeyFile } from "@receiz/sdk";
 import type { WildzContinuitySnapshot } from "../../lib/receiz/wildz-identity-adapter";
 import type { WildzPlayerStateRecord } from "../../lib/receiz/wildz-player-state-sync";
@@ -102,9 +103,10 @@ export async function resumeBoundWildzPlayer(source: WildzContinuitySnapshot, re
   return apply?.(source) ?? null;
 }
 
-export async function readWildzLoginSave(signal: AbortSignal, fetcher = globalThis.fetch) {
-  const response = await fetcher("/api/wilds/player-state", { credentials:"same-origin", cache:"no-store", headers:{"x-wildz-player-state-response":"resume"}, signal });
+export async function readWildzLoginSave(signal: AbortSignal, fetcher = globalThis.fetch, local?: WildzContinuitySnapshot["playState"]): Promise<LoginSave | null> {
+  const response = await fetcher("/api/wilds/player-state", { credentials:"same-origin", cache:"no-store", headers:{accept: LOGIN_ROWS,"x-wildz-player-state-response":"resume"}, signal });
   if (!response.ok) throw Error("wildz_player_state_unavailable");
+  if (response.body && response.headers.get("content-type")?.split(";")[0] === LOGIN_ROWS) return readLoginStream(response.body,local);
   const data = await response.json();
   return data?.ok === true ? data.record as LoginSave | null : null;
 }

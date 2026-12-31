@@ -1,3 +1,4 @@
+import { canSeparatePlayer, LOGIN_ROWS, loginStream } from "@/lib/performance/wildz-login-rows";
 import { prepareUploadRun } from "@/lib/receiz/wildz-player-state-segments";
 import { gunzipSync } from "node:zlib";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
@@ -39,6 +40,9 @@ export async function GET(request: NextRequest) {
     if (request.headers.get("x-wildz-player-state-response") === "resume") {
       const source = record?.binding ? { playerId:record.playerId, binding:record.binding,
         player:record.boundPlayer ?? record.player } : null;
+      if (source && request.headers.get("accept") === LOGIN_ROWS && canSeparatePlayer(source.player)) {
+        return new NextResponse(loginStream(source), {headers:{"cache-control":"private, no-store","content-type":LOGIN_ROWS}});
+      }
       return stateResponse({ok:true,record:source}, {headers:{"cache-control":"private, no-store"}});
     }
     const response = projectWildzPlayerStateResponse(record, { ifNoneMatch: request.headers.get("if-none-match") });

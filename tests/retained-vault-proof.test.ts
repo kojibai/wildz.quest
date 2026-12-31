@@ -252,3 +252,33 @@ test("a fresh vault checks the exact owner, consumes custody on denial and still
   changed[40]! ^= 1;
   await assert.rejects(requireWildzIdentityBindingFromEnvelope(changed));
 });
+
+test("streamed login retains exact admitted cards, verifies just the insertion and rejects altered bodies",async()=>{
+  const {loginStream,readLoginStream} = await import("../src/lib/performance/wildz-login-rows");
+  const {verifyAndAdmitWildsCard} = await import("../src/features/play/admitted-inventory");
+  const first = createWildsPlayerVault(inputFor([card("first"),card("last")]));
+  const held = JSON.parse(JSON.stringify(first.playState)) as typeof first.playState;
+  for (const asset of held.inventory) assert.ok(verifyAndAdmitWildsCard(asset));
+  const player = createWildsPlayerVault(inputFor([card("last"),card("added"),card("first")]));
+  const source = {playerId:player.playerId,player,binding:{} as NonNullable<Parameters<typeof loginStream>[0]["binding"]>};
+  const received = await readLoginStream(loginStream(source),held);
+  assert.deepEqual(received,JSON.parse(JSON.stringify(source)));
+  assert.equal(received.player.playState.inventory[0],held.inventory[1]);
+  assert.equal(received.player.playState.inventory[2],held.inventory[0]);
+  const before = admittedInventoryDiagnostics().verifierCalls;
+  assert.ok(verifyWildsPlayerVault(received.player,{admitImportedCards:true}).ok);
+  assert.equal(admittedInventoryDiagnostics().verifierCalls-before,1);
+  const altered = JSON.parse(JSON.stringify(source));
+  altered.player.playState.inventory[0].manifest.extra = "🪶";
+  const changed = await readLoginStream(loginStream(altered),held);
+  assert.notEqual(changed.player.playState.inventory[0],held.inventory[1]);
+  assert.equal(verifyWildsPlayerVault(changed.player,{admitImportedCards:true}).ok,false);
+  altered.player.playState.ownedWorldAdditions.creations = JSON.parse('{"__proto__":{"label":"🪶"},"key":{}}');
+  altered.player.playState.ownedWorldAdditions.creationEvents = { event: { value: "é" } };
+  const bytes = new Uint8Array(await new Response(loginStream(altered)).arrayBuffer());
+  const split = bytes.indexOf(0xf0)+1;
+  const decoded = await readLoginStream(new ReadableStream({start(c){c.enqueue(bytes.slice(0,split));c.enqueue(bytes.slice(split));c.close();}}));
+  assert.deepEqual(decoded,altered);
+  await assert.rejects(readLoginStream(new Response(bytes.slice(0,-5)).body!),/rows_invalid/);
+  await assert.rejects(readLoginStream(new Response(new Blob([bytes,bytes])).body!),/rows_invalid/);
+});

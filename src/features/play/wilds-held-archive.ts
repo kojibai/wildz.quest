@@ -56,3 +56,9 @@ export function reuseArchive(state:PlayState, held:HeldArchive|undefined):PlaySt
 export function pinReceivedQuarantine(state:PlayState) {
   if (Array.isArray(state.quarantinedInventory)) for (const card of state.quarantinedInventory) pinPlainProofData(card);
 }
+
+// Transport may offer a prior immutable row. Match every property before
+// sharing the object. An identifier alone can only locate a candidate.
+export function exactHeldRow(prior: unknown, row: unknown) {
+  return isDeeplyFrozenPlainProofData(prior) && exact(prior,row);
+}

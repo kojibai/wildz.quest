@@ -2,7 +2,7 @@ import { prepareWildsInventoryCardConvergence } from "./wilds-inventory-converge
 import { pinPlainProofData } from "./immutable-proof-data";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
-import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest } from "./portable-card";
+import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest, playerVaultDigestSteps } from "./portable-card";
 import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
@@ -172,7 +172,9 @@ export function* verifyWildsPlayerVaultSteps(
     // Verify the exact sealed payload before normalization. A later save parser
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
-    if (!matchesPlayerVaultDigest({ schema, ...payload },payloadDigest)) {
+    const source = { schema, ...payload };
+    const matches = sliced ? yield* playerVaultDigestSteps(source,payloadDigest) : matchesPlayerVaultDigest(source,payloadDigest);
+    if (!matches) {
       errors.push("wilds_player_vault_digest_invalid");
     } else if (options?.admitImportedCards) {
       // Only the importer owns these decoded objects. Pin and verify each

@@ -104,10 +104,22 @@ export async function extractVerifiedWildzCardsCooperatively(input: ExtractionIn
 // an approving verifier or parse the entire signed document again. If an
 // untrusted head cannot be isolated exactly, refuse the whole recovery.
 export async function extractWildzRecoveryCards(input: ExtractionInput) {
+  return recoveryCards(input);
+}
+
+// Already decoded signed player delivery, not a generic file scan. Use the
+// same incremental V3 reader for every size and preserve retirement isolation.
+// The caller must still check the binding against this exact verified player.
+export function readDeliveredPlayerCards(player: WildsPlayerVaultPayload) {
+  if (player?.schema !== "receiz.wilds_player_vault.v3") throw Error("wildz_restore_binding_invalid");
+  return recoveryCards({pngBasis:null,verifiedPortableSnapshot:null,restoredVaultFiles:[]},player);
+}
+
+async function recoveryCards(input:ExtractionInput, delivered?:WildsPlayerVaultPayload) {
   // The base, append and player can carry separate decoded instances of
   // the very same proof. Count distinct heads, never just the creature ID.
   const isolated = new Set<string>();
-  const extraction = await readCardSteps(extractCardSteps(input, true, isolated));
+  const extraction = await readCardSteps(extractCardSteps(input, true, isolated, delivered));
   const quarantinedAssets = isolated.size ? extraction.assets.filter(card => isolated.has(retirementHead(card))) : [];
   if (quarantinedAssets.length !== isolated.size) throw Error("wildz_restore_retirement_authority_untrusted");
   return { extraction, quarantinedAssets };
@@ -129,7 +141,7 @@ async function readCardSteps(steps: ReturnType<typeof extractCardSteps>) {
   }
 }
 
-function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolated?: Set<string>): Generator<void, WildzCrossPlatformCardExtraction> {
+function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolated?: Set<string>, delivered?: WildsPlayerVaultPayload): Generator<void, WildzCrossPlatformCardExtraction> {
   if (input.restoredVaultFiles.length > MAX_RESTORED_FILES) throw new Error("wildz_restore_schema_unsupported");
   const restoredBytes = input.restoredVaultFiles.reduce((total, file) => total + file.bytes.byteLength, 0);
   if (restoredBytes > MAX_RESTORED_BYTES) throw new Error("wildz_restore_artifact_too_large");
@@ -402,6 +414,7 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
     }
   };
 
+  if (delivered) yield* rememberPlayer(delivered,"portable-snapshot");
   if (input.pngBasis) yield* inspectPng(input.pngBasis, true);
   if (input.verifiedPortableSnapshot !== null) {
     if (new TextEncoder().encode(JSON.stringify(input.verifiedPortableSnapshot)).byteLength > MAX_RESTORED_BYTES) {

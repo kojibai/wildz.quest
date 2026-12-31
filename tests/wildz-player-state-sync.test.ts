@@ -220,6 +220,15 @@ test("a verified Identity Seal publishes the same encrypted player source throug
   }));
   assert.equal(loginRead.status,200);
   const loginSave=await loginRead.json();
+  const {readWildzLoginSave:readRows}=await import("../src/features/identity/wildz-resume-player");
+  const streamed=await readRows(new AbortController().signal,async (_url,options)=>{
+    const headers=new Headers(options?.headers);
+    headers.set("cookie", `${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session,secret)}`);
+    const result=await getPlayerState(new NextRequest("https://wildz.quest/api/wilds/player-state",{headers}));
+    assert.equal(result.headers.get("content-type"),"application/x-ndjson");
+    return result;
+  },player.playState);
+  assert.deepEqual(streamed,loginSave.record);
   assert.equal(loginSave.record.player.payloadDigest,latest.payloadDigest);
   assert.equal(loginSave.record.boundPlayer,undefined);
   assert.equal(loginSave.record.binding.playerPayloadDigest,latest.payloadDigest);
@@ -231,7 +240,7 @@ test("a verified Identity Seal publishes the same encrypted player source throug
   const key=async()=>identity.keyFile;
   const {prepareWildzLoginRecovery:prepareLogin}=await import("../src/features/identity/wildz-resume-player");
   const empty={...source,playState:null,playerContinuity:null};
-  const firstLogin=await prepareLogin(empty,loginSave.record,key);
+  const firstLogin=await prepareLogin(empty,streamed,key);
   assert.ok(firstLogin);
   const recovered=firstLogin(empty);
   assert.equal(recovered?.playState.beans,23);
