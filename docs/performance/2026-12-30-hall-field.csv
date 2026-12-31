@@ -1,0 +1,13 @@
+port,material,action,shaderLinks,missed,draws,medianTickMs,pressToCreditMs,worstDraw,drawStalls,creditMs,postCreditWorst,longTasks,frames,p95,max,over50,touch,moved
+3272,timber,timber,0,0,202,16.665,32,26,0,79,26,0,202,18,26,0,6,True
+3272,timber,bond,0,0,205,16.665,,18,0,,,0,205,17,18,0,4,True
+3271,timber,timber,0,0,202,16.665,45,24,0,91,24,0,202,17,24,0,10,True
+3271,timber,bond,0,0,208,16.665,,22,0,,,0,208,17,22,0,5,True
+3271,stone,stone,0,0,202,16.665,29,25,0,71,25,0,202,17,25,0,6,True
+3271,stone,bond,0,0,205,16.665,,19,0,,,0,205,17,19,0,4,True
+3272,stone,stone,0,0,204,16.665,32,27,0,80,27,0,204,18,28,0,9,True
+3272,stone,bond,0,0,206,16.665,,21,0,,,0,206,17,21,0,4,True
+3272,hay,hay,0,0,204,16.665,21,30,0,83,30,0,204,17,30,0,7,True
+3272,hay,bond,0,0,207,16.665,,27,0,,,0,207,17,28,0,5,True
+3271,hay,hay,0,0,204,16.665,23,32,0,78,32,0,204,17,32,0,6,True
+3271,hay,bond,0,0,206,16.665,,23,0,,,0,206,17,23,0,5,True
