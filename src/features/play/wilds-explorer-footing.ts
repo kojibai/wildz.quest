@@ -6,6 +6,13 @@ export const WILDS_EXPLORER_THIGH = .38;
 export const WILDS_EXPLORER_SHIN = .34;
 export const WILDS_EXPLORER_BOOT_SOLE = .61 * .07;
 
+// The bottom two rings share a real tread from heel to ball. Keep the
+// ankle pivot and upper intact. The outer ring still bevels into the toe.
+export function wildsBootHeight(y: number) {
+  return y < 0 ? Math.max(-.61, y * .9) : y * .65;
+}
+const bevelDepth = -.07 * wildsBootHeight(-Math.cos(3 * Math.PI / 8));
+
 /** Bend the knee toward the toe while keeping the boot level. */
 export function writeWildsExplorerFoot(
   thigh: { x: number },
@@ -29,20 +36,20 @@ export function writeWildsExplorerFoot(
  * Boot mesh spans -.055 +/- .17 along local Z, with the sole below the ankle. */
 export function writeWildsRollingFoot(
   thigh: { x: number }, shin: { x: number }, boot: { x: number },
-  drop: number, forward: number, swing: number, running: boolean
+  drop: number, forward: number, swing: number, running: boolean, rollWeight = 1
 ) {
   const travel = Math.min(1, Math.max(-1, forward / (running ? .22 : .2)));
-  const roll = travel * travel * (travel > 0 ? .14 : -.24) - .14 * Math.max(0, swing);
+  // A staggered stance still has forward reach after stopping. The ankle
+  // finishes its roll while the feet stay where the last stride landed.
+  const roll = rollWeight * (travel * travel * (travel > 0 ? .14 : -.24) - .14 * Math.max(0, swing));
   // Project the curved sole onto the contact plane. During a roll the
   // load moves between the lower latitude rings of wildsExplorerBootGeometry.
   // A fixed pivot at the toe or heel leaves daylight beneath the boot.
   const sin = Math.sin(roll), cos = Math.cos(roll);
   const along = .17 * Math.abs(sin);
   const lift = Math.max(0, Math.max(
-    WILDS_EXPLORER_BOOT_SOLE * cos,
-    .0455 * .92387953 * cos + along * .38268343,
-    (.0455 * cos + along) * Math.SQRT1_2,
-    .0455 * .38268343 * cos + along * .92387953
+    WILDS_EXPLORER_BOOT_SOLE * cos + along * Math.SQRT1_2,
+    bevelDepth * cos + along * .92387953
   ) - .055 * sin - WILDS_EXPLORER_BOOT_SOLE);
   writeWildsExplorerFoot(thigh, shin, boot, drop - lift, forward);
   boot.x += roll;
@@ -139,7 +146,7 @@ export function wildsAnkleCorrection(gap: number, compression: number, scale: nu
 const sole = [0, -WILDS_EXPLORER_BOOT_SOLE, -.055];
 for (const ring of [1, 2, 3, 4]) {
   const radius = Math.sin(ring * Math.PI / 8);
-  const y = -.0455 * Math.cos(ring * Math.PI / 8);
+  const y = .07 * wildsBootHeight(-Math.cos(ring * Math.PI / 8));
   for (let i = 0; i < 12; i++) {
     const z = radius * Math.sin(i * Math.PI / 6);
     sole.push(-.09 * radius * Math.cos(i * Math.PI / 6) * (1 - .12*z), y, .17*z - .055);
@@ -151,9 +158,17 @@ for (const ring of [1, 2, 3, 4]) {
  * local body's pose consumes this result. A missing surface is not ground. */
 export function wildsSoleGap(
   m: ArrayLike<number>, x: number, z: number, floor: number,
-  surface: WildsFootSurface, loam?: Ground
+  surface: WildsFootSurface | undefined, loam?: Ground
 ) {
   let gap = Infinity;
+  // A separate level support uses the admitted scene floor directly.
+  // Do not project an elevated boot down to the terrain under the deck.
+  if (!surface) {
+    for (let i = 0; i < sole.length; i += 3) {
+      gap = Math.min(gap, m[13] + m[1]*sole[i] + m[5]*sole[i+1] + m[9]*sole[i+2]);
+    }
+    return gap;
+  }
   const ox = x + m[12], oy = floor + m[13], oz = z + m[14];
   for (let i = 0; i < sole.length; i += 3) {
     const a = sole[i], b = sole[i+1], c = sole[i+2];

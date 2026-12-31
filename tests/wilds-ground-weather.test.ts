@@ -89,7 +89,15 @@ test("contact shade reads the final boot matrices and clears absent actors witho
  left.setPosition(-.25,.32,0);
  weather.contact();
  assert.ok(Math.abs(feet[0]+.305)<1e-6);
- assert.ok(Math.abs(feet[1]-.25)<1e-6);
+ assert.ok(Math.abs(feet[1]-(.32-.61*.07))<1e-6);
+ const axes = shader.uniforms.soleAxes!.value as Float32Array;
+ assert.ok(Math.abs(axes[0]-.103)<1e-6 && Math.abs(axes[2])<1e-6);
+ assert.ok(Math.abs(axes[5]-.103)<1e-6 && Math.abs(axes[3])<1e-6);
+ left.makeRotationX(.37).scale(new THREE.Vector3(.83,.83,.83)).setPosition(.1,.2,.3);
+ weather.contact();
+ const toe = new THREE.Vector3(0,-.61*.07,.103-.055).applyMatrix4(left);
+ for(const [i,v] of toe.toArray().entries())assert.ok(Math.abs(feet[i]+axes[i]-v)<1e-6);
+ assert.equal(shader.uniforms.soleAxes!.value,axes);
  assert.equal(feet[3],1);
  assert.ok(Math.abs(feet[6]+.055)<1e-6);
  assert.deepEqual([...feet.slice(8)],[-1,.125,2,1]);

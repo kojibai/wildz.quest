@@ -292,7 +292,7 @@ test("a planted boot keeps a sole ring in contact throughout heel strike and toe
     let gap=Infinity;
     for(let ring=-4;ring<=4;ring++){
       const theta=ring*Math.PI/8;
-      const y=Math.max(-.61,-.65*Math.cos(theta))*.07;
+      const y=Math.max(-.61,-.9*Math.cos(theta))*.07;
       const z=.17*Math.sin(theta)-.055;
       gap=Math.min(gap,ankle+y*Math.cos(pitch)-z*Math.sin(pitch));
     }

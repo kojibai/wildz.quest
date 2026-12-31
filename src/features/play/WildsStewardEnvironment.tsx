@@ -10,7 +10,7 @@ import type { WildsStructureV1 } from "./wilds-steward-construction";
 import { projectWildsTerrainActorPosition } from "./wilds-terrain-rendering";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
-import { createWildsResourceMarkers } from "./wilds-resource-marker";
+import { createWildsResourceMarkers, HAY_ROOT } from "./wilds-resource-marker";
 import { projectWildsHarvestWorkPhase, projectWildsWorkPresentation, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { constructionSourcesNear, type WildsStewardPlacement } from "./wilds-steward-craft";
@@ -23,6 +23,7 @@ function createGeometry() {
     ...createWildsResourceMarkers(),
     sourceHit: new THREE.CylinderGeometry(.72, .72, 3.8, 10),
     workChip: new THREE.OctahedronGeometry(.09, 0),
+    chaff: new THREE.OctahedronGeometry(.09, 0).scale(.12, 1, .08),
     foundation: new THREE.BoxGeometry(5.6, .4, 4.8),
     post: new THREE.CylinderGeometry(.16, .2, 2.5, 8),
     beam: new THREE.BoxGeometry(5.4, .22, .28),
@@ -49,7 +50,8 @@ function createMaterials() {
     sourceHit: new THREE.MeshBasicMaterial({ visible: false }),
     timberChip: new THREE.MeshStandardMaterial({ color: "#d59b61", emissive: "#78512d", emissiveIntensity: .32, roughness: .82 }),
     stoneChip: new THREE.MeshStandardMaterial({ color: "#b9ccc1", emissive: "#526b60", emissiveIntensity: .22, roughness: .96 }),
-    hayBlade: new THREE.MeshStandardMaterial({ color: "#d9c76c", emissive: "#746522", emissiveIntensity: .3, roughness: .9 }),
+    hayBlade: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .96 }),
+    chaff: new THREE.MeshStandardMaterial({ color: "#dfb862", roughness: .96 }),
     foundation: new THREE.MeshStandardMaterial({ color: "#68766e", roughness: .95 }),
     wood: new THREE.MeshStandardMaterial({ color: "#73513b", roughness: .88 }),
     roof: new THREE.MeshStandardMaterial({ color: "#275947", roughness: .78, side: THREE.DoubleSide }),
@@ -239,6 +241,7 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, interact
   const actorElevation = useMemo(() => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, source.position.x, source.position.z, source.position.y), [siteRuntime, siteSpaceId, source.position.x, source.position.y, source.position.z]);
   const position: [number, number, number] = [source.position.x, actorElevation + .05, source.position.z];
   const ratio = Math.max(0, Math.min(1, availableCapacity / source.capacity));
+  const growth = .16 + .84 * ratio;
   return <group name={`steward-source-${source.sourceId}`} onClick={(event) => {
     const onInteract = interact.current;
     if (!onInteract) return;
@@ -248,9 +251,10 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, interact
     event.stopPropagation(); if (!pending) onInteract(source);
   }} position={position} userData={{ availableCapacity, capacity: source.capacity }}>
     {hay && <mesh name="hay-source-manifestation" castShadow geometry={geometry.hayTuft}
-      material={materials.hayBlade} scale={[1, .16 + .84 * ratio, 1]} />}
-    {activeWorkSource ? <ResourceWorkFragments activeWorkSource={activeWorkSource} geometry={geometry.workChip}
-      material={timber ? materials.timberChip : hay ? materials.hayBlade : materials.stoneChip} height={timber ? .78 : .34} /> : null}
+      material={materials.hayBlade} position-y={HAY_ROOT * (1 - growth)} scale-y={growth}
+      rotation-y={source.position.x * .73 + source.position.z * .37} />}
+    {activeWorkSource ? <ResourceWorkFragments activeWorkSource={activeWorkSource} geometry={hay ? geometry.chaff : geometry.workChip}
+      material={timber ? materials.timberChip : hay ? materials.chaff : materials.stoneChip} height={timber ? .78 : .34} /> : null}
     <mesh name="resource-tap-proxy" geometry={geometry.sourceHit} material={materials.sourceHit} position={[0, timber ? 1.8 : hay ? .45 : .38, 0]} scale={timber ? [1, 1, 1] : [.72, hay ? .22 : .2, .72]} />
   </group>;
 }

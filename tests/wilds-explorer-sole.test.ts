@@ -21,7 +21,7 @@ test("planted soles measure signed clearance against rotated steep ramps at worl
       for (let i = 0; i < boot.count; i++) {
         point.fromBufferAttribute(boot, i);
         if (point.y > 0) continue;
-        point.set(.09 * point.x * (1 - .12*point.z), .07 * Math.max(-.61, .65*point.y), .17*point.z - .055).applyMatrix4(m);
+        point.set(.09 * point.x * (1 - .12*point.z), .07 * Math.max(-.61, .9*point.y), .17*point.z - .055).applyMatrix4(m);
         expected = Math.min(expected, 8 + point.y - loam(68 + point.x, -4 + point.z));
       }
       const gap = wildsSoleGap(m.elements, 68, -4, 8, (x,z,field) => field!(x,z), loam);
@@ -58,7 +58,7 @@ test("a banked ankle on a steep traverse finds the uphill edge of the boot", () 
     for (let i = 0; i < shoe.count; i++) {
       p.fromBufferAttribute(shoe, i);
       if (p.y > 1e-6) continue;
-      p.set(.09 * p.x * (1 - .12*p.z), .07 * Math.max(-.61, .65*p.y), .17*p.z - .055).applyMatrix4(pose);
+      p.set(.09 * p.x * (1 - .12*p.z), .07 * Math.max(-.61, .9*p.y), .17*p.z - .055).applyMatrix4(pose);
       expected = Math.min(expected, 3 + p.y - height(p.x));
     }
     assert.ok(Math.abs(wildsSoleGap(pose.elements, 0, 0, 3, height) - expected) < .000001);
@@ -108,4 +108,45 @@ test("a falling knee absorbs uphill contact before landing with no downward reac
   const delta = wildsAnkleCorrection(-.17, .002, .81, 0, .61, true);
   assert.ok(Math.abs(-.17 - .81 * delta + .002) < 1e-7);
   assert.equal(wildsAnkleCorrection(.062,.002,.81,0,.61,true),0);
+});
+
+test("stationary boots support the heel and ball at the same level on terrain and separate decks", async () => {
+  const { wildsBootHeight, WILDS_EXPLORER_BOOT_SOLE } = await import("../src/features/play/wilds-explorer-footing");
+  const boot = new THREE.SphereGeometry(1, 12, 8);
+  const p = boot.getAttribute("position");
+  let heel = 0, ball = 0;
+  for (let i = 0; i < p.count; i++) {
+    const y = .07 * wildsBootHeight(p.getY(i));
+    assert.ok(y >= -WILDS_EXPLORER_BOOT_SOLE);
+    if (y === -WILDS_EXPLORER_BOOT_SOLE) {
+      const z = .17 * p.getZ(i) - .055;
+      if (z > .04) heel++;
+      if (z < -.15) ball++;
+    }
+  }
+  assert.ok(heel >= 3 && ball >= 3);
+  boot.dispose();
+  for (const tilt of [0, .08, -.14]) {
+    const pose = new THREE.Matrix4().makeRotationX(tilt).setPosition(0, WILDS_EXPLORER_BOOT_SOLE, 0);
+    const flat = wildsSoleGap(pose.elements, 10, 11, 20, undefined);
+    assert.ok(Math.abs(flat - wildsSoleGap(pose.elements, 10, 11, 20, () => 20)) < 1e-7);
+    if (!tilt) assert.ok(Math.abs(flat) < 1e-7);
+  }
+});
+
+test("the final stagger keeps each ankle over its landing point without holding the heel up", async () => {
+  const { writeWildsRollingFoot, WILDS_EXPLORER_THIGH, WILDS_EXPLORER_SHIN } = await import("../src/features/play/wilds-explorer-footing");
+  for (const running of [true, false]) for (const reach of [-.105, -.04, .04, .105]) {
+    const thigh = { x: 0 }, shin = { x: 0 }, boot = { x: 0 };
+    let lastPitch = Infinity;
+    for (const weight of [1, .75, .5, .25, 0]) {
+      writeWildsRollingFoot(thigh, shin, boot, .65, reach, 0, running, weight);
+      const pitch = Math.abs(thigh.x + shin.x + boot.x);
+      assert.ok(pitch < lastPitch);
+      lastPitch = pitch;
+      const forward = WILDS_EXPLORER_THIGH * Math.sin(thigh.x) + WILDS_EXPLORER_SHIN * Math.sin(thigh.x + shin.x);
+      assert.ok(Math.abs(forward - reach) < 1e-6);
+    }
+    assert.ok(lastPitch < 1e-7);
+  }
 });

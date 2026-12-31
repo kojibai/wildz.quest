@@ -1,3 +1,4 @@
+import { WILDS_EXPLORER_BOOT_SOLE } from "./wilds-explorer-footing";
 import type { WildsEnvironmentResponse } from "./wilds-environment-response";
 import type * as THREE from "three";
 import { GROUND_CLEARANCE, INV_PHI, wildsReliefGLSL, wildsSurfaceGLSL } from "./wilds-natural-form";
@@ -37,12 +38,17 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
   // Match the displayed boot centre, not the collision point. All inputs
   // remain relative to the explorer, even on a distant terrain rebase.
   const feet = {value:new Float32Array(12)};
+  const axes = {value:new Float32Array(6)};
   function boot(m: ArrayLike<number> | undefined, i: number) {
     const a = feet.value;
     if (!m) { a[i+3] = 0; return; }
-    a[i] = m[12] - .055*m[8];
-    a[i+1] = m[13] - .055*m[9] - .07*m[5];
-    a[i+2] = m[14] - .055*m[10];
+    // Transform the actual sole centre and its heel-to-ball half axis
+    // through the same yaw, bank, pitch and scale as the displayed boot.
+    const axis = i === 0 ? 0 : 3;
+    for (let j = 0; j < 3; j++) {
+      a[i+j] = m[12+j] - .055*m[8+j] - WILDS_EXPLORER_BOOT_SOLE*m[4+j];
+      axes.value[axis+j] = .103*m[8+j];
+    }
     a[i+3] = 1;
   }
   function contact() {
@@ -132,7 +138,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
     Object.assign(shader.uniforms, {
-      groundContacts: feet, rootShade: { value: shade?.map ?? null }, shadeTransform: { value: shade?.transform ?? null },
+      groundContacts: feet, soleAxes: axes, rootShade: { value: shade?.map ?? null }, shadeTransform: { value: shade?.transform ?? null },
       seabedTime: tide, wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
       groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
     shader.vertexShader = `
@@ -167,6 +173,14 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       varying float soilDamp;
       varying vec3 vSoil, vActorGround;
       uniform vec4 groundContacts[3];
+      uniform vec3 soleAxes[2];
+      float treadShade(vec4 base, vec3 axis) {
+        vec3 delta = vActorGround - base.xyz;
+        float t = clamp(dot(delta,axis) / max(.00001,dot(axis,axis)), -1., 1.);
+        vec3 gap = (delta - t*axis) * vec3(8.,13.,8.);
+        float edge = max(0.,1. - dot(gap,gap));
+        return base.w * edge * edge;
+      }
       float contactShade(vec4 base, vec3 inverseRadius) {
         vec3 gap = (vActorGround - base.xyz) * inverseRadius;
         float falloff = max(0., 1. - dot(gap,gap));
@@ -314,9 +328,9 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
       if (dot(vActorGround.xz,vActorGround.xz) < 1.44) {
         vec4 centre = .5 * (groundContacts[0]+groundContacts[1]);
         float body = .31 * contactShade(centre,vec3(1.26,1.74,1.26));
-        float sole = max(contactShade(groundContacts[0],vec3(3.66,6.,3.66)),
-                         contactShade(groundContacts[1],vec3(3.66,6.,3.66)));
-        occlusion = max(occlusion,body + .43*sole);
+        float sole = max(treadShade(groundContacts[0],soleAxes[0]),
+                         treadShade(groundContacts[1],soleAxes[1]));
+        occlusion = max(occlusion,body + .62*sole);
       }
       diffuseColor.rgb *= 1. - vec3(1.,.95,.83)*occlusion;
     `).replace("#include <normal_fragment_maps>", `
@@ -326,6 +340,7 @@ export function createGroundWeather(routes: readonly Route[] = [], shade?: { map
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);
+      totalEmissiveRadiance *= 1. - occlusion;
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, .52, max(soilDamp, strand));

@@ -1,0 +1,13 @@
+build,fixture,phase,boots,median_lowest_mm,median_heel_mm,median_ball_mm,max_lowest_mm,max_end_mm
+old,hay,idle,60,-2.0,6.7,6.6,-2,6.7
+old,hay,stop,60,-2.0,7.8,6.7,-2,10.3
+old,stone,idle,62,-2.0,6.55,6.75,-2,6.8
+old,stone,stop,60,-2.0,8.4,6.75,-2,11.8
+old,wood,idle,60,-2.0,7.2,6.8,-2,7.4
+old,wood,stop,60,-2.0,6.95,6.4,-2,8
+settled,hay,idle,60,-2.0,-1.9,-2.0,-2,-1.8
+settled,hay,stop,60,-2.0,-2.0,-2.0,-2,-1.9
+settled,stone,idle,60,-2.0,-1.9,-1.7,-2,-1.6
+settled,stone,stop,60,-2.0,-2.0,-2.0,-2,-1.9
+settled,wood,idle,60,-2.0,-1.6,-1.95,-2,-1.2
+settled,wood,stop,60,-2.0,-2.0,-2.0,-2,-2
