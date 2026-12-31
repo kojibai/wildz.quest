@@ -1,3 +1,4 @@
+import type { StagePlayerRun } from "./wildz-player-runs";
 import type { WildzPlayerStateRecord } from "../receiz/wildz-player-state-sync";
 
 export type WildzPlayerStateReceipt = Pick<WildzPlayerStateRecord, "playerId" | "sourceDigest" | "revision">;
@@ -47,7 +48,7 @@ type Publication = import("../receiz/wildz-player-state-signing").WildzPlayerSta
 
 // Retain only identifiers between requests. No part response can acknowledge
 // the player save, and changing owner cancels every remaining submission.
-export async function submitWildzPlayerState(body: string, submit: (payload: string) => Promise<Response | null>,
+export async function submitWildzPlayerState(source: string | ((stage: StagePlayerRun) => Promise<string | null>), submit: (payload: string) => Promise<Response | null>,
   sign: (entry: Publication) => Promise<string | null>, current: () => boolean) {
   const sent = new Set<string>();
   const sendSigned = async (publication: Publication) => {
@@ -73,6 +74,25 @@ export async function submitWildzPlayerState(body: string, submit: (payload: str
     }
     return true;
   };
+  let interrupted: Response | null = null;
+  const stage: StagePlayerRun = async (run,index) => {
+    if (!current()) return null;
+    const prepared = await submit(JSON.stringify({run,index}));
+    if (prepared?.status !== 202) {
+      interrupted = prepared && !prepared.ok ? prepared : null;
+      return null;
+    }
+    const {parts,segment} = await prepared.json();
+    if (!segment || !Array.isArray(parts) || !parts.length || !await publish(parts) || !current()) return null;
+    return segment;
+  };
+  let body: string | null;
+  try { body = typeof source === "string" ? source : await source(stage); }
+  catch (error) {
+    if (interrupted) return interrupted;
+    throw error;
+  }
+  if (!body || !current()) return null;
   // Keep highly compressible saves on the fast single request path.
   const segmented = body.length > 32 * PLAYER_SEGMENT_CHARS
     || (body.length > 8 * PLAYER_SEGMENT_CHARS && new Blob([body]).size > 32 * PLAYER_SEGMENT_CHARS);
@@ -80,11 +100,8 @@ export async function submitWildzPlayerState(body: string, submit: (payload: str
   if (segmented || response?.status === 413) {
     const segments: unknown[] = [];
     for (const run of playerStateRuns(body)) {
-      if (!current()) return null;
-      const prepared = await submit(JSON.stringify({ run, index: segments.length }));
-      if (prepared?.status !== 202) return prepared;
-      const { parts, segment } = await prepared.json();
-      if (!segment || !Array.isArray(parts) || !parts.length || !await publish(parts)) return null;
+      const segment = await stage(run,segments.length);
+      if (!segment) return interrupted;
       segments.push(segment);
     }
     if (!current()) return null;

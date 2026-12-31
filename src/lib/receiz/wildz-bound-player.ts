@@ -11,12 +11,16 @@ function inventoryDigest(player: WildsPlayerVaultPayload) {
 
 // Sign only the locally constructed player. A gateway merge, even one with
 // a valid content digest, cannot acquire the player's signature.
-export async function encodeBoundPlayer(player: WildsPlayerVaultPayload, keyFile: ReceizKeyFile) {
+export async function bindWildzPlayer(player: WildsPlayerVaultPayload, keyFile: ReceizKeyFile) {
   if (player.appearance) throw Error("wildz_private_appearance");
   const binding = await createWildzIdentityBinding({
     keyFile, playerId: player.playerId, playerPayloadDigest: player.payloadDigest, vaultDigest: inventoryDigest(player)
   });
-  return JSON.stringify({ player, binding });
+  return { player, binding };
+}
+
+export async function encodeBoundPlayer(player: WildsPlayerVaultPayload, keyFile: ReceizKeyFile) {
+  return JSON.stringify(await bindWildzPlayer(player,keyFile));
 }
 
 export async function openBoundPlayer(player: WildsPlayerVaultPayload, binding: unknown, keyFile: ReceizKeyFile) {

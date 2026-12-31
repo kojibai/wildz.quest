@@ -1,3 +1,4 @@
+import type { StagePlayerRun } from "./wildz-player-runs";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
@@ -10,6 +11,7 @@ import { isNormalizedWildsExplorationAtlas, wildsExplorationCheckpointDelta, typ
 export type WildzPlayerStateProjectionInput = Parameters<typeof createWildsPlayerVault>[0];
 
 type WorkerReply =
+  | { id:string; run:string; index:number }
   | { id: string; ok: true; body: string }
   | { id: string; ok: false; error: string };
 
@@ -29,7 +31,8 @@ export type WildzPlayerStateSigningMessage = {
 };
 
 export type WildzPlayerStateSerializer = {
-  serialize(input: WildzPlayerStateProjectionInput, keyFile?: ReceizKeyFile): Promise<string | null>;
+  serialize(input: WildzPlayerStateProjectionInput, keyFile?: ReceizKeyFile, stage?:StagePlayerRun): Promise<string | null>;
+  forgetRuns(): void;
   sign(input: Omit<WildzPlayerStateSigningMessage, "id">): Promise<string | null>;
   close(): void;
 };
@@ -40,10 +43,11 @@ export function createWildzPlayerStateSerializer(options: {
 } = {}): WildzPlayerStateSerializer {
   let worker: ProjectionWorker | null = null;
   let unavailable = false;
+  let resetRuns = false;
   let previous: { id: string; owner: string; inventory: Parameters<typeof inventoryChanges>[0];
     held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
-  const pending = new Map<string, { resolve(value: string | null): void; reject(cause: Error): void }>();
+  const pending = new Map<string, { stage?: StagePlayerRun; resolve(value: string | null): void; reject(cause: Error): void }>();
 
   const close = () => {
     worker?.terminate();
@@ -64,6 +68,15 @@ export function createWildzPlayerStateSerializer(options: {
       worker = created;
       created.onmessage = (event) => {
         const request = pending.get(event.data.id);
+        if ("run" in event.data) {
+          const port = event.ports[0];
+          if (!port) return;
+          const {run,index} = event.data;
+          void Promise.resolve().then(()=>request?.stage?.(run,index))
+            .then(segment=>port.postMessage(segment ?? null),()=>port.postMessage(null))
+            .finally(()=>port.close());
+          return;
+        }
         if (!request) return;
         pending.delete(event.data.id);
         if (event.data.ok) request.resolve(event.data.body);
@@ -100,12 +113,13 @@ export function createWildzPlayerStateSerializer(options: {
         }
       });
     },
-    serialize(input, keyFile) {
+    forgetRuns() { resetRuns = true; },
+    serialize(input, keyFile, stage) {
       const activeWorker = ensureWorker();
       if (!activeWorker) return Promise.resolve(null);
       const id = options.createId?.() ?? crypto.randomUUID();
       return new Promise<string | null>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        pending.set(id, { resolve, reject, stage });
         try {
           const inventory = input.playState?.inventory;
           // Structured cloning a restored Vault on every movement sync blocks
@@ -138,6 +152,7 @@ export function createWildzPlayerStateSerializer(options: {
           activeWorker.postMessage({
             id,
             ...(keyFile ? { keyFile } : {}),
+            ...(stage ? {incremental:true, resetRuns} : {}),
             input: playState ? { ...input, playState } : input,
             ...(reuseInventory ? { reuseInventory: true } : {}),
             ...(delta ? { inventoryBaseId: base!.id } : {}),
@@ -145,6 +160,7 @@ export function createWildzPlayerStateSerializer(options: {
             ...(reuseCreations ? { creationBaseId: base!.id } : {}),
             ...(atlasBaseId ? { atlasBaseId } : {})
           });
+          if (stage) resetRuns = false;
           lastAtlas = isNormalizedWildsExplorationAtlas(atlas) ? { id, owner: input.playerId, value: atlas } : undefined;
           // Never reuse a slot that was mutable at dispatch, even if
           // the caller later admits that same object after an edit.

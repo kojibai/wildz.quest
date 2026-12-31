@@ -6,7 +6,7 @@ test("player-state projection serialization completes through the worker without
   const posted: unknown[] = [];
   const worker = {
     onmessage: null as ((event: MessageEvent<
-      { id: string; ok: true; body: string } | { id: string; ok: false; error: string }
+      { id: string; ok: true; body: string } | { id: string; ok: false; error: string } | { id:string; run:string; index:number }
     >) => void) | null,
     onerror: null as ((event: ErrorEvent) => void) | null,
     postMessage(message: { id: string }) {

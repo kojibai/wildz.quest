@@ -558,6 +558,26 @@ test("oversized saves publish bounded SDK feeds, reject missing parts and restor
   assert.ok(staged.length > 32 && signedParts.size < staged.length);
   assert.equal((await post({ segments: staged.slice().reverse() })).ok, false);
   assert.deepEqual((await restore())?.player, JSON.parse(JSON.stringify(large)));
+  // The streaming path must go through the same signed reader, including
+  // on a later submission that reuses previously committed part references.
+  records.clear();
+  const { createPlayerRunWriter } = await import("../src/lib/performance/wildz-player-runs");
+  const { bindWildzPlayer } = await import("../src/lib/receiz/wildz-bound-player");
+  const writer = createPlayerRunWriter();
+  const bound = await bindWildzPlayer(player,identity.keyFile);
+  let calls=0;
+  const deliver = () => submitWildzPlayerState(stage => writer(bound,"fixture",stage), async text => {
+    const payload = JSON.parse(text);
+    if (payload.run) calls++;
+    return post(payload);
+  }, async item=>JSON.stringify(await sign(item)),()=>true);
+  assert.equal((await deliver())?.status,200);
+  assert.ok(calls>1);
+  assert.deepEqual((await restore())?.player,JSON.parse(JSON.stringify(player)));
+  calls=0;
+  assert.equal((await deliver())?.status,200);
+  assert.equal(calls,0);
+  assert.deepEqual((await restore())?.player,JSON.parse(JSON.stringify(player)));
   records.clear();
   for (const [key, record] of retained) records.set(key, record);
   records.set(parts[0].sourceUrl, records.get(parts[1].sourceUrl));

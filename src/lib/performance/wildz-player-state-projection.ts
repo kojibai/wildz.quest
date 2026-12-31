@@ -11,6 +11,8 @@ export type WildzPlayerProjectionMessage = {
   input: WildzPlayerStateProjectionInput;
   reuseInventory?: boolean;
   atlasBaseId?: string;
+  incremental?: boolean;
+  resetRuns?: boolean;
   inventoryBaseId?: string;
   creationBaseId?: string;
   inventoryDelta?: InventoryDelta;

@@ -1539,43 +1539,42 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       playerStateSyncInFlightRef.current = true;
       let retryDelay = 15_000;
       const identityFile=readWildzIdentityForSigning(queued.session.keyId);
-      void identityFile.then(async keyFile=>{
-        if (keyFile.keyId !== queued.session.keyId || !isCurrentWildzGameplaySource(continuityRef.current,queued))return null;
-        const workerBody=await wildzPlayerStateSerializer.serialize(projectionInput,keyFile);
-        if (workerBody !== null) return workerBody;
-        if (navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
+      const submit = async (payload: string) => {
+        const upload = await playerStateUpload(payload);
+        if (typeof upload.body !== "string" && upload.body.size > 4_000_000) return new Response(null, { status: 413 });
+        if (!navigator.onLine || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
+        return fetch("/api/wilds/player-state", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "content-type": upload.contentType,
+            "x-wildz-player-state-response": "receipt",
+            "x-wildz-player-state-proof": "1"
+          },
+          body: upload.body
+        });
+      };
+      const current = () => navigator.onLine && isCurrentWildzGameplaySource(continuityRef.current, queued);
+      void submitWildzPlayerState(async stage => {
+        const keyFile = await identityFile;
+        if (keyFile.keyId !== queued.session.keyId || !current()) return null;
+        const workerBody = await wildzPlayerStateSerializer.serialize(projectionInput,keyFile,stage);
+        if (workerBody !== null || !current()) return workerBody;
         return wildzGameplayBackground.run(async () => {
-          const {encodeBoundPlayer}=await import("../../lib/receiz/wildz-bound-player");
-          return encodeBoundPlayer(createWildsPlayerVault(projectionInput),keyFile);
+          const {bindWildzPlayer} = await import("../../lib/receiz/wildz-bound-player");
+          const {createPlayerRunWriter} = await import("../../lib/performance/wildz-player-runs");
+          const bound = await bindWildzPlayer(createWildsPlayerVault(projectionInput),keyFile);
+          return createPlayerRunWriter()(bound,JSON.stringify([bound.player.playerId,keyFile.keyId]),stage);
         }, { timeoutMs: 1_500 });
-      }).then(async (body) => {
-        // A seal can be restored while the worker is preparing an old save.
-        if (body === null || navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-        const submit = async (payload: string) => {
-          const upload = await playerStateUpload(payload);
-          if (typeof upload.body !== "string" && upload.body.size > 4_000_000) return new Response(null, { status: 413 });
-          if (!navigator.onLine || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-          return fetch("/api/wilds/player-state", {
-            method: "POST",
-            credentials: "same-origin",
-            cache: "no-store",
-            headers: {
-              "content-type": upload.contentType,
-              "x-wildz-player-state-response": "receipt",
-              "x-wildz-player-state-proof": "1"
-            },
-            body: upload.body
-          });
-        };
-        const current = () => navigator.onLine && isCurrentWildzGameplaySource(continuityRef.current, queued);
-        return submitWildzPlayerState(body, submit, async publication => {
-          const keyFile = await identityFile;
-          if (!keyFile || keyFile.keyId !== queued.session.keyId || !current()) return null;
-          return wildzPlayerStateSerializer.sign({
-            publication, actorId: queued.session.actorId, origin: window.location.origin, keyFile
-          });
-        }, current);
-      }).then(async (response) => {
+      }, submit, async publication => {
+        const keyFile = await identityFile;
+        if (keyFile.keyId !== queued.session.keyId || !current()) return null;
+        return wildzPlayerStateSerializer.sign({
+          publication, actorId: queued.session.actorId, origin: window.location.origin, keyFile
+        });
+      }, current).then(async (response) => {
+        if (response && !response.ok && (response.status === 400 || response.status === 503)) wildzPlayerStateSerializer.forgetRuns();
         if (!response) return;
         if (response.status === 413) retryDelay = 5 * 60_000;
         const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; record?: WildzPlayerStateRecord | null; receipt?: WildzPlayerStateReceipt } | null;
