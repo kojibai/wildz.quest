@@ -73,6 +73,10 @@ async function run(browser, material, fixture, port) {
           observer.observe(satchel, {attributes:true, attributeFilter:["aria-label"]});
         }
         for (const key of ["touch","position","redraw","move","next"]) delete opening.t[key];
+        // Keep the full tap window, but also isolate browser delivery from
+        // Playwright's visibility checks and wait for a stable target.
+        window.press = undefined;
+        window.addEventListener("pointerdown", () => { window.press = performance.now(); }, {capture:true, once:true});
         window.links = 0;
         window.start = performance.now();
       }, {action,material});
@@ -89,9 +93,12 @@ async function run(browser, material, fixture, port) {
         const draws = travel.draws.filter(([at]) => at >= window.start).map(([at]) => at);
         const drawTimes = [window.start,...draws,end];
         const drawGaps = drawTimes.slice(1).map((at,i) => at-drawTimes[i]);
-        const missed = opening.ticks.slice(1).reduce((sum,[at,stamp],i) => at < window.start ? sum :
-          sum + Math.max(0, Math.round((stamp-opening.ticks[i][1])*.06)-1),0);
+        const intervals = opening.ticks.slice(1).flatMap(([at,stamp],i) =>
+          at < window.start ? [] : [stamp - opening.ticks[i][1]]).sort((a,b) => a-b);
+        const missed = intervals.reduce((sum,ms) => sum + Math.max(0, Math.round(ms*.06)-1),0);
         return { shaderLinks: window.links, missed, draws:draws.length,
+          medianTickMs: Number(intervals[Math.floor(intervals.length/2)]?.toFixed(3)),
+          pressToCreditMs: window.credited >= window.press ? Math.round(window.credited-window.press) : undefined,
           worstDraw:Math.round(Math.max(...drawGaps)), drawStalls:drawGaps.filter(ms=>ms>50).length,
           creditMs:window.credited >= window.start ? Math.round(window.credited-window.start) : undefined,
           postCreditWorst:window.credited >= window.start ? Math.round(Math.max(...drawGaps.filter((_,i)=>drawTimes[i+1]>=window.credited))) : undefined,
@@ -100,7 +107,8 @@ async function run(browser, material, fixture, port) {
       });
       console.log(port, material, action, JSON.stringify(data));
       assert.ok(data.draws > 50, "expected sustained world draws during work and recovery");
-      if (action !== "bond") assert.ok(Number.isFinite(data.creditMs), "satchel credit must appear during the sample");
+      if (action !== "bond") assert.ok(Number.isFinite(data.creditMs) && Number.isFinite(data.pressToCreditMs),
+        "satchel credit must appear after the gather press during the sample");
       assert.ok(data.moved && data.touch >= 0);
       assert.match(await satchel.getAttribute("aria-label"), new RegExp("1 " + material));
     }

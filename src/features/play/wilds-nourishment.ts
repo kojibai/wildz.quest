@@ -1,10 +1,10 @@
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson } from "./portable-card";
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
-import {frameTerrain} from "./wilds-addressed-terrain";
+import {frameShape} from "./wilds-addressed-terrain";
 import {worldDistance,gridCacheKey,gridPoint,worldGridKey,type WorldPoint} from "./wilds-world-frame";
 import { WILDS_FLAGSHIP_LANDMARKS } from './wilds-landmarks';
-import { WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, distanceToWildsMajorRoute } from './wilds-terrain-authority';
+import { WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, withinWildsMajorRoute } from './wilds-terrain-authority';
 import { biomeForWorldTile,wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { PLAYER_BREATH_CAPACITY_MICRO } from './player-breath-energy';
 import { wildsAnimalFoodSource, type WildsAnimalFoodReceipt } from './wilds-animal-ecology';
@@ -115,8 +115,8 @@ export function wildsNourishmentPlantsForTile(tileX: number, tileZ: number,origi
   for (let slot = 0; slot < biome.ecology.bushCount; slot++) {
     const x = quantize(tileX * WILDS_TERRAIN_TILE_SIZE + 0.8 + unit(biome.seed, 0x17d4eb2d + slot * 31) * (WILDS_TERRAIN_TILE_SIZE - 1.6));
     const z = quantize(tileZ * WILDS_TERRAIN_TILE_SIZE + 0.8 + unit(biome.seed, 0x61c64e6d + slot * 43) * (WILDS_TERRAIN_TILE_SIZE - 1.6));
-    const terrain = frameTerrain(x,z,origin);
-    if (terrain.slope > .55 || !['soil', 'grass'].includes(terrain.surface) || distanceToWildsMajorRoute(x, z) < .85
+    const terrain = frameShape(x,z,origin);
+    if (terrain.slope > .55 || !['soil', 'grass'].includes(terrain.surface) || withinWildsMajorRoute(x, z, .85)
       || WILDS_FLAGSHIP_LANDMARKS.some(landmark => Math.hypot(x - landmark.position.x, z - landmark.position.z) < landmark.radius + WILDS_LANDMARK_BLEND_APRON)
       || wildsTerrainObstaclesForTile(tileX, tileZ,origin).some(obstacle => Math.hypot(x - obstacle.position.x, z - obstacle.position.z) < obstacle.radius + .7)) continue;
     const vegetable = slot % 3 === 0;

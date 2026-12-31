@@ -5780,7 +5780,7 @@ function MountedCampaign({
               activeCapabilityFamily={burrowBuilder.busy ? "burrow" : activeWorldCapability}
               activeWorkSource={activeWorkSource}
               sleepingCreationBed={sleepingInBed ? availableCreationBed : null}
-              nourishment={{plants:nourishmentPlants, animals:wildAnimals, livestock:ownedLivestock, hunt:huntPresentation, selectedAnimalId:nourishmentActionId, reducedMotion:qualityProfile.reducedMotion, onInspect:inspectNourishment, onGather:gatherFood, onHunt:huntAnimal, onCapture:captureLivestock, onProduce:collectLivestockFood}}
+              nourishment={{plants:nourishmentPlants, animals:wildAnimals, livestock:ownedLivestock, hunt:huntPresentation, reducedMotion:qualityProfile.reducedMotion, onInspect:inspectNourishment, onGather:gatherFood, onHunt:huntAnimal, onCapture:captureLivestock, onProduce:collectLivestockFood}}
               stewardPlacementPreview={stewardPlacementPreview}
               burrowPreview={burrowBuilder.preview ? {...burrowBuilder.preview,blocker:burrowBuilder.blocker} : null}
               creationEditing={creationOpen && !!liveCreationContext}

@@ -82,7 +82,9 @@ test("mounted support follows the same body without reaction during pause, reduc
   const props={card,player,terrainElevation:0,siteSpace:{spaceId},presence,mode:"follow",index:0,
     crewTravelRuntime:{current:{has:()=>dispatched}}};
   const frame=(changes={})=>{
-    const child=mounted.render({...props,...changes}).props.children[0].props;
+    const body=mounted.render({...props,...changes}).props.children;
+    assert.equal(body.type,"actor","the support creature has no second ground marker");
+    const child=body.props;
     mounted.frame({scene:{}});
     return [child.attentionYaw.current>0,!!child.fieldExpression.weather];
   };

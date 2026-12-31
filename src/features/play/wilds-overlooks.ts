@@ -1,5 +1,5 @@
 import { WILDS_FLAGSHIP_LANDMARKS, type WildsLandmarkId } from "./wilds-landmarks";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { wildsTerrainElevation } from "./wilds-terrain-authority";
 import { WILDS_AUTHORED_OVERLOOKS } from "./wilds-world-geography";
 
 export type WildsOverlookId = (typeof WILDS_AUTHORED_OVERLOOKS)[number]["id"];
@@ -12,14 +12,13 @@ export type WildsVistaState = Readonly<{
 }>;
 
 export function projectWildsOverlooks(player: { x: number; z: number }, radius = 34) {
-  return WILDS_AUTHORED_OVERLOOKS
-    .map((overlook) => ({
-      ...overlook,
-      elevation: sampleWildsTerrain(overlook.position.x, overlook.position.z).elevation,
-      distance: Math.hypot(overlook.position.x - player.x, overlook.position.z - player.z),
-      relative: { x: overlook.position.x - player.x, z: overlook.position.z - player.z }
-    }))
-    .filter((overlook) => overlook.distance <= radius);
+  return WILDS_AUTHORED_OVERLOOKS.flatMap(overlook => {
+    const x = overlook.position.x - player.x, z = overlook.position.z - player.z;
+    const distance = Math.hypot(x, z);
+    if (!(distance <= radius)) return [];
+    return [{ ...overlook, elevation: wildsTerrainElevation(overlook.position.x, overlook.position.z),
+      distance, relative: { x, z } }];
+  });
 }
 
 export function wildsOverlookAt(player: { x: number; z: number }, radius = 2.2) {

@@ -1462,10 +1462,6 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
     ref={group}
   >
     <WildsExplorer handActionsRef={hands} identityKey={`trainer:${trainer.id}`} remote style={style} worldPosition={{ x: trainer.position[0], z: trainer.position[2] }} />
-    <mesh position={[0, .035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-      <torusGeometry args={[.5, .045, 8, 32]} />
-      <meshStandardMaterial color="#f7d25b" emissive="#c68f25" emissiveIntensity={.78} />
-    </mesh>
     <Html className="wilds-trainer-challenge-anchor" style={overheadLabel} occlude={false} position={[0, 1.62, 0]} zIndexRange={[14, 1]}>
       <button aria-label={canChallenge ? `Battle trainer ${trainer.name}` : `Trainer ${trainer.name}, level ${trainer.challengeLevel}`}
         className="wilds-trainer-challenge-prompt" disabled={!canChallenge} title={rosterName}
@@ -2060,10 +2056,6 @@ function ActiveCompanion({ companionLight, traffic, homeVisit, cover, asset, app
         ? locomotion==="air" && !!readability.motionScale && <FlightWake gait={gait} glide={wake==="glide"} />
         : wake && <WildsAbilityWake key={wake+seed} family={wake} cadence={fighterAppearance?.cadenceMs ?? 1200}
         seed={seed} tint={fighterAppearance?.palette.glow ?? card.accent} still={!readability.motionScale}/>}
-      <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={locomotion !== "swim"}>
-        <torusGeometry args={[0.46, 0.035, 8, 36]} />
-        <meshStandardMaterial color="#f4fff6" emissive="#7cdea5" emissiveIntensity={0.55} transparent opacity={0.92} />
-      </mesh>
       <WildsFieldCompanion key={siteSpace.spaceId}
           accent={fighterAppearance?.palette.accent ?? card.accent}
           hideLabel={!!combatant} asset={asset} label={asset?.manifest.name ?? card.name}
@@ -2111,10 +2103,6 @@ function SupportCompanion({ traffic, presence, cover, suspended = false, world, 
   }, -.2);
   return <group ref={group} name={`trail-support-${index + 1}`} scale={index === 0 ? .62 : .54}>
     <WildsCreatureActor grounded gait={gait} attentionYaw={response.head} fieldExpression={response.expression} locomotion="ground" accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs} face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId} glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology} pose={index === 0 ? "curious" : "idle"} primary={appearance.palette.primary} secondary={appearance.palette.secondary} />
-    <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-      <torusGeometry args={[.4, .025, 8, 28]} />
-      <meshStandardMaterial color="#dffcf0" emissive="#58c99d" emissiveIntensity={.36} transparent opacity={.72} />
-    </mesh>
   </group>;
 }
 
@@ -2436,10 +2424,6 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
               elevation={actorPosition[1]+terrainElevation} groundAt={groundAt} /> : null)}
       <ExplorerContact moving={travel} elevation={actorPosition[1]+terrainElevation} />
       {avatar}
-      <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.48, 0.04, 8, 32]} />
-        <meshStandardMaterial color={player.practice ? "#f7c948" : "#6ef0c9"} emissive={player.practice ? "#f7c948" : "#37d688"} emissiveIntensity={0.62} />
-      </mesh>
       <Html className="wilds-remote-nameplate" style={overheadLabel} occlude={false} position={[0, visual?.look?.head ? 1.81 : 1.62, 0]} zIndexRange={[12, 0]}>
         <span>{player.handle}</span>
       </Html>
@@ -2973,16 +2957,6 @@ function Creature({
           primary={appearance?.palette.primary ?? card.color}
           secondary={appearance?.palette.secondary ?? card.color}
         />
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.34, 0]}>
-          <torusGeometry args={[0.46, 0.035, 8, 36]} />
-          <meshStandardMaterial
-            color="#fff2a8"
-            emissive="#f7c948"
-            emissiveIntensity={0.44}
-            transparent
-            opacity={0.95}
-          />
-        </mesh>
         <Html style={overheadLabel} occlude={false} position={[0, 1.36, 0]} className="wilds-world-label" zIndexRange={[10, 0]}>
           <span>{identity?.name.display ?? card.name}</span>
         </Html>

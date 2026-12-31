@@ -129,15 +129,26 @@ test("an expired update request drops its listener and cannot apply a later inst
   assert.deepEqual(worker.messages,[]);
 });
 
-test("only an untouched plain game launch may adopt a prepared release automatically", async () => {
-  const {canRefreshWildzLaunch,wildzReleaseManifest}=await import("../src/features/pwa/pwa-update");
-  const root=new URL("https://wildz.quest/");
-  assert.ok(canRefreshWildzLaunch(root,4999,false));
-  assert.ok(!canRefreshWildzLaunch(root,5000,false));
-  assert.ok(!canRefreshWildzLaunch(root,120,true));
-  for(const suffix of ["?wildzResume=x","?messages=1","#profile","u/user","guide"]) {
-    assert.ok(!canRefreshWildzLaunch(new URL(suffix,root),100,false));
-  }
+test("a prepared update remains a passive offer on launch, resume and controller replacement", async () => {
+  const { preparedWildzUpdate } = await import("../src/features/pwa/pwa-update");
+  const original = new FakeWorker("activated");
+  const next = new FakeWorker("installing");
+  assert.equal(preparedWildzUpdate(original, original, next), null);
+  next.state = "installed";
+  assert.equal(preparedWildzUpdate(null, null, next), null);
+  assert.equal(preparedWildzUpdate(original, original, next), next);
+  assert.equal(preparedWildzUpdate(original, original, next), next);
+  next.state = "activating";
+  assert.equal(preparedWildzUpdate(original, next, null), null);
+  next.state = "activated";
+  assert.equal(preparedWildzUpdate(original, next, null), next);
+  assert.equal(preparedWildzUpdate(next, next, null), null);
+  assert.deepEqual(next.messages, []);
+  assert.deepEqual(original.messages, []);
+});
+
+test("public release discovery only accepts local Next shell manifests", async () => {
+  const {wildzReleaseManifest}=await import("../src/features/pwa/pwa-update");
   assert.ok(wildzReleaseManifest("/_next/static/Valid_a-B/wildz-shell-assets.json"));
   for(const path of ["https://example.org/sw.js","/_next/static/../wildz-shell-assets.json","/other",null]) {
     assert.equal(wildzReleaseManifest(path),false);

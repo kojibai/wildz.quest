@@ -125,6 +125,13 @@ export function distanceToWildsMajorRoute(x: number, z: number) {
   return quantize(nearestRouteProjection(x, z).distance);
 }
 
+// maskExtent already contains the padded bounding boxes of every segment.
+// Only reject points certainly outside, leaving distance rounding unchanged.
+export function withinWildsMajorRoute(x: number, z: number, radius: number) {
+  return Math.abs(x) <= maskExtent + radius && Math.abs(z) <= maskExtent + radius
+    && distanceToWildsMajorRoute(x, z) < radius;
+}
+
 function routeMaskedElevation(projection: RouteProjection, elevation: number) {
   if (projection.distance >= ROUTE_BLEND) return elevation;
   const routeGrade = Math.max(-0.82, unmaskedElevation(projection.x, projection.z));

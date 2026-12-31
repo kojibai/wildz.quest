@@ -11,7 +11,7 @@ import {
   WILDZ_PREPARE_LOCAL_VOICE_MESSAGE,
   pwaLaunchNavigationTarget
 } from "@/features/pwa/pwa-events";
-import { activateWaitingUpdate, canRefreshWildzLaunch, wildzReleaseManifest } from "@/features/pwa/pwa-update";
+import { activateWaitingUpdate, preparedWildzUpdate, wildzReleaseManifest } from "@/features/pwa/pwa-update";
 import { recordWildzBrowserLifecycle } from "./pwa-lifecycle";
 
 let lifecycleBootRecorded = false;
@@ -84,35 +84,23 @@ export function PwaController() {
 
     const container = navigator.serviceWorker;
     let original = container.controller;
-    const launch = location.href;
-    let interacted = !original || document.hidden;
     let applying: AbortController | undefined;
     let timer = 0;
     let pending = false;
     let observed: ServiceWorker | null = null;
     let lastCheck = -Infinity;
-    let launchCheck = true;
     let failed: ServiceWorker | null = null;
     const events = new AbortController();
-    const disarm = () => { interacted = true; };
-    for (const type of ["pointerdown","keydown","input","click","touchstart","wheel","submit","popstate","hashchange","pagehide"]) {
-      window.addEventListener(type, disarm, {capture:true, passive:true, signal:events.signal});
-    }
     const clear = () => {
       window.clearTimeout(timer);
       applying?.abort();
       applying = undefined;
     };
-    const target = () => {
-      if (!original || !container.controller) return null;
-      if (registration?.waiting?.state === "installed") return registration.waiting;
-      return container.controller !== original && container.controller.state === "activated" ? container.controller : null;
-    };
+    const target = () => preparedWildzUpdate(original, container.controller, registration?.waiting ?? null);
     const safeView = () => !document.hidden && !document.activeElement?.matches("input, textarea, select, [contenteditable]")
       && !document.querySelector('.wildz-shell-overlay:not([hidden]), .wilds-command-sheet-vault, section[aria-label="Create with creatures"]');
-    const untouched = () => safeView() && launch === location.href && !window.scrollY
-      && canRefreshWildzLaunch(new URL(launch), performance.now(), interacted);
-    const apply = (automatic = false) => {
+    // Only a deliberate press may activate a release and request navigation.
+    applyRef.current = () => {
       const worker = target();
       if (cancelled || applying || !registration || !worker || !safeView()) return;
       const request = applying = new AbortController();
@@ -133,7 +121,7 @@ export function PwaController() {
         setUpdateStatus("applied");
         window.requestAnimationFrame(() => {
           if (request !== applying) return;
-          if (href !== location.href || !safeView() || (automatic && !untouched())) {
+          if (href !== location.href || !safeView()) {
             clear();
             sync();
             return;
@@ -146,7 +134,6 @@ export function PwaController() {
         });
       }, fail);
     };
-    applyRef.current = () => apply();
     function sync() {
       if (cancelled) return;
       original ??= container.controller;
@@ -160,10 +147,6 @@ export function PwaController() {
       const worker = target();
       setWaiting(worker);
       setUpdateStatus(worker && worker === failed ? "retry" : "idle");
-      if (worker && worker !== failed && launchCheck && !registration?.installing && untouched()) {
-        launchCheck = false;
-        apply(true);
-      }
     }
     const attach = (value: ServiceWorkerRegistration) => {
       if (cancelled) return;
@@ -184,7 +167,7 @@ export function PwaController() {
     };
     // A cache-first document may describe last week's build. Never
     // re-register its old worker over an already prepared successor.
-    const check = async (initial = false) => {
+    const check = async () => {
       if (cancelled || pending || applying || document.hidden) return;
       pending = true;
       try {
@@ -210,11 +193,9 @@ export function PwaController() {
       } catch { /* A missing public release never interrupts this game. */ }
       finally {
         pending = false;
-        if (initial && !registration?.installing) launchCheck = false;
       }
     };
     const resume = () => {
-      disarm();
       sync();
       if (!document.hidden) void check();
     };
@@ -222,7 +203,6 @@ export function PwaController() {
     container.addEventListener("controllerchange", sync, {signal:events.signal});
     document.addEventListener("visibilitychange", resume, {signal:events.signal});
     window.addEventListener("online", resume, {signal:events.signal});
-    window.addEventListener("offline", disarm, {signal:events.signal});
     window.addEventListener("pageshow", fromCache, {signal:events.signal});
     const interval = window.setInterval(() => {
       if (performance.now() - lastCheck >= 60_000) void check();
@@ -233,14 +213,14 @@ export function PwaController() {
     const prepare = () => {
       window.removeEventListener(WILDZ_WORLD_DRAWN, prepare);
       window.clearTimeout(fallback);
-      if (!controlled) void check(true);
+      if (!controlled) void check();
       void container.ready.then(({active}) => {
         if (cancelled) return;
         active?.postMessage({type:controlled ? WILDZ_PREPARE_LOCAL_VOICE_MESSAGE : "WILDZ_PREPARE_FIELD_VOICE"});
         if (controlled) void navigator.storage?.persist?.().catch(() => false);
       }).catch(() => undefined);
     };
-    if (controlled) void check(true);
+    if (controlled) void check();
     window.addEventListener(WILDZ_WORLD_DRAWN, prepare);
     const fallback = window.setTimeout(prepare, 1200);
 

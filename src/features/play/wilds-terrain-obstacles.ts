@@ -11,8 +11,7 @@ import { WILDS_BOSS_FAMILIES, type WildsBossFamilyId } from "./wilds-boss-ecolog
 import {
   WILDS_TERRAIN_TILE_SIZE,
   WILDS_LANDMARK_BLEND_APRON,
-  distanceToWildsMajorRoute,
-  sampleWildsTerrain,
+  withinWildsMajorRoute,
   wildsTerrainElevation
 } from "./wilds-terrain-authority";
 import {
@@ -210,17 +209,21 @@ function candidatePosition(tileX: number, tileZ: number, seed: number, slot: num
   };
 }
 
-function candidateIsClear(x: number, z: number, terrain: ReturnType<typeof sampleWildsTerrain>) {
+function candidateIsClear(x: number, z: number) {
   if (Math.hypot(x, z) < 15) return false;
-  if (distanceToWildsMajorRoute(x, z) < 1.4) return false;
-  if (WILDS_FLAGSHIP_LANDMARKS.some((landmark) => Math.hypot(x - landmark.position.x, z - landmark.position.z) < landmark.radius + WILDS_LANDMARK_BLEND_APRON)) return false;
-  return terrain.slope <= 0.62 && terrain.surface !== "shallow-water" && terrain.surface !== "deep-water";
+  if (withinWildsMajorRoute(x, z, 1.4)) return false;
+  return !WILDS_FLAGSHIP_LANDMARKS.some(landmark => {
+    const dx = x - landmark.position.x, dz = z - landmark.position.z;
+    const radius = landmark.radius + WILDS_LANDMARK_BLEND_APRON;
+    return Math.abs(dx) <= radius && Math.abs(dz) <= radius && Math.hypot(dx, dz) < radius;
+  });
 }
 
 function obstacleForCandidate(tileX: number, tileZ: number, seed: number, slot: number, kind: CandidateKind, tile: string, origin?: WorldPoint["origin"]): WildsTerrainObstacle | null {
   const position = candidatePosition(tileX, tileZ, seed, slot, kind);
-  const terrain = sampleWildsTerrain(position.x, position.z, origin ? frameShape(position.x,position.z,origin) : undefined);
-  if (!candidateIsClear(position.x, position.z,terrain)) return null;
+  if (!candidateIsClear(position.x, position.z)) return null;
+  const terrain = frameShape(position.x, position.z, origin);
+  if (!(terrain.slope <= .62) || terrain.surface === "shallow-water" || terrain.surface === "deep-water") return null;
   if (kind === "tree") {
     const radius = quantize(0.34 + hashUnit(seed, 0x165667b1 + slot * 19) * 0.21);
     const height = quantize(2.5 + hashUnit(seed, 0x9e3779b9 + slot * 23) * 2);

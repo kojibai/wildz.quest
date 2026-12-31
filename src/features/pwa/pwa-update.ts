@@ -113,6 +113,12 @@ export function wildzReleaseManifest(value: unknown): value is string {
   return typeof value === "string" && /^\/_next\/static\/[A-Za-z0-9_-]+\/wildz-shell-assets\.json$/.test(value);
 }
 
-export function canRefreshWildzLaunch(url: URL, now: number, interacted: boolean) {
-  return !interacted && now < 5000 && url.pathname === "/" && !url.search && !url.hash;
+// Discovery only describes an available action. A first install has no
+// previous controller. Another tab may already have activated a successor.
+export function preparedWildzUpdate<T extends UpdateWorker>(
+  original: T | null, controller: T | null, waiting: T | null
+): T | null {
+  if (!original || !controller) return null;
+  if (waiting?.state === "installed") return waiting;
+  return controller !== original && controller.state === "activated" ? controller : null;
 }

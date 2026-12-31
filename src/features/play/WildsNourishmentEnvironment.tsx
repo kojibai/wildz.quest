@@ -41,7 +41,6 @@ export type WildsNourishmentEnvironmentProps = Readonly<{
   harvestedSources?: WildsWorldProjection['harvestedSources'];
   siteRuntime?: WildsSiteRuntimeProjection;
   compactScenery?: boolean;
-  selectedAnimalId?: string | null;
   hunt?: WildsAnimalHuntPresentation | null;
   reducedMotion?: boolean;
   suspended?: boolean;
@@ -79,8 +78,6 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const animals=useMemo(batches,[]);
   const sceneOrigin=useRef({ ...props.origin });
   const sceneGroup=useRef<THREE.Group>(null);
-  const selectionRing=useRef<THREE.Mesh>(null);
-  const renderedSelection=useRef(props.selectedAnimalId);
   const renderedHunt=useRef<WildsAnimalHuntPresentation|null|undefined>(undefined);
   const huntFrame=useMemo(createWildsHuntAnimationFrame,[]);
   const huntPick=useMemo<Pick>(()=>({kind:'hunt'}),[]);
@@ -317,7 +314,6 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     beginFaunaCompany(company,now,responsive);
     const heardNewContact = contact && contact.atMs > observedContact.current;
     if (heardNewContact) observedContact.current = contact.atMs;
-    if(selectionRing.current)selectionRing.current.visible=false;
     // The sensed, audible and rendered animal share the same local footing.
     // Never rewrite the admitted anchor or the motion returned by the projector.
     const grounded = (p: {x:number;y:number;z:number}) => {
@@ -352,7 +348,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         Object.assign(audio.position,p);audio.position.y=groundY;audio.spaceId=current.spaceId??'wildz.space.outer.v1';audio.updatedAt=time.current.lastDraw;
       }
       if (camera && !effect) {
-        // Keep head turns, ears, horns and the selection ring inside the bound.
+        // Keep head turns, ears and horns inside the bound.
         // Contact, awareness and audio have already been sampled at this pose.
         faunaView.bounds.center.set(p.x - current.origin.x, groundY + .65 * pose.size - current.origin.y, p.z - current.origin.z);
         faunaView.bounds.radius = (animal.species === "meadow-goat" ? 1.15 : .7) * pose.size;
@@ -385,14 +381,6 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         slope.rotation.setFromUnitVectors(slope.up,slope.normal.set(-(p.slopeX??0),1,-(p.slopeZ??0)).normalize());
         incline=slope.transform.makeRotationFromQuaternion(slope.rotation);
         incline.setPosition(slope.normal.copy(pivot).applyQuaternion(slope.rotation).negate().add(pivot));
-      }
-      const ring=selectionRing.current;
-      if(ring&&current.selectedAnimalId===animal.animalId&&!effect){
-        ring.visible=true;
-        ring.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);
-        ring.rotation.set(-Math.PI/2,0,0);
-        if(incline)ring.quaternion.premultiply(slope.rotation);
-        ring.scale.setScalar(animal.species==='meadow-goat'?.55:.32);
       }
       // The muzzle, eyes, horns and ears turn together. Reuse the
       // exact same heading for adjacent parts of the articulated head.
@@ -597,8 +585,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       focus.animalId = "";
     }
     renderedAnimals.current=visibleAnimals;
-    const presentationChanged=renderedHunt.current!==props.hunt||renderedSelection.current!==props.selectedAnimalId;
-    renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;
+    const presentationChanged=renderedHunt.current!==props.hunt;
+    renderedHunt.current=props.hunt;
     // The next frame draws continuous motion at the latest coordinates. Draw
     // immediately when picking, visibility, or the actual mounted batch changes.
     if (animalChanged || resourcesChanged || originChanged || presentationChanged) {
@@ -660,17 +648,13 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         userData={{nourishment:true}} castShadow receiveShadow
         onClick={interactive ? event => activate(event, batch, shape) : undefined} />;
     });
-    const ring = <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}>
-      <torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} />
-    </mesh>;
-    return { plantMeshes, animalMeshes, ring };
+    return { plantMeshes, animalMeshes };
   }, [animals, compactPlantBody, fruitRaycast, interactive, plants, resources]);
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"
     userData={sceneData}
     position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
     {bindings.plantMeshes}
     {bindings.animalMeshes}
-    {bindings.ring}
     {props.hunt?<WildsAnimalHuntEffect hunt={props.hunt} origin={sceneOrigin} reducedMotion={props.reducedMotion??false} siteRuntime={props.siteRuntime}/>:null}
   </group>;
 }

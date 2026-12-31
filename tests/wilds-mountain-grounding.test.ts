@@ -122,7 +122,7 @@ test('grove trees and flowers independently follow their local mountain height',
   }
 });
 
-test('actual animal meshes, selection ring and nearby sound follow mountain skin while their proof anchors stay intact',()=>{
+test('actual animal meshes and nearby sound follow mountain skin while their proof anchors stay intact',()=>{
   const animal=Array.from({length:100},(_,i)=>animalEcology.wildsWildAnimalsForTile(i%10-5,Math.floor(i/10)-5)).flat()[0]!;
   assert.ok(animal);
   const p=animal.anchor,physical=admitWildsDiscoveryPhysicalNeighborhood(0,0);
@@ -143,11 +143,11 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
     batches:()=>Object.fromEntries(shapes.map(s=>[s,{mesh:null,count:0,picks:[],tones:[],colorsChanged:false}]))
   });
   const projected={...animal,position:p,status:'wild',canHunt:true,canCapture:true,distance:0};
-  const element=mounted.render({traffic:createCreatureTraffic(),animals:[projected],presenceMotion:senses,origin:visitor,kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
-  const meshes:THREE.InstancedMesh[]=[];let ring:THREE.Mesh|undefined;
+  const element=mounted.render({traffic:createCreatureTraffic(),animals:[projected],presenceMotion:senses,origin:visitor,kaiUPulse:0,siteRuntime});
+  const meshes:THREE.InstancedMesh[]=[];
   for(const child of element.props.children.flat().filter(Boolean)){
     if(child.type==='instancedMesh'){const mesh=new THREE.InstancedMesh(...child.props.args as [THREE.BufferGeometry,THREE.Material,number]);child.props.ref(mesh);meshes.push(mesh);}
-    if(child.props.name==='selected-landscape-animal'){ring=new THREE.Mesh();child.props.ref.current=ring;}
+    assert.notEqual(child.props.name,'selected-landscape-animal');
   }
   const anchor={...animal.anchor};
   mounted.flushEffects();mounted.frame({},1/60);
@@ -157,9 +157,11 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   assert.equal(senses.attention.animalId, animal.animalId, 'the resident hears the step ten metres above its base terrain');
   assert.equal(senses.attention.y,expected,'the companion looks at the visible animal');
   assert.equal(senses.faunaBodies[0]?.position.y,expected,'contact and hearing agree on the surface');
-  assert.ok(Math.abs(ring!.position.y-(expected-(p.y+10)+.025))<1e-6,'selection must follow its visible body');
-  const normal=new THREE.Vector3(0,0,1).applyQuaternion(ring!.quaternion);
-  assert.ok(normal.distanceTo(new THREE.Vector3(-.5,1,0).normalize())<.0001,'selection lies on the same incline as the feet');
+  const body = meshes[5]!;
+  const torso = new THREE.Matrix4();
+  body.getMatrixAt(0,torso);
+  const up = new THREE.Vector3().setFromMatrixColumn(torso,1).normalize();
+  assert.ok(up.distanceTo(new THREE.Vector3(-.5,1,0).normalize())<.15,'the visible torso follows the mountain incline');
   const limb=meshes.find(m=>m.geometry.type==='CylinderGeometry'&&m.material===meshes[5].material)!;
   const matrix=new THREE.Matrix4();let minY=Infinity;
   const vertex = new THREE.Vector3();
@@ -186,11 +188,10 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   mounted.frame({camera},1/60);
   assert.equal(limb.count,0);
   assert.equal(limb.instanceMatrix.version,version);
-  mounted.render({animals:[projected],origin:visitor,kaiUPulse:0,siteRuntime,selectedAnimalId:null});
+  mounted.render({animals:[projected],origin:visitor,kaiUPulse:0,siteRuntime});
   mounted.flushEffects();
-  assert.equal(limb.count,0,'an immediate selection change must use the same camera');
+  assert.equal(limb.count,0,'a presentation update must use the same camera');
   assert.equal(limb.instanceMatrix.version,version);
-  assert.equal(ring!.visible,false);
   camera.position.set(0,2,6);
   camera.lookAt(0,0,0);
   mounted.frame({camera},1/60);
@@ -201,12 +202,12 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   const movedAnimal = { ...projected, distance: .1 };
   let inspected: unknown;
   const nextProps = { animals: [movedAnimal], origin: { ...p, x: p.x + .1, y: p.y + 10 },
-    kaiUPulse: 0, siteRuntime, selectedAnimalId: animal.animalId,
+    kaiUPulse: 0, siteRuntime,
     onInspect: (animal: unknown) => { inspected = animal; } };
   const moved = mounted.render(nextProps);
   mounted.flushEffects();
   assert.equal(audio.get(`fauna:${animal.animalId}`),reader,'walking past a resident should keep its audio reader');
-  for (let i = 0; i < 3; i++) assert.equal(moved.props.children[i], element.props.children[i]);
+  for (let i = 0; i < 2; i++) assert.equal(moved.props.children[i], element.props.children[i]);
   assert.ok(meshes[5]!.count > 0, 'the animal is visible again');
   const click = element.props.children[1][0].props.onClick;
   click({ instanceId: 0, stopPropagation() {} });

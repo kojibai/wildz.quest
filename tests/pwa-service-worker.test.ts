@@ -509,3 +509,16 @@ test("reopening a shell with the same strong ETag avoids a second scan of startu
     assert.equal(worker.fetchCalls.length,tag.startsWith("W/") ? 2 : 1);
   }
 });
+
+test("a manifest-bound game launch keeps the installed shell until the prepared worker is accepted", async () => {
+  const worker = createWorkerHarness({
+    release: RELEASE, shellAssets: "/_next/static/qa-a/wildz-shell-assets.json",
+    fetch: async () => new Response("next release", { headers: { "content-type": "text/html" } })
+  });
+  await worker.putCached(SHELL_CACHE, "/", new Response("installed release", { headers: { "content-type": "text/html" } }));
+  for (const url of ["https://wildz.quest/", "https://wildz.quest/?messages=1"]) {
+    const result = await worker.dispatchFetch({ method: "GET", mode: "navigate", url });
+    assert.equal(await result.response?.text(), "installed release");
+  }
+  assert.equal(worker.fetchCalls.length, 0);
+});

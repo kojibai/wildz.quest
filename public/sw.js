@@ -5,6 +5,7 @@ const CARE_SCHEDULE_CACHE = "wildz-private-care-schedule-v1";
 const CARE_SCHEDULE_URL = "/__wildz/private-care-schedule";
 const CARE_LEVELS = new Set(["needs-care", "urgent", "sick", "dead"]);
 const release = new URL(self.location.href).searchParams.get("release") || "v3.0.0";
+const versionedShell = new URL(self.location.href).searchParams.has("shellAssets");
 const SHELL_CACHE = `wildz-shell-${release}`;
 const PUBLIC_CACHE = `wildz-public-${release}`;
 const AUDIO_CACHE = "wildz-audio-dcf17ad4caf7";
@@ -304,8 +305,10 @@ async function shellCacheFirst(request, url, event) {
   const cached = await cache.match(cacheKey);
   if (request.mode === "navigate") {
     if (cached) {
-      // Established PWAs must open without waiting for slow or missing network.
-      // Updates are prepared for the next launch without reloading this game.
+      // A manifest-bound release owns its entire game shell. Refreshing "/"
+      // in place could silently install the next document over this build.
+      // The controller discovers and prepares that release separately.
+      if (versionedShell && cacheKey === "/") return cached;
       event.waitUntil(refreshShellDocument(cache, cacheKey, request, cached).catch(() => undefined));
       return cached;
     }

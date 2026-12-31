@@ -17,7 +17,7 @@ import { indexVaultCompanions, projectVaultCompanionRoster, rosterLifeConditions
 import { WildsCommandDock, type WildsCommandItem, type WildsCommandKey } from "./WildsCommandDock";
 import { WildsCompanionCommand as CompanionCommand } from "./WildsCompanionCommand";
 import { WildzCreatureDrawer } from "./WildzCreatureDrawer";
-import { WildzDpad } from "./WildzDpad";
+import { WildzDpad as Dpad } from "./WildzDpad";
 import type { WildsMovementMode } from "./wilds-movement";
 import type { WorldOverlayEvent, WorldOverlayOwner, WorldOverlayStage, WorldOverlayState } from "./world-overlay-state";
 import { WILDS_FLIGHT_RELAUNCH_ENERGY, WILDS_GLIDE_RELAUNCH_ENERGY, type WildsAerialMode } from "./wilds-aerial-traversal";
@@ -39,6 +39,18 @@ const ignore = () => {};
 const DEFAULT_VERTICAL_READOUT = { layer: "ground", value: 0, safeMin: 0, safeMax: 0, blockerId: null } as const;
 
 const WildsCompanionCommand = memo(CompanionCommand);
+// Steering lives in the pad and its refs. Player translation alone does
+// not change its controls. A mode change or cancellation still reaches it.
+const WildzDpad = memo(Dpad);
+const SatchelCounts = memo(function SatchelCounts(materialCounts: { hay: number; timber: number; stone: number }) {
+  return (
+    <span aria-hidden="true" className="wildz-construction-counts">
+      <b key={`hay-${materialCounts.hay}`}><Icons.products size={11} />{materialCounts.hay}</b>
+      <b key={`timber-${materialCounts.timber}`}><Icons.timber size={11} />{materialCounts.timber}</b>
+      <b key={`stone-${materialCounts.stone}`}><Icons.quarry size={11} />{materialCounts.stone}</b>
+    </span>
+  );
+});
 
 function useStableEvent<Arguments extends unknown[]>(handler: (...args: Arguments) => void) {
   const handlerRef = useRef(handler);
@@ -489,11 +501,7 @@ export function WildzWorldControls({
             title={onOpenCreation ? "Create with creatures · tap or swipe up" : "Living Construction · tap or swipe up"}
             type="button"
           >
-            <span aria-hidden="true" className="wildz-construction-counts">
-              <b key={`hay-${materialCounts.hay}`}><Icons.products size={11} />{materialCounts.hay}</b>
-              <b key={`timber-${materialCounts.timber}`}><Icons.timber size={11} />{materialCounts.timber}</b>
-              <b key={`stone-${materialCounts.stone}`}><Icons.quarry size={11} />{materialCounts.stone}</b>
-            </span>
+            <SatchelCounts hay={materialCounts.hay} timber={materialCounts.timber} stone={materialCounts.stone} />
           </button>
       </div>
 

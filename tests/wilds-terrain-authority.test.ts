@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   WILDS_TERRAIN_VERSION,
   distanceToWildsMajorRoute,
+  withinWildsMajorRoute,
   isWildsShallowTerrain,
   sampleWildsTerrain,
   wildsTerrainElevation
@@ -110,4 +111,14 @@ test("streamed shallow cells match full surface classification across routes, sh
     assert.equal(isWildsShallowTerrain(x,z), surface === "shallow-water");
   }
   for (const band of ["deep-water","shallow-water","rock","trail"]) assert.ok(surfaces.has(band),band);
+});
+
+test("route clearance keeps the exact rounded distance decision inside and beyond authored terrain", () => {
+  for (const radius of [.85, 1.2, 1.4]) {
+    for (const x of [-34860, -129, -8, -.85, 0, 1.2, 1.4, 24, 6176]) {
+      for (let z = -61; z <= 61; z += .5) {
+        assert.equal(withinWildsMajorRoute(x, z, radius), distanceToWildsMajorRoute(x, z) < radius);
+      }
+    }
+  }
 });

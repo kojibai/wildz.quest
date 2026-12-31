@@ -144,7 +144,9 @@ const campaign = createPrewarmedPanel(async () => {
   await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
   const { prepareWildsPlantTextures } = await import(/* webpackMode: "eager" */ "../play/wilds-natural-material");
   prepareWildsPlantTextures();
-  if (performance.now() - start >= 10) await yieldOpeningPaint();
+  // The campaign registers several more milliseconds of modules. Keep
+  // that optional work out of the same turn as a slow scene import.
+  if (performance.now() - start >= 6) await yieldOpeningPaint();
   return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
 });
 const PlayCampaign = campaign.Panel;

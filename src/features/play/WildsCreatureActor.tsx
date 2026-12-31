@@ -756,12 +756,11 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
       wings.current.children[1]!.rotation.z = .55 - angle;
     }
     if (aura.current) {
-      aura.current.visible = !viewer && (!swimming || framePose === 'capture');
-      const celebrating = framePose === "capture";
-      const celebration = celebrating ? expression?.celebration : undefined;
-      aura.current.rotation.y = (expression?.phase ?? 0) + time * (celebration === "spin" ? 3.5 : celebrating ? 2.4 : .7) * motion;
-      if (!celebrating) aura.current.scale.setScalar(flourish==="glow" ? 1+.28*accentMotion : 1);
-      if (celebrating || changed) {
+      // Keep the brief celebration sparks on the action itself.
+      aura.current.visible = !viewer && (framePose === "capture" || flourish === "glow");
+      if (aura.current.visible) {
+        const celebration = expression?.celebration;
+        aura.current.rotation.y = (expression?.phase ?? 0) + time * (celebration === "spin" ? 3.5 : 2.4) * motion;
         aura.current.position.y = (legged ? -.448 * identity.height : tuckedFeet ? -.47 * identity.height : -.35) + (celebration === "leap" ? .12 * (1 + inhale) * motion : 0);
         aura.current.rotation.x = (celebration === "bow" ? .22 : celebration === "flutter" ? .17 * inhale : 0) * motion;
         aura.current.scale.setScalar(celebration === "glow" ? 1 + .12 * inhale * motion : 1);
@@ -850,8 +849,7 @@ export const WildsCreatureActor = memo(function WildsCreatureActor({
         <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFrills={hasFrills} hasHorns={hasHorns} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} />
       </group>
 
-      <group visible={!viewer} name={`wilds-creature-aura-${auraKind}`} ref={aura} position={[0, -0.43, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[0.48, 0.025, 7, 30]} /><meshStandardMaterial color={renderedGlow} emissive={renderedGlow} emissiveIntensity={0.52} transparent opacity={.38 + intensity * .4} /></mesh>
+      <group visible={false} name={`wilds-creature-aura-${auraKind}`} ref={aura} position={[0, -0.43, 0]}>
         {[0, 1, 2].map((index) => <mesh key={index} position={[Math.cos(index * 2.1) * 0.38, 0.08 + index * 0.045, Math.sin(index * 2.1) * 0.38]} rotation={[0, index, 0]} scale={[sparkRadius, sparkRadius * (expression?.aspect ?? 1), sparkRadius]}><primitive object={creatureDetailGeometry("gem")} attach="geometry" /><meshBasicMaterial color={index === 1 ? renderedAccent : renderedGlow} /></mesh>)}
       </group>
     </group>

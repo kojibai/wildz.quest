@@ -1473,11 +1473,14 @@ body:has(.wilds-stage:is(.is-world-tools-open,.is-command-panel-open), .wilds-ev
   box-shadow: inset 0 1px #fff9, inset 0 -2px #05644966, 0 0 11px #66efaf40;
   color: #06352b;
 }
+.wildz-update[data-state="applied"] .wildz-update-action { background: #cbffac; }
+.wildz-update[data-state="retry"] .wildz-update-action { background: #ffe09a; }
 .wildz-update:enabled:hover { transform: translateY(-1px); color: white; }
 .wildz-update:enabled:active { transform: scale(.96); }
 .wildz-update:focus-visible { outline: 3px solid #ffed9c; outline-offset: 4px; }
 .wildz-update:disabled { opacity: 1; cursor: progress; }
 @media (prefers-reduced-motion: no-preference) {
+  .wildz-update { animation: wildz-update-arrive .18s ease-out; }
   .wildz-update::after {
     content: "";
     position: absolute;
@@ -1486,9 +1489,10 @@ body:has(.wilds-stage:is(.is-world-tools-open,.is-command-panel-open), .wilds-ev
     background: linear-gradient(110deg,transparent 34%,#fbffdc4d 49%,transparent 64%);
     animation: wildz-update-glint .85s ease-out both;
   }
-  .wildz-update:disabled::after { animation: wildz-update-glint 1.5s ease-in-out infinite; }
-  .wildz-update:is([data-state="applying"],[data-state="refreshing"]) svg { animation: wildz-update-turn .85s linear infinite; }
+  .wildz-update:disabled::after { display: none; }
+  .wildz-update[data-state="applying"] svg { animation: wildz-update-turn .85s linear infinite; }
 }
+@keyframes wildz-update-arrive { from { opacity: 0; transform: translateY(5px); } }
 @keyframes wildz-update-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 @keyframes wildz-update-turn { to { transform: rotate(1turn); } }
 @media (max-width: 860px) {

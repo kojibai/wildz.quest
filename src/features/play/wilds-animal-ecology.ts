@@ -1,7 +1,7 @@
 import { NUMERIC_SPAN } from "./wilds-world-address";
-import {frameTerrain} from "./wilds-addressed-terrain";
+import {frameShape} from "./wilds-addressed-terrain";
 import {gridCacheKey,gridPoint,worldGridKey,type WorldPoint} from "./wilds-world-frame";
-import { WILDS_TERRAIN_TILE_SIZE, distanceToWildsMajorRoute } from './wilds-terrain-authority';
+import { WILDS_TERRAIN_TILE_SIZE, withinWildsMajorRoute } from './wilds-terrain-authority';
 import { biomeForWorldTile,wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import { projectWildsFaunaMotion } from './wilds-fauna-motion';
@@ -32,8 +32,8 @@ export function wildsWildAnimalsForTile(tileX: number, tileZ: number,origin?:Wor
   for (let slot = 0; slot < 2; slot++) {
     const x = quantize(tileX * WILDS_TERRAIN_TILE_SIZE + 2 + unit(biome.seed, 0x731d24 + slot * 17) * 8);
     const z = quantize(tileZ * WILDS_TERRAIN_TILE_SIZE + 2 + unit(biome.seed, 0x413ddb + slot * 31) * 8);
-    const terrain = frameTerrain(x,z,origin);
-    if (terrain.slope > .45 || !['soil', 'grass'].includes(terrain.surface) || distanceToWildsMajorRoute(x, z) < 1.2
+    const terrain = frameShape(x,z,origin);
+    if (terrain.slope > .45 || !['soil', 'grass'].includes(terrain.surface) || withinWildsMajorRoute(x, z, 1.2)
       || wildsTerrainObstaclesForTile(tileX, tileZ,origin).some(o => Math.hypot(x - o.position.x, z - o.position.z) < o.radius + 1.2)) continue;
     const species: WildsAnimalSpecies = (['ground-bird', 'meadow-goat', 'hare'] as const)[Math.min(2, Math.floor(unit(biome.seed, 0x951db + slot * 13) * 3))]!;
     animals.push(Object.freeze({ animalId: `wildz.animal.v1:${tile}:${species}:${slot}`, species,
@@ -77,7 +77,7 @@ function animalHabitat(animal: WildsWildAnimal): Habitat {
     if (blocked) continue;
     const elevations = new Float64Array(GRID * GRID);
     for (let z = 0; z < GRID && !blocked; z++) for (let x = 0; x < GRID; x++) {
-      const ground = frameTerrain(animal.anchor.x + (x / (GRID - 1) * 2 - 1) * radius,
+      const ground = frameShape(animal.anchor.x + (x / (GRID - 1) * 2 - 1) * radius,
         animal.anchor.z + (z / (GRID - 1) * 2 - 1) * radius, animal.anchor.origin);
       if (ground.slope > .55 || !['soil', 'grass'].includes(ground.surface)) { blocked = true; break; }
       elevations[z * GRID + x] = ground.elevation;

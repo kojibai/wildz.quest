@@ -38,5 +38,8 @@ test("the 3D world consumes one shared Kai expression without recoloring authore
   assert.deepEqual(projectActorWingRenderPlan({ ...powered, appendages: { ...powered.appendages, wings: { ...powered.appendages.wings, presence: "vestigial" } } }), { kind: "none", pairCount: 0 });
   assert.deepEqual(projectActorWingRenderPlan({ ...powered, appendages: { ...powered.appendages, wings: { ...powered.appendages.wings, function: "glide" } } }), { kind: "glide-membrane", pairCount: 2 });
   assert.deepEqual(projectActorWingRenderPlan(powered), { kind: "functional-wing", pairCount: 2 });
-  assert.match(actor, /color=\{renderedGlow\} emissive=\{renderedGlow\} emissiveIntensity=\{0\.52\}/);
+  assert.match(actor, /color=\{index === 1 \? renderedAccent : renderedGlow\}/);
+  assert.match(actor, /aura\.current\.visible = !viewer && \(framePose === "capture" \|\| flourish === "glow"\)/);
+  assert.doesNotMatch(actor, /<torusGeometry/);
+  assert.doesNotMatch(canvas.slice(0, canvas.indexOf("function SearchPulse(")), /<torusGeometry/);
 });
