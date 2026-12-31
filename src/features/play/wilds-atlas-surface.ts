@@ -8,7 +8,7 @@ type Cell = { regionX: number; regionZ: number; spanX: number; spanZ: number };
 
 /** Split only the camera neighborhood out of compact, possibly enormous runs.
  * Every neighboring patch uses the same integer grid and the same vertex IDs. */
-export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: number, centerZ: number, limit: number, origin?: WildsWorldAddress, mountains?: Set<MapMountainCell>) {
+export function* atlasSurfaceSteps(tiles: readonly WildsAtlasRenderTile[], centerX: number, centerZ: number, limit: number, origin?: WildsWorldAddress, mountains?: Set<MapMountainCell>) {
   const radius = 12, width = radius * 2 + 1;
   const left = Math.floor(centerX) - radius, top = Math.floor(centerZ) - radius;
   const right = left + width, bottom = top + width;
@@ -45,6 +45,20 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
   const indices = new Uint16Array(count*steps*steps*6);
   const vertices: {x:number; z:number; height:number; edge:number; elevation:number; sun:number; slope:number}[] = [];
   const seen = (x:number,z:number) => x>=0 && z>=0 && x<width && z<width && known[z*width+x]===1;
+  // Most interior cells have no coastline. Classify the surrounding
+  // nine cells once per region, instead of once per vertex. A missing
+  // neighbor still uses the full distance calculation, including holes.
+  const interior = new Uint8Array(known.length);
+  for (let j=0;j<width;j++) for (let i=0;i<width;i++) {
+    let covered = true;
+    for (let row=j-1; row<=j+1 && covered; row++) for (let col=i-1; col<=i+1; col++) {
+      if (!seen(col,row) && !(distant.length && (col<0 || row<0 || col>=width || row>=width))) {
+        covered = false;
+        break;
+      }
+    }
+    if (covered) interior[j*width+i] = 1;
+  }
   function vertex(x:number,z:number) {
     const key = z*stride+x;
     if (vertexMap[key]) return vertexMap[key]-1;
@@ -64,7 +78,7 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
     // feathered borders stay inside the known area, including around holes.
     const i=Math.min(width-1,Math.floor(rx)), j=Math.min(width-1,Math.floor(rz));
     let across = 1, along = 1, diagonal = 1;
-    for (let row=j-1; row<=j+1; row++) for (let col=i-1; col<=i+1; col++) {
+    if (!interior[j*width+i]) for (let row=j-1; row<=j+1; row++) for (let col=i-1; col<=i+1; col++) {
       if (seen(col,row) || (distant.length && (col<0 || row<0 || col>=width || row>=width))) continue;
       const dx=Math.max(col-rx,0,rx-col-1), dz=Math.max(row-rz,0,rz-row-1);
       if (!dx) along = Math.min(along, dz*3);
@@ -87,6 +101,7 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
       indices[next++]=a; indices[next++]=c; indices[next++]=b;
       indices[next++]=b; indices[next++]=c; indices[next++]=d;
     }
+    yield;
   }
   // Shade at the resolution of the displayed mesh. Use one-sided differences
   // at uncovered borders so the sea or the unknown never pulls a ridge down.
@@ -97,7 +112,9 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
     if (before) return (center - vertices[before-1].elevation) / spacing;
     return 0;
   }
-  for (const v of vertices) {
+  for (let at=0; at<vertices.length; at++) {
+    if ((at & 511) === 0) yield;
+    const v = vertices[at];
     const i = Math.round(v.x*steps), key = Math.round(v.z*steps)*stride+i;
     const dx = rise(i ? vertexMap[key-1] : 0,v.elevation,i+1<stride ? vertexMap[key+1] : 0);
     const dz = rise(vertexMap[key-stride], v.elevation, vertexMap[key+stride]);
@@ -117,6 +134,15 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
       elevation:a.elevation*wa+b.elevation*wb+c.elevation*wc};
   }
   return {left,top,steps,vertices,indices,ground,distant,origin,focusX:left+radius+.5,focusZ:top+radius+.5};
+}
+
+// Synchronous callers and the first chart render use exactly the same
+// sampler, vertex order, triangles and derivatives.
+export function atlasSurface(...args: Parameters<typeof atlasSurfaceSteps>) {
+  const work = atlasSurfaceSteps(...args);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
 }
 
 export type AtlasSurface = ReturnType<typeof atlasSurface>;

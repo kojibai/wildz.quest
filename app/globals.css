@@ -13647,6 +13647,15 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   isolation: isolate;
   overscroll-behavior-y: contain;
 }
+/* The sheet and roster have a definite width. Avoid measuring every
+   offscreen card and history control for their ancestors' intrinsic width.
+   Block sizes remain content driven, including long labels and zoom. */
+.wilds-command-sheet-vault .wilds-command-sheet-content,
+.wilds-command-sheet-vault .wilds-inventory,
+.wilds-command-sheet-vault .wilds-inventory-detail { contain: inline-size; }
+.wilds-command-sheet-vault,
+.wilds-command-sheet-vault .wilds-inventory,
+.wilds-command-sheet-vault .wilds-inventory-detail { grid-template-columns: minmax(0, 1fr); }
 .wilds-command-sheet-vault { height: min(92dvh, 860px); }
 .wilds-vault-opening { display: grid; min-height: min(40dvh, 360px); place-items: center; color: #bfd4c5; font-size: 13px; }
 .wilds-command-content { display: grid; gap: 8px; }

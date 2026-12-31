@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { createAtlasRenderer } from "./graphics-startup";
 import { Canvas, events as pointerEvents, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { nearbyAtlasDiscoveries } from "./wilds-atlas-discoveries";
@@ -16,7 +17,7 @@ import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsCrewMapMarker } from "./wilds-crew-map";
 import { wildsAtlasMapBounds, type WildsAtlasProjection } from "./wilds-world-atlas";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
-import { atlasOverview, atlasOverviewHeights, atlasSurface, type AtlasSurface } from "./wilds-atlas-surface";
+import { atlasOverview, atlasOverviewHeights, atlasSurface, atlasSurfaceSteps, type AtlasSurface } from "./wilds-atlas-surface";
 import { createAtlasReliefBinding } from "./wilds-atlas-relief";
 import { mapHeight, sampleWildsTerrainForMap, type MapMountainCell } from "./wilds-map-terrain";
 import { packAtlasMountains, overviewMountainCells, type RidgeUniforms } from "./wilds-atlas-mountains";
@@ -62,6 +63,50 @@ function atlasTerrainHeightScale(regionUnit: number) {
 
 export function atlasTerrainHeight(worldX: number, worldZ: number, regionUnit: number, origin?:WildsAtlasProjection["origin"]) {
   return mapHeight(worldX, worldZ,origin) * atlasTerrainHeightScale(regionUnit);
+}
+
+type ChartGrid = AtlasSurface & { mountains: Set<MapMountainCell> };
+
+// On a cold open, create the graphics context and sample the surface in
+// parallel. Keep partial geometry private. A cancelled request cannot mix
+// its mountains with another chart, even when the player changes frames.
+function useAtlasSurface(tiles: Parameters<typeof atlasSurface>[0], x: number, z: number, origin: WildsAtlasProjection["origin"]) {
+  const request = useMemo(() => ({ tiles, x, z, origin }), [tiles, x, z, origin]);
+  const [opening, setOpening] = useState<{ request: typeof request; grid: ChartGrid } | null>(null);
+  const ready = opening !== null;
+  useEffect(() => {
+    if (ready) return;
+    let cancelled = false;
+    const mountains = new Set<MapMountainCell>();
+    const work = atlasSurfaceSteps(request.tiles, request.x, request.z, ATLAS_MAX_TERRAIN_VERTICES, request.origin, mountains);
+    async function sample() {
+      let started = performance.now();
+      while (!cancelled) {
+        const step = work.next();
+        if (step.done) {
+          setOpening({ request, grid: { ...step.value, mountains } });
+          return;
+        }
+        if (performance.now() - started >= 2) {
+          await yieldWildzForeground();
+          started = performance.now();
+        }
+      }
+    }
+    void sample().catch(error => {
+      if (!cancelled) setOpening(() => { throw error; });
+    });
+    return () => { cancelled = true; };
+  }, [ready, request]);
+  // Panning an existing chart must never hide or retain an outdated mesh.
+  const current = useMemo(() => {
+    if (!opening || opening.request === request) return opening;
+    const mountains = new Set<MapMountainCell>();
+    const mesh = atlasSurface(request.tiles, request.x, request.z, ATLAS_MAX_TERRAIN_VERTICES, request.origin, mountains);
+    return { request, grid: { ...mesh, mountains } };
+  }, [opening, request]);
+  useEffect(() => { if (current !== opening) setOpening(current); }, [current, opening]);
+  return current?.grid;
 }
 
 export function WildsAtlasCanvas({
@@ -142,13 +187,10 @@ export function WildsAtlasCanvas({
     maxTiles: ATLAS_MAX_TERRAIN_TILES, maxSegmentsPerAxis: 1,
     maxVertices: ATLAS_MAX_TERRAIN_VERTICES
   }), [territory]);
-  const surface = useMemo(() => {
-    const mountains = new Set<MapMountainCell>();
-    return { ...atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin,mountains), mountains };
-  },[tiles,surfaceCenter,currentPosition.origin]);
+  const surface = useAtlasSurface(tiles, surfaceCenter.x, surfaceCenter.z, currentPosition.origin);
   const visiblePlaces = useMemo(() => {
     const markers: {place: SavedPlace; height: number}[] = [];
-    if (active && savedPlaces) for (const place of savedPlaces) {
+    if (active && surface && savedPlaces) for (const place of savedPlaces) {
       const ground = surface.ground(place.position.x, place.position.z);
       if (ground) markers.push({place, height: ground.height});
       if (markers.length === 12) break;
@@ -229,7 +271,7 @@ export function WildsAtlasCanvas({
         shadows={false}
       >
         <WildsGraphicsLifecycle surface="atlas" onLossChange={graphicsChange} />
-        <AtlasAssembly active={active} preparing={preparing && !graphicsLost}
+        {surface && <AtlasAssembly active={active} preparing={preparing && !graphicsLost}
           onPrepare={!graphicsLost && !prepared && (active || preparing) ? finishPreparation : undefined}
           terrain={<>
             <color attach="background" args={["#061820"]} />
@@ -311,7 +353,7 @@ export function WildsAtlasCanvas({
             onRenderCenterRegionChange={setRenderCenterRegion}
           />
           {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} prepared={prepared} />}
-        </AtlasAssembly>
+        </AtlasAssembly>}
       </Canvas>
     </div>
   );
@@ -826,12 +868,18 @@ function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid,relief,ridg
     const edges = new Float32Array(count);
     const verticalScale = atlasTerrainHeightScale(projection.regionUnit);
     let i = 0;
+    let regionX = NaN, regionZ = NaN;
     for (const vertex of grid.vertices) {
       const {x,z,elevation,slope,sun} = vertex;
-      const node = nodesByRegion.get(`${grid.left+Math.floor(x)}:${grid.top+Math.floor(z)}`);
+      const rx = grid.left+Math.floor(x), rz = grid.top+Math.floor(z);
+      if (rx !== regionX || rz !== regionZ) {
+        regionX = rx;
+        regionZ = rz;
+        biome.set(nodesByRegion.get(`${rx}:${rz}`)?.biome.ground.base ?? "#3f8a50");
+      }
       edges[i] = vertex.edge;
       color.copy(lowland).lerp(highland, THREE.MathUtils.smoothstep(elevation, 1, 11))
-        .lerp(biome.set(node?.biome.ground.base ?? "#3f8a50"), .16)
+        .lerp(biome, .16)
         .lerp(scree, Math.max(THREE.MathUtils.smoothstep(slope, .24, .68), THREE.MathUtils.smoothstep(elevation, 10, 17)))
         .multiplyScalar(.48 + Math.max(0, sun) * .98);
       samples[4*i] = x * WILDS_REGION_SIZE;
@@ -1007,15 +1055,21 @@ function AtlasTerrainDetails({ surface, projection, qualityProfile, center, loca
 }
 
 function MapRoutes({ projection, compact = false }: { projection: WildsAtlasProjection; compact?: boolean }) {
-  const routes = useMemo(() => WILDS_MAJOR_ROUTES.flatMap((route) => (
-    clipWildsAtlasRouteSegments(route.points, projection.territory ?? projection.nodes).map((segment) => new THREE.CatmullRomCurve3(
-      segment.map((point) => {
-      const x = atlasLocalCoordinate(point.x, projection.centerRegion.x, projection.regionUnit);
-      const z = atlasLocalCoordinate(point.z, projection.centerRegion.z, projection.regionUnit);
-      return new THREE.Vector3(x, atlasTerrainHeight(point.x, point.z, projection.regionUnit,projection.origin) + (compact ? .019 : .045), z);
-    })
-    ))
-  )).slice(0, ATLAS_MAX_ROUTE_SEGMENTS), [compact, projection.origin, projection.centerRegion.x, projection.centerRegion.z, projection.nodes, projection.territory, projection.regionUnit]);
+  const territory = projection.territory ?? projection.nodes;
+  const routes = useMemo(() => {
+    const curves: THREE.CatmullRomCurve3[] = [];
+    for (const route of WILDS_MAJOR_ROUTES) {
+      for (const segment of clipWildsAtlasRouteSegments(route.points, territory)) {
+        curves.push(new THREE.CatmullRomCurve3(segment.map(point => {
+          const x = atlasLocalCoordinate(point.x, projection.centerRegion.x, projection.regionUnit);
+          const z = atlasLocalCoordinate(point.z, projection.centerRegion.z, projection.regionUnit);
+          return new THREE.Vector3(x, atlasTerrainHeight(point.x, point.z, projection.regionUnit, projection.origin) + (compact ? .019 : .045), z);
+        })));
+        if (curves.length === ATLAS_MAX_ROUTE_SEGMENTS) return curves;
+      }
+    }
+    return curves;
+  }, [compact, projection.origin, projection.centerRegion.x, projection.centerRegion.z, territory, projection.regionUnit]);
   return <group name="atlas-routes">{routes.map((route, index) => <mesh key={index} renderOrder={1}>
     <tubeGeometry args={[route, 32, compact ? .009 : .018, 6, false]} />
     <meshBasicMaterial color="#ffe1a1" toneMapped={false} depthWrite={false} depthTest={false} transparent opacity={.9} />

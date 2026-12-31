@@ -181,12 +181,21 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     document.documentElement.classList.add("wilds-command-open");
     document.body.classList.add("wilds-command-open");
     document.body.style.overflow = "hidden";
-    // Native autofocus forces layout before the sheet styles take effect.
-    // Focus once with the final viewport and leave the current scroll alone.
+    // The Vault contains nested grids. Read its first layout notification
+    // before paint instead of forcing layout inside the tap handler. Keep
+    // focus if a user has already interacted with a control in this sheet.
     const sheet = sheetRef.current;
-    if (sheet && !sheet.contains(document.activeElement)) {
-      sheet.querySelector<HTMLButtonElement>(".wilds-command-close")?.focus({ preventScroll: true });
-    }
+    let observer: ResizeObserver | undefined;
+    const focusClose = () => {
+      observer?.disconnect();
+      if (sheet && sheetRef.current === sheet && !sheet.contains(document.activeElement)) {
+        sheet.querySelector<HTMLButtonElement>(".wilds-command-close")?.focus({ preventScroll: true });
+      }
+    };
+    if (sheet && activeKey === "vault" && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(focusClose);
+      observer.observe(sheet);
+    } else focusClose();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         close();
@@ -217,6 +226,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     document.addEventListener("focusin", containFocus);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      observer?.disconnect();
       document.removeEventListener("focusin", containFocus);
       document.body.style.overflow = previousOverflow;
       document.documentElement.classList.remove("wilds-command-open");

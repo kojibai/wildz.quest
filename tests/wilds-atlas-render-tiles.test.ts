@@ -126,7 +126,7 @@ test("compact range tiles cover billions of cells without expanding them or fill
   }
 });
 
-import { atlasSurface } from "../src/features/play/wilds-atlas-surface";
+import { atlasSurface, atlasSurfaceSteps } from "../src/features/play/wilds-atlas-surface";
 import { wildsTerrainElevation } from "../src/features/play/wilds-terrain-authority";
 
 test("unequal Moonwater strips share edge vertices and keep undiscovered notches", () => {
@@ -189,4 +189,65 @@ test("a long northbound route samples the same ground interval east and north at
       assert.ok(Math.abs(data[i]*36/255-8-elevation)<.071);
     }
   }
+});
+
+test("interleaved chart openings keep complete ridges, coastline holes and lighting in their own frame", () => {
+  const rows = Array.from({length: 22}, (_,z) => ({z, ranges: z === 6
+    ? [{minX: 0, maxX: 5}, {minX: 7, maxX: 20}]
+    : [{minX: 0, maxX: 20}]}));
+  const tiles = buildWildsAtlasRenderTiles({version: 1, siteKeys: [], rows}, {maxVertices: 16384});
+  const hills = new Set<import("../src/features/play/wilds-map-terrain").MapMountainCell>();
+  const interrupted = atlasSurfaceSteps(tiles, 0, 0, 16384, undefined, new Set());
+  const live = atlasSurfaceSteps(tiles, 10, 10, 16384, undefined, hills);
+  let result = live.next();
+  for (let i = 0; i < 10; i++) {
+    assert.equal(interrupted.next().done, false);
+    assert.equal(result.done, false);
+    result = live.next();
+  }
+  while (!result.done) result = live.next();
+  const {ground, ...mesh} = result.value;
+  const expectedHills = new Set<import("../src/features/play/wilds-map-terrain").MapMountainCell>();
+  const {ground: sample, ...reference} = atlasSurface(tiles, 10, 10, 16384, undefined, expectedHills);
+  assert.deepEqual(mesh, reference);
+  assert.ok(hills.size > 0);
+  assert.deepEqual([...hills], [...expectedHills]);
+  assert.equal(ground(6.5 * 48, 6.5 * 48), null);
+  assert.deepEqual(ground(4.5 * 48, 4.5 * 48), sample(4.5 * 48, 4.5 * 48));
+  assert.ok(mesh.vertices.some(v => v.edge === 1 && v.slope > 0));
+  assert.ok(mesh.vertices.some(v => v.edge < 1));
+});
+
+test("a superseded opening cannot publish a partial surface or overwrite a newer camera", async () => {
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const resume: (() => void)[] = [];
+  const finished: number[] = [];
+  let clock = 0;
+  const sampler = mountFrameComponent("src/features/play/WildsAtlasCanvas.tsx", ["useAtlasSurface"], {
+    ATLAS_MAX_TERRAIN_VERTICES: 16384,
+    performance: {now: () => clock += 3},
+    yieldWildzForeground: () => new Promise<void>(resolve => resume.push(resolve)),
+    *atlasSurfaceSteps(_tiles: unknown, x: number) {
+      yield;
+      finished.push(x);
+      return {focusX: x};
+    },
+    atlasSurface: () => assert.fail("a cold request must yield")
+  });
+  const tiles: WildsAtlasRenderTile[] = [];
+  assert.equal(sampler.render(tiles, 1, 0), undefined);
+  sampler.flushEffects();
+  assert.equal(sampler.render(tiles, 2, 0), undefined);
+  sampler.flushEffects();
+  assert.equal(resume.length, 2);
+  resume[1]!();
+  await new Promise(resolve => setImmediate(resolve));
+  const grid = sampler.render(tiles, 2, 0);
+  assert.equal(grid.focusX, 2);
+  sampler.flushEffects();
+  resume[0]!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sampler.render(tiles, 2, 0), grid);
+  assert.deepEqual(finished, [2]);
+  sampler.unmount();
 });
