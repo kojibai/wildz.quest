@@ -1,6 +1,5 @@
 'use client';
 
-import { Html } from '@react-three/drei';
 import { useFrame } from "@react-three/fiber";
 import { wildsConstructionOccludesCamera } from "./wilds-construction-camera";
 import { useEffect, useMemo, useRef } from 'react';
@@ -75,6 +74,36 @@ function makeShowcaseMesh(building: WildsBuildingShowcase) {
   return {meshes, walls};
 }
 
+// Painted timber on the lintel. Unlike an HTML label it follows the
+// orientation, perspective, light, depth and camera cutaway of the facade.
+function Lintel({building}: {building:WildsBuildingShowcase}) {
+  const paint = useMemo(() => {
+    const board = document.createElement("canvas");
+    board.width=768; board.height=96;
+    const ctx=board.getContext("2d")!;
+    const stain=ctx.createLinearGradient(0,0,0,96);
+    stain.addColorStop(0,"#704125"); stain.addColorStop(.14,"#442917"); stain.addColorStop(1,"#271b15");
+    ctx.fillStyle=stain;
+    ctx.fillRect(0,0,768,96);
+    ctx.strokeStyle="#cb995a"; ctx.lineWidth=3; ctx.strokeRect(6,6,756,84);
+    ctx.fillStyle="#fff0bb"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.font="bold 58px Georgia,serif";
+    ctx.fillText(building.name.toUpperCase(),384,52,684);
+    for (const x of [23,745]) {ctx.beginPath();ctx.arc(x,48,6,0,2*Math.PI);ctx.fill();}
+    const texture=new THREE.CanvasTexture(board);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    texture.anisotropy=4;
+    return texture;
+  },[building.name]);
+  useEffect(()=>()=>paint.dispose(),[paint]);
+  const head=building.solids.find(s=>s.id.endsWith(":door-head"))!;
+  const width=Math.min(3.36,head.halfExtents.x*2+.32);
+  return <mesh name={building.name} position={[0,head.center.y-building.origin.y-head.halfExtents.y+width/16+.035,head.center.z-building.origin.z+head.halfExtents.z+.016]}>
+    <planeGeometry args={[width,width/8]}/>
+    <meshStandardMaterial map={paint} roughness={.81} emissiveMap={paint} emissive="#52504a"/>
+  </mesh>;
+}
+
 function ShowcaseBuilding({ building, player, elevation }: {
   building: WildsBuildingShowcase; player: Point; elevation: number;
 }) {
@@ -85,6 +114,7 @@ function ShowcaseBuilding({ building, player, elevation }: {
   const { origin } = building;
   const root = useRef<THREE.Group>(null);
   const mask = useRef(0);
+  const sign = useRef<THREE.Group>(null);
   const eye = useMemo(() => new THREE.Vector3(), []);
   const focus = useMemo(() => new THREE.Vector3(), []);
   useFrame(({camera}) => {
@@ -99,6 +129,7 @@ function ShowcaseBuilding({ building, player, elevation }: {
       }
       if (hidden) hidden |= 1;
     }
+    if (sign.current) sign.current.visible = !(hidden & 2);
     if (mask.current !== hidden) {
       for (const mesh of meshes) mesh.update(hidden);
       mask.current = hidden;
@@ -107,9 +138,7 @@ function ShowcaseBuilding({ building, player, elevation }: {
   return <group ref={root} name={building.id} position={[origin.x - player.x, origin.y - elevation, origin.z - player.z]}>
     {meshes[0] ? <mesh geometry={meshes[0].geometry} receiveShadow><meshStandardMaterial vertexColors roughness={.92} map={texture} /></mesh> : null}
     {meshes[1] ? <mesh geometry={meshes[1].geometry}><meshStandardMaterial vertexColors roughness={.35} emissive="#9d763f" emissiveIntensity={.18} /></mesh> : null}
-    {distance < 22 && distance > 4.5 ? <Html center position={[0, 3.22, building.entrance.z - origin.z]} zIndexRange={[5, 1]} style={{ pointerEvents: 'none' }}>
-      <span className="wilds-cave-entrance-cue">{building.name}</span>
-    </Html> : null}
+    {distance < 24 && <group ref={sign}><Lintel building={building}/></group>}
   </group>;
 }
 

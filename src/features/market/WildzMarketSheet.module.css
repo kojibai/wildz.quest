@@ -525,3 +525,5 @@
     box-shadow: none;
   }
 }
+
+.sheet .shopLink {min-height:40px;margin-inline-start:.5rem;padding:0 .85rem;color:#ffe6a6;background:#183f38;border:1px solid #ffe6a655;border-radius:2rem;cursor:pointer;font-size:.85rem;font-weight:700}

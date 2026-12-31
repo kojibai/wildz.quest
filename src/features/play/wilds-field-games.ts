@@ -12,6 +12,7 @@ export function fieldTableInView(table: FieldTable | undefined, origin?: WorldPo
 }
 export type FieldGameScene = {
   table?: FieldTable;
+  staff?: ReturnType<typeof import("./field-outfitters").hallStaff>;
   hand?: LanternHand;
   guestCards?: readonly number[];
   lit?: boolean;
@@ -60,12 +61,36 @@ export type LanternHand = {
 };
 
 // One casual hand, no stake, currency or balance. Conceal the hole card until settlement.
-export function dealLanternHand(random = Math.random): LanternHand {
+function shuffledDeck(random:()=>number) {
   const deck = Array.from({length: 52}, (_, index) => index);
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [deck[i], deck[j]] = [deck[j]!, deck[i]!];
   }
+  return deck;
+}
+
+export type HighLow = LanternHand & { predictions: number; tied: boolean };
+export function dealHighLow(random = Math.random): HighLow {
+  const deck = shuffledDeck(random);
+  return {deck, player:[deck[0]!], dealer:[], result:null, predictions:0, tied:false};
+}
+
+// The open card is the reference. Equal ranks push, aces are high.
+// This local game never enters the multiplayer blackjack score channel.
+export function predictCard(hand:HighLow, higher:boolean): HighLow {
+  if(hand.result) return hand;
+  const next=hand.deck[hand.player.length]!;
+  const rank=(id:number)=>(id%13+12)%13;
+  const difference=rank(next)-rank(hand.player.at(-1)!);
+  const correct=difference!==0 && (difference>0)===higher;
+  const predictions=hand.predictions+Number(correct);
+  const result=predictions>=5 ? "win" : difference && !correct ? "loss" : null;
+  return {...hand, player:[...hand.player,next], predictions, tied:!difference, result};
+}
+
+export function dealLanternHand(random = Math.random): LanternHand {
+  const deck=shuffledDeck(random);
   const player = [deck[0]!, deck[2]!], dealer = [deck[1]!, deck[3]!];
   const natural = handTotal(player) === 21, house = handTotal(dealer) === 21;
   return { deck, player, dealer, result: natural ? house ? "push" : "win" : house ? "loss" : null };

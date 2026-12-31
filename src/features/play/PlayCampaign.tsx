@@ -90,6 +90,7 @@ import type { WildsWalletAssetSendRequest, WildsWalletAssetSendSelection } from 
 import { reconcileWildsNourishmentCustody, recoverWildsUnpackedPackageFood, creditWildsImportedPackageFood } from './wilds-nourishment';
 import {recoverWildsWalletSourceFoodV128,selectWildsWalletSourceLotsV128} from './wallet/wilds-wallet-resource-use-projection-v128';
 import { hasRecoverableWildsNativeFood, recoverWildsNativeFoodFuel } from './wilds-food-fuel-recovery';
+const Outfitters = dynamic(() => import("./Outfitters"), {ssr:false});
 const TrailBeanCheckout=dynamic(()=>import("../wardrobe/TrailBeanCheckout"),{ssr:false});
 const { Panel: WildsResourceExchange } = createPrewarmedPanel(
   () => import("./WildsResourceExchange").then(module => module.WildsResourceExchange)
@@ -277,6 +278,7 @@ import { directCreatureReply, projectCreatureBrain, proofGroundedCreatureReply }
 import { companionTemperament } from "./companion-collection";
 import { createWorkReply, createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
+import { toolReview, toolStock, type ShopTool } from "./field-outfitters";
 import { useFieldGames } from "./WildsFieldGames";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { dreamIdeas, dreamSeed, createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
@@ -646,7 +648,7 @@ function MountedCampaign({
   profileJournal, returnFromJournal, journalKey,
   shellOverlayOwner = "none",
   studioVisible = false,
-  onOpenProfile = () => {},
+  onOpenProfile = () => {}, onOpenStudio,
   onOpenMarket = () => {},
   initialState = initialPlayState,
   initialPlayerContinuity = null,
@@ -697,6 +699,7 @@ function MountedCampaign({
   shellOverlayOwner?: "none" | "profile" | "market";
   studioVisible?: boolean;
   onOpenProfile?: (restoreOrigin: HTMLElement | null) => void;
+  onOpenStudio?: (origin:HTMLElement|null) => void;
   onOpenMarket?: (restoreOrigin: HTMLElement | null,offerId?:string) => void;
   initialState?: PlayState;
   initialPlayerContinuity?: WildzPlayerContinuity | null;
@@ -3961,7 +3964,14 @@ function MountedCampaign({
   const courseGround=useCallback((x:number,z:number) =>
     wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,frameHeight(x,z,state.player.origin)),
     [siteRuntime,state.siteSpace.spaceId,state.player.origin]);
+  const [outfitter,setOutfitter] = useState<{owner:string; name:string}>();
+  const [design,setDesign] = useState<{owner:string; kind:ShopTool}>();
+  const shopName = outfitter?.owner === ownerReceizId ? outfitter.name : undefined;
+  const shoppingFor = design?.owner === ownerReceizId ? design.kind : undefined;
   const fieldGames = useFieldGames({
+    shop:name => { if (canUseWorldStage()) setOutfitter({owner:ownerReceizId,name}); },
+    study:plansInReach && activeShowcase ? () => openWorldCreationPanel(activeShowcase.buildPrompt) : undefined,
+    pendingTool:shoppingFor && toolStock.find(item => item.kind===shoppingFor)?.name,
     origin:state.player.origin,
     peers:multiplayer.remotePlayers, sharePlay:multiplayer.sharePlay,
     owner:ownerReceizId, card:companionPresent ? activeAsset : null, space:state.siteSpace, building:activeShowcase, bench:fieldBench,
@@ -5888,8 +5898,8 @@ function MountedCampaign({
                 <p>{activeShowcase.description}</p>
                 <button type="button" onClick={() => openWorldCreationPanel(activeShowcase.buildPrompt)}>Use this building idea</button>
                 <button type="button" onClick={() => setShowcasePanelId(null)}>Close</button>
-              </WildsWorldInteractionPanel> : <div className="wilds-site-portal-control wilds-showcase-interaction">
-                <button type="button" onClick={() => setShowcasePanelId(activeShowcase.id)}>{activeShowcase.name}</button>
+              </WildsWorldInteractionPanel> : !fieldGames.controls && <div className="wilds-site-portal-control wilds-showcase-interaction">
+                <button type="button" onClick={() => setShowcasePanelId(activeShowcase.id)}>Building plans</button>
                 {plansInReach ? <button type="button" onClick={() => openWorldCreationPanel(activeShowcase.buildPrompt)}>Study the cottage plan</button> : null}
               </div>
             ) : null}
@@ -6726,6 +6736,40 @@ function MountedCampaign({
         if (captureRewardAsset) setVaultFocusedAssetId(captureRewardAsset.id);
         window.requestAnimationFrame(() => setRequestedCommand("vault"));
       }} /> : null}
+      {shopName && <Outfitters key={ownerReceizId} character={character}
+        studio={onOpenStudio ? () => {
+          setOutfitter(undefined);
+          if (!canUseWorldStage()) return;
+          const origin=document.querySelector<HTMLElement>(".wilds-world-tools-trigger");
+          claimPlayModalOwner("profile",origin);
+          onOpenStudio(origin);
+        } : undefined}
+        beans={beanOwner ? () => { setOutfitter(undefined);setBeanCount(1); } : undefined} name={shopName} initial={shoppingFor}
+        lots={availableMaterialLots} station={nearbyStewardWorkbench ?? undefined}
+        close={() => setOutfitter(undefined)}
+        select={kind => {
+          setDesign({kind,owner:ownerReceizId});
+          setOutfitter(undefined);
+          showWorldFeedback("Design selected. Visit your workbench to review the trade.");
+        }}
+        tools={() => { setOutfitter(undefined); openLivingConstruction("tools"); }}
+        supplies={() => {
+          setOutfitter(undefined);
+          if (!canUseWorldStage()) return;
+          const origin = document.querySelector<HTMLElement>(".wilds-world-tools-trigger");
+          claimPlayModalOwner("market",origin);
+          onOpenMarket(origin);
+        }}
+        craft={async (kind, key) => {
+          if (!nearbyStewardWorkbench || livingWorld.pendingCommand || !canUseWorldStage())
+            throw Error("Return to your workbench.");
+          const order = toolReview(kind, availableMaterialLots, nearbyStewardWorkbench);
+          if (!order.key || order.key!==key) throw Error("Review your materials again.");
+          await livingWorld.craftStewardTool(kind, nearbyStewardWorkbench.structureId, state.player, order.ids);
+          setOutfitter(undefined);
+          setDesign(undefined);
+          showWorldFeedback(order.item.name+" ready. Equip it in Craft.");
+        }} />}
       {beanOwner && walletReadIdentityKey && (returningBeans || beanCount!==undefined) &&
         <TrailBeanCheckout key={walletReadIdentityKey} quantity={beanCount??0} character={character} owner={beanOwner}
           keyId={walletReadIdentityKey} close={()=>{

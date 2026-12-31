@@ -1,3 +1,4 @@
+import { toolReview, toolStock } from "../src/features/play/field-outfitters";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { projectWildsResourceRegion, type WildsResourceSource } from "../src/features/play/wilds-resource-authority";
@@ -76,6 +77,28 @@ describe("steward tools, workstations, and storage proofs", () => {
       builder: { creatureSubjectId: creature.subjectId, creatureHead: creature.head },
       existingStructures: [], kaiUPulse: 101_002
     }), /materials_insufficient/);
+  });
+
+  it("each shop review supplies the admitted recipe, including after reopening the workbench", () => {
+    const builder = { creatureSubjectId: creature.subjectId, creatureHead: creature.head };
+    const bench = createWildsWorkstation({
+      ownerReceizId, position:{x:12,y:1,z:18}, rotationQuarterTurns:0,
+      lots:[...lots("timber",3,100_000),...lots("stone",2,100_100)],
+      builder, existingStructures:[], kaiUPulse:101_000
+    });
+    for (const {kind,stone} of toolStock) {
+      const stock = [...lots("stone",2,101_001),...lots("timber",1,101_010)];
+      const review = toolReview(kind,stock,bench);
+      const workstation = JSON.parse(JSON.stringify(bench));
+      assert.ok(review.key);
+      assert.deepEqual(toolReview(kind,stock,workstation),review);
+      assert.equal(review.ids.length,1+stone);
+      const tool=createWildsStewardTool({kind,ownerReceizId,workstation,builder,
+        lots:review.ids.map(id => stock.find(l => l.lotId===id)!),kaiUPulse:102_000});
+      assert.ok(verifyWildsStewardTool(tool));
+      assert.equal(tool.workstationHead,bench.head);
+      assert.deepEqual([...tool.consumedLotHeads].sort(),stock.filter(l => review.ids.includes(l.lotId)).map(l => l.head).sort());
+    }
   });
 
   it("crafts a deterministic workbench-bound tool and revises durability on matching work", () => {

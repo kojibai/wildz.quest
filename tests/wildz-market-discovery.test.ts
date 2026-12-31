@@ -129,3 +129,19 @@ test('ordinary searches skip rarity but accent folding, partial rarity and exact
  assert.deepEqual(discoverWildzMarketListings([sky,item],select({sort:'price-low'})),[item,sky]);
  assert.deepEqual(discoverWildzMarketListings([sky,item],select({sort:'price-high'})),[sky,item]);
 });
+
+test("a player's shop shows only current active listings by their exact seller coordinate",()=>{
+ const scope=select({shop:"@Seller",sort:"price-low"});
+ const unlisted=owned("mintcub-1","Never listed");
+ const rows=[
+  listing("wrong","Seller",undefined,{sellerHandle:"seller2.receiz.id"}),
+  listing("retired","Not available",undefined,{status:"cancelled"}),
+  listing("available","Stone"),
+  listing("lower","Timber",undefined,{sellerHandle:"seller",priceUsdCents:"200"}),
+  listing("pending","Other",undefined,{status:"reserved"})
+ ];
+ assert.deepEqual(discoverWildzMarketListings(rows,scope).map(r=>r.listingId),["lower","available"]);
+ assert.deepEqual(discoverWildzOwnedCards([unlisted],rows,scope),[]);
+ assert.deepEqual(discoverWildzMarketListings([],scope),[]);
+ assert.deepEqual(discoverWildzMarketListings(rows,{...scope,query:"stone"}).map(r=>r.listingId),["available"]);
+});

@@ -71,6 +71,7 @@ import { WildsContinuousConstruction } from "./WildsContinuousConstruction";
 import type { WildsBlueprintPlacement } from "./wilds-world-construction";
 import { PrepareCapsuleFinish } from "./CapsuleFinish";
 import { CaptureCapsule } from "./CaptureCapsule";
+import { fieldNameplates } from "./field-nameplates";
 import { createBattleMeterLayout } from "./battle-meter-layout";
 import { createContext, startTransition, Suspense, useDeferredValue, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import { createWorldRenderer } from "./graphics-startup";
@@ -754,8 +755,9 @@ function WildsScene({
   const hasSky = useRef(!interior);
   useLayoutEffect(()=>{ if(!interior) hasSky.current=true; },[interior]);
   const caveLight = interior && (activeCapabilityFamily === "light" || !!trailLight?.hand);
+  const labels = useMemo(fieldNameplates, []);
   const room = useRef(Number(underRoof));
-  useFrame((_,dt) => { room.current = roomBlend(room.current, underRoof, dt); }, -2);
+  useFrame((_,dt) => { labels.reset(); room.current = roomBlend(room.current, underRoof, dt); }, -2);
   const darkness = projectWildsAuthoredDarkness({
     encounter: state.encounter,
     player: state.player,
@@ -974,6 +976,7 @@ function WildsScene({
   return (
     <HandLightSocket.Provider value={handSocket}>
     <WildsReadabilityProvider value={readability}>
+    <Nameplates.Provider value={labels}>
     <MeterLayout.Provider value={battleMotion?.capsuleMotion ? null : meterLayout}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
@@ -1118,6 +1121,7 @@ function WildsScene({
         {worldSparkles}
       </WildsKaiAtmosphereGeometry>}
     </MeterLayout.Provider>
+    </Nameplates.Provider>
     </WildsReadabilityProvider>
     </HandLightSocket.Provider>
   );
@@ -1392,6 +1396,7 @@ function WorldFrame({ children }: { children: ReactNode }) {
 
 // Attach to the travelling root, above the tallest headwear. Keep the text
 // at a fixed screen size and let any extra lines grow away from the face.
+const Nameplates = createContext<ReturnType<typeof fieldNameplates> | null>(null);
 const overheadLabel = { transform: "translate3d(-50%, calc(-100% - 5px), 0)" };
 
 function TrainerExplorer({ trainer, memories, localPlayer, onSelect, siteRuntime, siteSpace, terrainElevation, playerHands, vertical, crouched }: {
@@ -1410,6 +1415,7 @@ function TrainerExplorer({ trainer, memories, localPlayer, onSelect, siteRuntime
   const hands = useRef<WildsHandActionState>({left:null,right:null});
   const answered = useRef(-Infinity);
   const owner = useContext(FieldContext)?.owner;
+  const labels = useContext(Nameplates);
   const familiar = useMemo(() => trainerRecognizes(memories, trainer.id, owner), [memories, trainer.id, owner]);
   const bearing = useMemo(() => {
     let value = 0;
@@ -1491,7 +1497,7 @@ function TrainerExplorer({ trainer, memories, localPlayer, onSelect, siteRuntime
     ref={group}
   >
     <WildsExplorer handActionsRef={hands} identityKey={`trainer:${trainer.id}`} remote style={bearing.style} worldPosition={{ x: trainer.position[0], z: trainer.position[2] }} />
-    <Html className="wilds-trainer-challenge-anchor" style={overheadLabel} occlude={false} position={[0, 1.62, 0]} zIndexRange={[14, 1]}>
+    <Html calculatePosition={labels?.trainer} className="wilds-trainer-challenge-anchor" style={overheadLabel} occlude={false} position={[0, 1.62, 0]} zIndexRange={[14, 1]}>
       <button aria-label={canChallenge ? `Battle trainer ${trainer.name}` : `Trainer ${trainer.name}, level ${trainer.challengeLevel}`}
         className="wilds-trainer-challenge-prompt" disabled={!canChallenge} title={rosterName}
         onClick={event => { event.stopPropagation(); onSelect?.(trainer); }} type="button">
@@ -2426,6 +2432,7 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
     spaceId: 'wildz.space.outer.v1', locomotion: 'ground',
     active: !player.practice && player.status !== 'private' && Date.now() - Date.parse(player.lastSeenAt) < 15_000
   }));
+  const labels = useContext(Nameplates);
   useFrame((_, delta) => {
     if (!group.current) return;
     const step = travel.current;
@@ -2453,7 +2460,7 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
               elevation={actorPosition[1]+terrainElevation} groundAt={groundAt} /> : null)}
       <ExplorerContact moving={travel} elevation={actorPosition[1]+terrainElevation} />
       {avatar}
-      <Html className="wilds-remote-nameplate" style={overheadLabel} occlude={false} position={[0, visual?.look?.head ? 1.81 : 1.62, 0]} zIndexRange={[12, 0]}>
+      <Html calculatePosition={labels?.visitor} className="wilds-remote-nameplate" style={overheadLabel} occlude={false} position={[0, visual?.look?.head ? 1.81 : 1.62, 0]} zIndexRange={[12, 0]}>
         <span>{player.handle}</span>
       </Html>
     </group>
@@ -2955,6 +2962,7 @@ function Creature({
     [formId, identity]
   );
 
+  const labels = useContext(Nameplates);
   useFrame(() => {
     if (!groupRef.current) return;
     const elapsed = frameSeconds();
@@ -2986,7 +2994,7 @@ function Creature({
           primary={appearance?.palette.primary ?? card.color}
           secondary={appearance?.palette.secondary ?? card.color}
         />
-        <Html style={overheadLabel} occlude={false} position={[0, 1.36, 0]} className="wilds-world-label" zIndexRange={[10, 0]}>
+        <Html calculatePosition={labels?.creature} style={overheadLabel} occlude={false} position={[0, 1.36, 0]} className="wilds-world-label" zIndexRange={[10, 0]}>
           <span>{identity?.name.display ?? card.name}</span>
         </Html>
       </group>

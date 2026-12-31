@@ -155,3 +155,20 @@ test("a light rematch uses grounded gates and leaves a sub-millisecond miss visi
   assert.equal(trailFinish(again), null);
   assert.equal(passTrailGate(again, { ...again.gates[0]!, y:4 }, 90100), again);
 });
+
+test("Higher or lower deals once per prediction, pushes ties and stops at five", async () => {
+  const {dealHighLow,predictCard}=await import("../src/features/play/wilds-field-games");
+  const fresh=dealHighLow();
+  assert.equal(new Set(fresh.deck).size,52);
+  let round:typeof fresh={...fresh, deck:[1,14,2,3,4,12,0],player:[1]};
+  const start=round;
+  round=predictCard(round,true);
+  assert.equal(round.predictions,0);
+  assert.equal(round.tied,true);
+  for(let i=0;i<5;i++) round=predictCard(round,true);
+  assert.equal(round.result,"win");
+  assert.equal(round.predictions,5);
+  assert.equal(predictCard(round,false),round);
+  assert.equal(predictCard(predictCard(start,false),false).result,"loss");
+  assert.equal(start.player.length,1);
+});

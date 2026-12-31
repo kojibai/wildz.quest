@@ -19,7 +19,7 @@ import { projectSagaTrainers } from "./wilds-saga-trainers";
 import { observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
 import { generateWildzCharacter } from "../identity/wildz-genesis";
-import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion } from "./wilds-discovery-sites";
+import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion, wildsSiteSurfaceAt } from "./wilds-discovery-sites";
 import { wildsSpillwaySite } from "./wilds-discovery-sites";
 import { projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
 import { WILDS_BUILDING_SHOWCASES } from './wilds-building-showcases';
@@ -90,8 +90,8 @@ function PreparedFixture() {
     const crossing = waterfall ? projectWildsWaterfallCrossing(wildsDiscoverySitesForRegion(0, 0)[0]!) : null;
     const checkpoint = params.get('checkpoint');
     const showcase = route === 'showcase' ? WILDS_BUILDING_SHOWCASES.find(building => building.id.endsWith(params.get('building') ?? 'alderspan-manor')) : undefined;
-    const counter = showcase?.solids.find(box => box.id.endsWith(':rear-counter'));
-    const showcaseStart = counter && checkpoint === 'table' ? {x:counter.center.x, z:counter.center.z+1.15}
+    const counter = showcase?.solids.find(box => box.id.endsWith(checkpoint === 'shop' ? ':far-counter' : ':rear-counter'));
+    const showcaseStart = counter && (checkpoint === 'table' || checkpoint === 'shop') ? {x:counter.center.x, z:counter.center.z+1.15}
       : showcase && checkpoint === 'workbench' && showcase.plans
       ? { x: showcase.plans.x, z: showcase.plans.z + 1 } : showcase ? { x: showcase.entrance.x, z: showcase.entrance.z + 2.78 } : undefined;
     const firstLedge = crossing?.ledges[0];
@@ -190,10 +190,10 @@ function PreparedFixture() {
         encounterId: `fixture:large-roster:${i}`, capturedAt: "2026-10-09T00:00:00.000Z"
       }));
     }
-    const hall = runtime.physical.buildingShowcases?.find(building => Math.abs(player.x-building.origin.x)<3 &&
-      Math.abs(player.z-building.origin.z)<2 && Math.abs(y-building.origin.y)<.1);
+    const surface = wildsSiteSurfaceAt(runtime.physical,base.siteSpace.spaceId,player.x,player.z,y);
+    const hall = surface?.id.endsWith(":crossing:hall-floor") && Math.abs(y-surface.center.y)<.1 ? surface : undefined;
     const state = {...base, inventory: [fixture.card,...reserves], discoveredCardIds: [fixture.card,...reserves].map(card=>card.manifest.familyId), selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
-      adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}, ...(hall ? {surfaceId:hall.surfaces[0]!.id} : {})}};
+      adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}, ...(hall ? {surfaceId:hall.id} : {})}};
     if (new URLSearchParams(location.search).has("trailStory")) {
       const subject = { assetId: fixture.card.id, ownerReceizId: fixture.owner };
       const at = (seconds: number) => new Date(Date.parse(fixture.card.proof.sealedAt) + seconds * 1000).toISOString();

@@ -7,7 +7,7 @@ export type WildzMarketCategory = 'all' | 'creatures' | 'resources';
 export type WildzMarketRarity = 'all' | CreatureRarity;
 export type WildzMarketSort = 'featured' | 'price-low' | 'price-high' | 'name' | 'rarity-high' | 'rarity-low';
 export type WildzMarketDiscovery = Readonly<{
- query:string;category:WildzMarketCategory;sort:WildzMarketSort;maxPriceUsdCents:string|null;availableOnly:boolean;rarity?:WildzMarketRarity;
+ shop?:string;query:string;category:WildzMarketCategory;sort:WildzMarketSort;maxPriceUsdCents:string|null;availableOnly:boolean;rarity?:WildzMarketRarity;
 }>;
 export const initialMarketDiscovery:WildzMarketDiscovery={query:'',category:'all',sort:'featured',maxPriceUsdCents:null,availableOnly:false,rarity:'all'};
 const creatureRarities=['trail','uncommon','rare','mythic','eternal'] as const;
@@ -78,6 +78,7 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
  let canonicalPrices=true;
  const matches=listings.filter(listing=>{
   if(listing.status!=='active')return false;
+  if(selection.shop && !sameWildzPlayerCoordinate(listing.sellerHandle,selection.shop))return false;
   if(selection.category==='creatures'&&listing.kind!=='creature'||selection.category==='resources'&&listing.kind==='creature')return false;
   if(selection.availableOnly&&!listing.canBuy)return false;
   if(maximum!==null && BigInt(listing.priceUsdCents)>maximum)return false;
@@ -109,7 +110,7 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
 }
 
 export function discoverWildzOwnedCards(cards:readonly WildzMarketOwnedCard[],listings:readonly WildzMarketListingViewV128[],selection:WildzMarketDiscovery,resolveRarity=wildzMarketCardRarity){
- if(selection.category==='resources'||selection.availableOnly||selection.maxPriceUsdCents)return [];
+ if(selection.shop||selection.category==='resources'||selection.availableOnly||selection.maxPriceUsdCents)return [];
  const listed=new Set<string>();
  for(const l of listings)if((l.status==='active'||l.status==='reserved')&&l.asset.kind==='creature')listed.add(l.asset.assetId);
  const words=searchable(selection.query.trim()).split(/\s+/).filter(Boolean);

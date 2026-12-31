@@ -93,3 +93,7 @@
   max-width: 16rem;
   overflow-wrap: anywhere;
 }
+.strip[data-table] .info {flex-basis:100%;text-align:center}
+@media (orientation:portrait) {
+  .strip[data-table] {top:58%;max-width:min(88%,23rem)}
+}

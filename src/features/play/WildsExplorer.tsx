@@ -339,6 +339,7 @@ export function WildsExplorer({
   onBootPlant,
   sceneFloorY = 0,
   remote = false,
+  atCounter = false,
   opensInWater = false,
   detailed = !remote,
   remoteTravel,
@@ -370,6 +371,7 @@ export function WildsExplorer({
   groundSurfaceAt?: WildsFootSurface;
   sceneFloorY?: number;
   remote?: boolean;
+  atCounter?: boolean;
   opensInWater?: boolean;
   detailed?: boolean;
   remoteTravel?: MutableRefObject<{moving:boolean; phase?: number}>;
@@ -1335,8 +1337,8 @@ export function WildsExplorer({
         {!sleeping && !firstPerson && look && ((!flightWings && look.wings) || look.neck || look.belt || panels || brooch) &&
           <Regalia slim={slim} trim={brooch} outfit={panels} wings={flightWings?undefined:look.wings} neck={look.neck} belt={look.belt}/>}
         {!sleeping && !firstPerson && flightWings && <FlightWings piece={flightWings} left={leftWing} right={rightWing}/>}
-        <ExplorerBackpack remote={remote} customWings={!!flightWings} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
-          backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />
+        {!atCounter && <ExplorerBackpack remote={remote} customWings={!!flightWings} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
+          backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />}
         {showMark ? (
           <>
             <mesh castShadow name={appearance.accessory} position={[-0.13, 0.37, 0.13]} ref={scarf} rotation={[0.18, 0, 0.08]}>
@@ -1368,7 +1370,7 @@ export function WildsExplorer({
         <meshStandardMaterial vertexColors roughness={.51} metalness={.05} />
       </instancedMesh> : null}
     </group>
-  ), [sleeping, renderStyle, anatomy, trousers.mesh, shoes, calf, look, appearance, trouserColor,
+  ), [atCounter, sleeping, renderStyle, anatomy, trousers.mesh, shoes, calf, look, appearance, trouserColor,
     torsoWidth, torsoDepth, jacket, clothTexture, torsoGeometry, readability.actorEmissive,
     readability.motionScale, firstPerson, flightWings, panels, brooch, slim, remote, aerialPalette,
     showMark, chestMark, sleeve, handLight, heldCreationEquipment, fruitGeometry, handGeometry,

@@ -1895,6 +1895,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           uploadedGiftRef={uploadedGiftRef}
           onRestoreArtifact={claimAndRestoreVaultArtifact}
           onRestoreRoamingCapture={restoreRoamingCapture}
+          onOpenStudio={wardrobeScope && identity && campaignCharacter?.identityRef===identity.keyId ? origin => {
+            setStudioReturn(wardrobeScope);
+            openShellOverlay({kind:"profile",username:"@"+ownerUsername},origin);
+          } : undefined}
           onOpenProfile={(origin) => openShellOverlay({ kind: "profile", username: `@${ownerUsername}` }, origin)}
           onOpenMarket={(origin,offerId) => openShellOverlay({ kind: "market",...(offerId?{offerId}:{}) }, origin)}
           onMarketServiceChange={setMarketService}
