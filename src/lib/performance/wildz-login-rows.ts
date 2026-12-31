@@ -12,16 +12,30 @@ const invalid = () => Error("wildz_login_rows_invalid");
 function separate(player: WildsPlayerVaultPayload) {
   const state = player.playState;
   const world = state.ownedWorldAdditions;
-  return {
-    header: {...player, playState:{...state, inventory:[], ownedWorldAdditions:{...world, ...(world.creations && {creations:{}}), ...(world.creationEvents && {creationEvents:{}})}}},
-    inventory:state.inventory, creations:world.creations ?? {}, creationEvents:world.creationEvents ?? {}
+  const header = {
+    ...player, personalEvents:[], receipts:[],
+    playState:{
+      ...state, inventory:[],
+      ...(state.actionHistory && {actionHistory:[]}),
+      ...(state.quarantinedInventory && {quarantinedInventory:[]}),
+      ownedWorldAdditions:{
+        ...world, ...(world.creations && {creations:{}}), ...(world.creationEvents && {creationEvents:{}})
+      }
+    }
   };
+  return {header, inventory:state.inventory, creations:world.creations ?? {}, creationEvents:world.creationEvents ?? {}};
+}
+
+function historyArrays(player: WildsPlayerVaultPayload) {
+  return { personalEvents:player.personalEvents, receipts:player.receipts,
+    actionHistory:player.playState.actionHistory, quarantinedInventory:player.playState.quarantinedInventory };
 }
 
 export function canSeparatePlayer(player: WildsPlayerVaultPayload) {
   const state = player?.playState;
   const world = state?.ownedWorldAdditions;
   return player?.schema === "receiz.wilds_player_vault.v3" && Array.isArray(state?.inventory)
+    && Object.values(historyArrays(player)).every(rows=>rows===undefined || Array.isArray(rows))
     && !!world && [world.creations,world.creationEvents].every(table => table === undefined || (table !== null && Object.getPrototypeOf(table) === Object.prototype));
 }
 
@@ -30,6 +44,9 @@ export function canSeparatePlayer(player: WildsPlayerVaultPayload) {
 function* lines(source: Source) {
   const split = separate(source.player);
   yield JSON.stringify({playerId:source.playerId,binding:source.binding,player:split.header});
+  for (const [name,rows] of Object.entries(historyArrays(source.player))) {
+    if (rows) for (const row of rows) yield JSON.stringify([name,null,row]);
+  }
   for (const card of split.inventory) yield JSON.stringify(["inventory",null,card]);
   for (const name of ["creations","creationEvents"] as const) {
     for (const [key,row] of Object.entries(split[name])) {
@@ -40,7 +57,15 @@ function* lines(source: Source) {
 }
 
 function* transportRuns(source: Source) {
-  for (const line of lines(source)) yield* playerStateRuns(line + "\n");
+  let run = "";
+  for (const line of lines(source)) {
+    run += line + "\n";
+    if (run.length >= 64*1024) {
+      yield* playerStateRuns(run);
+      run = "";
+    }
+  }
+  if (run) yield run;
 }
 
 export function loginStream(source: Source) {
@@ -61,6 +86,7 @@ export async function readLoginStream(body: ReadableStream<Uint8Array>, local?: 
   const decoder = new TextDecoder("utf-8",{fatal:true});
   const held = new Map(local?.inventory.filter(isAdmittedWildsCard).map(card=>[card.id,card]));
   let source: Source | undefined;
+  let arrays: Record<string,unknown[]|undefined> = {};
   let end = false, pending = "", start = performance.now();
   const accept = (line:string) => {
     if (end) throw invalid();
@@ -68,7 +94,8 @@ export async function readLoginStream(body: ReadableStream<Uint8Array>, local?: 
     if (!source) {
       if (!item?.binding || !canSeparatePlayer(item.player)) throw invalid();
       const state = item.player.playState;
-      if (state.inventory.length || Object.keys(state.ownedWorldAdditions.creations ?? {}).length ||
+      arrays = historyArrays(item.player);
+      if (Object.values(arrays).some(rows=>rows?.length) || state.inventory.length || Object.keys(state.ownedWorldAdditions.creations ?? {}).length ||
           Object.keys(state.ownedWorldAdditions.creationEvents ?? {}).length) throw invalid();
       source = {playerId:item.playerId, binding:item.binding, player:item.player};
       return;
@@ -80,6 +107,11 @@ export async function readLoginStream(body: ReadableStream<Uint8Array>, local?: 
     if (name === "inventory" && key === null) {
       const card = held.get(row?.id);
       state.inventory.push(card && exactHeldRow(card,row) ? card : row);
+    } else if (typeof name === "string" && key === null && Object.hasOwn(arrays,name)) {
+      const rows = arrays[name];
+      if (!rows) throw invalid();
+      const prior = name === "quarantinedInventory" ? local?.quarantinedInventory?.[rows.length] : undefined;
+      rows.push(prior && exactHeldRow(prior,row) ? prior : row);
     } else if ((name === "creations" || name === "creationEvents") && typeof key === "string") {
       const table = state.ownedWorldAdditions[name as "creations"|"creationEvents"];
       if (!table || Object.hasOwn(table,key)) throw invalid();

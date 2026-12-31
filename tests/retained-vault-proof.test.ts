@@ -282,3 +282,47 @@ test("streamed login retains exact admitted cards, verifies just the insertion a
   await assert.rejects(readLoginStream(new Response(bytes.slice(0,-5)).body!),/rows_invalid/);
   await assert.rejects(readLoginStream(new Response(new Blob([bytes,bytes])).body!),/rows_invalid/);
 });
+
+test("signed login crosses 64 and 96 MiB offline without a whole-player copy or replaying a held card",async()=>{
+  const {loginStream,readLoginStream} = await import("../src/lib/performance/wildz-login-rows");
+  const {bindWildzPlayer,openBoundPlayer} = await import("../src/lib/receiz/wildz-bound-player");
+  const {verifyAndAdmitWildsCard} = await import("../src/features/play/admitted-inventory");
+  const {wildsCardVerificationDiagnostics} = await import("../src/features/play/portable-card");
+  const {keyFile} = await createReceizIdentityKeyFile({owner:{uid:"offline-large",username:"keeper"}});
+  const input = inputFor([card("offline-large")]);
+  const data = "v".repeat(256*1024);
+  const personalEvents = Array.from({length:400},(_,i)=>({
+    eventId:"event-"+i,kind:data+i,occurredAt:input.exportedAt
+  }));
+  const player = createWildsPlayerVault({...input,personalEvents});
+  const held = JSON.parse(JSON.stringify(player.playState)) as typeof player.playState;
+  assert.ok(verifyAndAdmitWildsCard(held.inventory[0]!));
+  const bound = await bindWildzPlayer(player,keyFile);
+  const calls = admittedInventoryDiagnostics().verifierCalls;
+  const proofs = wildsCardVerificationDiagnostics().executions;
+  let total=0;
+  const wire = loginStream({...bound,playerId:player.playerId}).pipeThrough(new TransformStream<Uint8Array,Uint8Array>({
+    transform(chunk,c) {
+      total+=chunk.length;
+      assert.ok(chunk.length<=1024*1024);
+      c.enqueue(chunk);
+    }
+  }));
+  const received = await readLoginStream(wire,held);
+  const opened = await openBoundPlayer(received.player,received.binding,keyFile);
+  assert.ok(total>96*1024*1024);
+  assert.equal(opened.player.payloadDigest,player.payloadDigest);
+  assert.equal(opened.player.personalEvents.length,personalEvents.length);
+  // The sealer sorts equal-time events by id. Compare with the signed
+  // order and every original event body independently.
+  const original = new Map(personalEvents.map(event=>[event.eventId,event.kind]));
+  for (const [i,event] of opened.player.personalEvents.entries()) {
+    assert.equal(event.eventId,player.personalEvents[i]!.eventId);
+    assert.ok(event.kind===original.get(event.eventId));
+    original.delete(event.eventId);
+  }
+  assert.equal(original.size,0);
+  assert.equal(opened.player.playState.inventory[0],held.inventory[0]);
+  assert.equal(admittedInventoryDiagnostics().verifierCalls,calls);
+  assert.equal(wildsCardVerificationDiagnostics().executions,proofs);
+});
