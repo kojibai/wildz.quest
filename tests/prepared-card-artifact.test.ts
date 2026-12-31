@@ -77,3 +77,11 @@ describe("prepared card artifact cache", () => {
     assert.equal(recovered.filename, "Aurelis.receized");
   });
 });
+
+it("never reuses a fingerprint for modified nested content behind the same claimed proof", () => {
+  const asset = Object.freeze(card());
+  const first = cardArtifactFingerprint(asset);
+  Object.assign(asset.manifest, { name: "Renamed" });
+  assert.notEqual(cardArtifactFingerprint(asset), first);
+  assert.equal(cardArtifactFingerprint(asset), cardArtifactFingerprint(structuredClone(asset)));
+});

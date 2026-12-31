@@ -89,7 +89,7 @@ test("exploration, movement, and atlas rendering contain no verification or repe
   assert.ok(movement.length > 1_000);
   assert.doesNotMatch(dispatch + movement, /verifyAnyWildsCard|verifyPortableCard|nearbyHiddenHotspots|hotspotsForRegion|serializePlayState|fetch\(/);
   assert.match(campaign, /<WildsWorldMap[\s\S]*open=\{exclusiveOwner === "map" && mapOpen\}/);
-  assert.match(canvas, /frameloop=\{!active \|\| graphicsLost \? "never" : reducedMotion \? "demand" : "always"\}/);
+  assert.match(canvas, /frameloop=\{!active \|\| graphicsLost \|\| !prepared \? "never" : reducedMotion \? "demand" : "always"\}/);
 });
 
 test("post-restore saves retain exact admitted cards without repeated proof verification", async () => {

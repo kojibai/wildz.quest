@@ -204,7 +204,6 @@ export function WildsInventory({
   const liveShare = share && selected?.id === share.id && selected.proof.digest === share.digest ? share : null;
   const qr = liveShare?.qr ?? "";
   const profile = parseWildzPlayerCoordinate(ownerReceizId);
-  const selectedArtifactFingerprint = useMemo(() => selected ? cardArtifactFingerprint(selected) : "", [selected]);
   playerVaultRef.current = playerVaultInput ?? playerVault;
   selectedCardRef.current = selected;
   const selectedForm = selected ? creatureForm(selected.manifest.formId) : null;
@@ -334,7 +333,7 @@ export function WildsInventory({
 
   useEffect(() => {
     preparedIdentityCard.current = null;
-  }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired]);
+  }, [ownerReceizId, selected, selectedRetired]);
 
   const breeding = fusionOpen || Boolean(state.lineageReveal);
   const automaticLeader = automaticPreview && selected?.id === focusedAssetId;
@@ -366,7 +365,7 @@ export function WildsInventory({
         });
     }, window, deepHistory || automaticLeader ? 2_000 : switched ? 360 : 0);
     return () => { cancelPreparation(); active = false; };
-  }, [ownerReceizId, selected?.id, selectedArtifactFingerprint, selectedRetired, breeding, automaticLeader]);
+  }, [ownerReceizId, selected, selectedRetired, breeding, automaticLeader]);
 
   useEffect(() => () => {
     if (saveResetTimer.current !== null) window.clearTimeout(saveResetTimer.current);
@@ -477,7 +476,7 @@ export function WildsInventory({
         setDownloadMessage(usesMobileFilePicker()?cardSavePresentation("saving").message:"Preparing your card…");
       });
       const prepared = preparedIdentityCard.current?.assetId === asset.id
-        && preparedIdentityCard.current.cardFingerprint === (asset === selected ? selectedArtifactFingerprint : cardArtifactFingerprint(asset))
+        && preparedIdentityCard.current.cardFingerprint === cardArtifactFingerprint(asset)
         ? preparedIdentityCard.current
         : undefined;
       // Cold preparation can hash a large player snapshot. Paint the first tap's

@@ -80,7 +80,7 @@ test("unmount before drawing restores the previous callback without publishing r
 
 test("the first visible atlas draw advances its own prepared root once and waits for completion", async () => {
   const {mountFrameComponent} = await import("./support/frame-component-harness");
-  for (const mode of ["prepared", "cold", "lost", "closed"]) {
+  for (const mode of ["prepared", "cold", "linking", "lost", "closed"]) {
     const scene = new Scene();
     const draws: unknown[][] = [];
     const root = {
@@ -94,10 +94,10 @@ test("the first visible atlas draw advances its own prepared root once and waits
     });
     let ready = 0;
     for (let i=0; i<10; i++) {
-      component.render({onReady: () => { ready++; }});
+      component.render({prepared: mode !== "linking" || i > 0, onReady: () => { ready++; }});
       component.flushEffects();
     }
-    assert.deepEqual(draws, mode === "cold" || mode === "lost" ? [] : [[7, false]]);
+    assert.deepEqual(draws, mode === "cold" || mode === "linking" || mode === "lost" ? [] : [[7, false]]);
     assert.equal(ready,0);
     completeDraw(scene);
     if (mode === "closed") component.unmount();
@@ -119,7 +119,7 @@ test("a dormant atlas separates context, route heights, meshes and linking, but 
       }
     });
     const render = (active = false, preparing = !active, markers = "markers") => {
-      const root = view.render({ active, preparing, terrain: "ground", routes: "routes", children: markers });
+      const root = view.render({ active, preparing, onPrepare: preparing || active ? () => {} : undefined, terrain: "ground", routes: "routes", children: markers });
       view.flushEffects();
       return Array.from(root.props.children as Array<string | false | {type: string}>, item =>
         typeof item === "object" ? item.type : item).filter(Boolean);
@@ -139,13 +139,13 @@ test("a dormant atlas separates context, route heights, meshes and linking, but 
       if (step) page.paint();
       assert.deepEqual(page.render(), stages[step]);
     }
-    assert.deepEqual(page.render(true, false, "live"), ["ground", "routes", "live"]);
+    assert.deepEqual(page.render(true, false, "live"), ["ground", "routes", "live", ...(at === 3 ? ["link"] : [])]);
     assert.equal(page.tasks.size, 0);
     assert.deepEqual(page.render(false, false), full);
     page.unmount();
   }
   const initial = fixture();
-  assert.deepEqual(initial.render(true), full);
+  assert.deepEqual(initial.render(true), [...full, "link"]);
   assert.equal(initial.tasks.size, 0);
   initial.unmount();
   const cancelled = fixture();

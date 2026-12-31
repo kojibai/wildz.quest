@@ -240,13 +240,18 @@ function assertedRegion(value: number, name: "region_x" | "region_z") {
   if (value < MIN_SITE_REGION || value > MAX_SITE_REGION) throw new Error(`wilds_discovery_site_${name}_invalid`);
 }
 
-function hash64(regionX: number, regionZ: number, slot: number, salt: number) {
-  let value = BigInt.asUintN(64,
-    assertedInteger(regionX, "region_x") * 0x9e3779b185ebca87n
+function siteSeed(regionX: number, regionZ: number, slot: number) {
+  return assertedInteger(regionX, "region_x") * 0x9e3779b185ebca87n
     ^ assertedInteger(regionZ, "region_z") * 0xc2b2ae3d27d4eb4fn
-    ^ assertedInteger(slot, "slot") * 0x165667b19e3779f9n
-    ^ BigInt(salt) * 0x85ebca77c2b2ae63n
-  );
+    ^ assertedInteger(slot, "slot") * 0x165667b19e3779f9n;
+}
+
+function hash64(regionX: number, regionZ: number, slot: number, salt: number) {
+  return siteNoise(siteSeed(regionX, regionZ, slot), salt);
+}
+
+function siteNoise(seed: bigint, salt: number) {
+  let value = BigInt.asUintN(64, seed ^ BigInt(salt) * 0x85ebca77c2b2ae63n);
   value ^= value >> 30n;
   value = BigInt.asUintN(64, value * 0xbf58476d1ce4e5b9n);
   value ^= value >> 27n;
@@ -619,24 +624,34 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   const offset = ((seed >>> 6) % 3) - 1;
   const benchY = site.entrance.y + height * ((highland ? .63 : .51) + .14 * ((seed >>> 8) & 255) / 255);
   const grade = halfX / 5 * .79;
+  // The complete grid shares its site and the same eleven columns.
+  const noiseSeed = siteSeed(sx, sz, site.slot);
+  const gridX = Array.from({ length: columns }, (_, column) => {
+    const x = quantize(centerX - halfX + (column / (columns - 1)) * halfX * 2);
+    const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
+    const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
+    return { x, normalizedX: (x - centerX) / halfX, valley };
+  });
   for (let row = 0; row < rows; row += 1) {
     const zAmount = row / (rows - 1);
     const z = quantize(centerZ - halfZ + zAmount * halfZ * 2);
+    const normalizedZ = (z - centerZ) / halfZ;
     for (let column = 0; column < columns; column += 1) {
-      const xAmount = column / (columns - 1);
-      const x = quantize(centerX - halfX + xAmount * halfX * 2);
+      const { x, normalizedX, valley } = gridX[column]!;
       // Ridge nodes only consume height. The full shape would also sample
       // four neighbours and classify a surface that the ridge replaces.
       const baseY = frameHeight(x, z, site.origin);
       terrainSamples += 1;
-      const normalizedX = (x - centerX) / halfX;
-      const normalizedZ = (z - centerZ) / halfZ;
       const radial = Math.hypot(normalizedX, normalizedZ);
+      if (radial >= 1 || valley === 0) {
+        const ground = quantize(baseY);
+        nodes.push({ x, z, baseY: ground, topY: ground });
+        continue;
+      }
       const edge = Math.max(0, 1 - radial);
       const rounded = edge * edge * (3 - 2 * edge);
-      const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
-      const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
-      const shoulder = .9 + hashUnit(sx,sz,site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
+      const noise = siteNoise(noiseSeed, 401 + row * columns + column + (side < 0 ? 0 : 997));
+      const shoulder = .9 + Number(noise >> 11n) / 9_007_199_254_740_992 * .1;
       const fernveil = site.crossing && side === 1 ? Math.min(1, Math.max(0,
         Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
       const profile = rounded * valley * shoulder * fernveil;

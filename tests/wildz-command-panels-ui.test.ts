@@ -17,7 +17,8 @@ test("command sheets share a compact status consequence action hierarchy", () =>
   assert.match(dock, /wilds-command-sheet-status/);
   assert.match(dock, /document\.documentElement\.classList\.add\("wilds-command-open"\)/);
   assert.match(dock, /document\.body\.classList\.add\("wilds-command-open"\)/);
-  assert.match(dock, /autoFocus[\s\S]*aria-label=\{`Close \$\{activeItem\.label\}`\}/);
+  assert.match(dock, /useLayoutEffect\(\(\) => \{[\s\S]*document\.body\.style\.overflow = "hidden";[\s\S]*sheet\.querySelector<HTMLButtonElement>\("\.wilds-command-close"\)\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(dock, /aria-label=\{`Close \$\{activeItem\.label\}`\} className="wilds-command-close"/);
   assert.match(dock, /const sheetRef = useRef<HTMLElement \| null>\(null\)/);
   assert.match(dock, /if \(event\.key === "Tab"\)[\s\S]*event\.preventDefault\(\)/);
   assert.match(dock, /document\.addEventListener\("focusin", containFocus\)/);

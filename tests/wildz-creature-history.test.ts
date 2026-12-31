@@ -264,3 +264,28 @@ describe("append-only creature history", () => {
     assert.equal(verifyLivingCard(extended).ok, true);
   });
 });
+
+it('replays pinned growth prefixes identically and rejects a changed earlier reference', async () => {
+  const { appendCreatureHistoryEvent, verifyCreatureHistory } = await import('../src/features/play/creature-history');
+  const { pinPlainProofData } = await import('../src/features/play/immutable-proof-data');
+  const card = livingCard();
+  let chain = card.manifest.history!;
+  for (let index = 0; index < 26; index++) {
+    const event = trainingEvent(card.id);
+    event.eventId += ':' + index;
+    event.effects[0].growthEvents[0].eventId += ':' + index;
+    chain = appendCreatureHistoryEvent(chain, event);
+  }
+  const cold = structuredClone(chain);
+  assert.equal(verifyCreatureHistory(cold).ok, true);
+  assert.equal(pinPlainProofData(cold), true);
+  assert.equal(verifyCreatureHistory(cold).ok, true);
+  assert.equal(cold.projection.growth.eventIds.length, 26);
+  const altered = structuredClone(cold);
+  const effect = altered.events[14].effects[0];
+  assert.ok(effect.kind === 'progress');
+  Object.assign(effect.growthEvents[0], { eventId: 'changed' });
+  assert.equal(pinPlainProofData(altered), true);
+  assert.equal(verifyCreatureHistory(altered).ok, false);
+  assert.equal(verifyCreatureHistory(cold).ok, true);
+});

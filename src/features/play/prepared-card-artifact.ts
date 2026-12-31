@@ -1,3 +1,4 @@
+import { isAdmittedWildsCard } from "./admitted-inventory";
 import {
   canonicalPortableCardJson,
   sha256PortableBasis,
@@ -11,8 +12,15 @@ export type PreparedCardArtifact = {
   mimeType: string;
 };
 
+// Preparation and export compare the complete card. Only the same
+// immutable admitted revision can share the result across those reads.
+const fingerprints = new WeakMap<PortableCardAsset, string>();
 export function cardArtifactFingerprint(asset: PortableCardAsset) {
-  return sha256PortableBasis(canonicalPortableCardJson(asset));
+  const retained = fingerprints.get(asset);
+  if (retained) return retained;
+  const value = sha256PortableBasis(canonicalPortableCardJson(asset));
+  if (isAdmittedWildsCard(asset)) fingerprints.set(asset, value);
+  return value;
 }
 
 export function createPreparedCardArtifactCache(

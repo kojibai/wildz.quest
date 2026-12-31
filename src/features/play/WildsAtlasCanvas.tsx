@@ -117,6 +117,15 @@ export function WildsAtlasCanvas({
   onSelectTerrain: (position: { x: number; z: number }) => void;
 }) {
   const [graphicsLost, setGraphicsLost] = useState(false);
+  // A tap may arrive before the idle mount. Let the same live scene submit
+  // its programs once and poll parallel links instead of forcing a GPU wait
+  // from the input handler. The first real draw still owns map readiness.
+  const [prepared, setPrepared] = useState(false);
+  const finishPreparation = useCallback(() => setPrepared(true), []);
+  const graphicsChange = useCallback((lost: boolean) => {
+    setGraphicsLost(lost);
+    if (lost) setPrepared(false);
+  }, []);
   const [renderCenterRegion, setRenderCenterRegion] = useState(() => ({
     x: Math.floor(currentPosition.x / WILDS_REGION_SIZE) + .5,
     z: Math.floor(currentPosition.z / WILDS_REGION_SIZE) + .5
@@ -207,7 +216,7 @@ export function WildsAtlasCanvas({
         camera={{ fov: 40, near: 0.1, far: atlasCameraOpeningLimits(projection.regionUnit).far, position: [0, 9.6, 11.5] }}
         dpr={qualityProfile.dpr}
         resize={{ debounce: 0, scroll: false }}
-        frameloop={!active || graphicsLost ? "never" : reducedMotion ? "demand" : "always"}
+        frameloop={!active || graphicsLost || !prepared ? "never" : reducedMotion ? "demand" : "always"}
         events={mapEvents}
         gl={createAtlasRenderer}
         onCreated={({ gl }) => {
@@ -219,8 +228,9 @@ export function WildsAtlasCanvas({
         }}
         shadows={false}
       >
-        <WildsGraphicsLifecycle surface="atlas" onLossChange={setGraphicsLost} />
+        <WildsGraphicsLifecycle surface="atlas" onLossChange={graphicsChange} />
         <AtlasAssembly active={active} preparing={preparing && !graphicsLost}
+          onPrepare={!graphicsLost && !prepared && (active || preparing) ? finishPreparation : undefined}
           terrain={<>
             <color attach="background" args={["#061820"]} />
             {/* Atlas terrain must remain readable at every zoom; gameplay fog does not belong here. */}
@@ -300,7 +310,7 @@ export function WildsAtlasCanvas({
             onSurfaceCenterChange={focusSurface}
             onRenderCenterRegionChange={setRenderCenterRegion}
           />
-          {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} />}
+          {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} prepared={prepared} />}
         </AtlasAssembly>
       </Canvas>
     </div>
@@ -311,7 +321,8 @@ export function WildsAtlasCanvas({
 // present between creating the context, sampling ridge heights along the
 // routes, mounting the remaining meshes and submitting the shader programs.
 // Opening at any stage uses all layers immediately, in normal scene order.
-function AtlasAssembly({ active, preparing, terrain, routes, children }: {
+function AtlasAssembly({ active, preparing, onPrepare, terrain, routes, children }: {
+  onPrepare?: () => void;
   active: boolean;
   preparing: boolean;
   terrain: ReactNode;
@@ -330,7 +341,7 @@ function AtlasAssembly({ active, preparing, terrain, routes, children }: {
     {showScene && terrain}
     {(active || phase !== "context") && routes}
     {showScene && children}
-    {!active && preparing && phase === "shaders" && <WildsFirstDrawPreparation suspended={false} />}
+    {onPrepare && phase === "shaders" && <WildsFirstDrawPreparation suspended={false} onPrepared={onPrepare} />}
   </>;
 }
 
@@ -436,16 +447,17 @@ function AtlasBuildingFrame({ position, projection, name, children, frame }: {
   </group>;
 }
 
-function FirstVisibleAtlasFrame({onReady}: {onReady: () => void}) {
+function FirstVisibleAtlasFrame({onReady, prepared}: {onReady: () => void; prepared: boolean}) {
   const get = useThree(state => state.get);
   const ready = useRef(onReady);
+  const preparedAtOpen = useRef(prepared);
   ready.current = onReady;
   useLayoutEffect(() => {
     const root = get();
     const stop = observeWildsFirstFrame(root.scene, () => ready.current());
     // On a prepared root the canvas commit can present the live view now.
     // A new root still owns its normal first frame. Never advance the world.
-    if (root.internal.active && !root.gl.getContext().isContextLost()) {
+    if (preparedAtOpen.current && root.internal.active && !root.gl.getContext().isContextLost()) {
       root.advance(root.clock.elapsedTime, false);
     }
     return stop;

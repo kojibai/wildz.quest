@@ -3,7 +3,7 @@ import { projectWildsWorldOutboxCooperatively, prepareAndPersistWildsWorldOutbox
 import type { WildsWorldOutboxEntry } from "./wilds-world-outbox";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsConstructionTerrainSource, WildsConstructionTerrainPad } from './wilds-construction-terrain';
-import { projectWildsConstructionTerrain } from './wilds-construction-terrain';
+import { projectWildsConstructionTerrain, readOpeningConstructionTerrain } from './wilds-construction-terrain';
 import type { ReceizOfflineProofQueueStorage } from '@receiz/sdk';
 import { prepareReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import { emitWildsPlaytestDuration } from "./wilds-playtest-events";
@@ -166,7 +166,8 @@ export const readWildsWorldOutbox = (actorId: string) =>
 export const restoreWildsWorldEdgeSource = (base: WildsWorldProjection, actorId: string) =>
   client.run({ kind: "restore", base, actorId }) as Promise<WildsWorldProjection>;
 export const projectWildsConstructionTerrainAsync = (world: WildsConstructionTerrainSource,origin?:import("./wilds-world-frame").WorldPoint["origin"]) =>
-  client.run({ kind: 'construction-terrain', world,...(origin ? {origin} : {}) }) as Promise<readonly WildsConstructionTerrainPad[]>;
+  Promise.resolve(readOpeningConstructionTerrain(world, origin)
+    ?? client.run({ kind: 'construction-terrain', world,...(origin ? {origin} : {}) }) as Promise<readonly WildsConstructionTerrainPad[]>);
 export const acknowledgeWildsWorldCommand = (actorId: string, commandId: string) =>
   client.run({ kind: "acknowledge", actorId, commandId }) as Promise<WildsWorldOutboxEntry[]>;
 export function acknowledgeWildsWorldPublication(entry: WildsWorldOutboxEntry, publication: { commandId: string; globallyPublished: boolean }) {

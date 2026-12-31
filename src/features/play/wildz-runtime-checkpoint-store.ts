@@ -1,6 +1,7 @@
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { yieldOpeningPaint } from "./schedule-after-paint";
 import type { WildzContinuityDatabase } from "@/lib/storage/wildz-indexed-db";
+import { retainedProofIndex } from "./wilds-received-proof-immutability";
 import type { PlayState } from "./game-state";
 import {
   mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas,
@@ -8,13 +9,30 @@ import {
 } from "./wilds-exploration-atlas";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "./wilds-play-state-source";
 import {
-  WILDZ_RUNTIME_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, wildzRuntimeReadSteps, readWildzRuntimeCheckpoint,
+  WILDZ_RUNTIME_MOVEMENT_SCHEMA, WILDZ_HELD_CREATION_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, wildzRuntimeReadSteps, readWildzRuntimeCheckpoint,
   wildzRuntimeCheckpointKey, writePreparedWildzRuntimeCheckpoint
 } from "./wildz-runtime-checkpoint";
 
 type Scope = { keyId: string; actorId: string };
 type Input = Scope & { playState: PlayState; restoreEpoch?: number; durableOwner?: boolean };
+// Only the durable owner's existing reader supplies this index. Capture the
+// maps, since an index may be edited in place even when its rows are frozen.
+function creationBase(world: PlayState["ownedWorldAdditions"]) {
+  const creations = world?.creations && retainedProofIndex(world.creations);
+  const creationEvents = world?.creationEvents && retainedProofIndex(world.creationEvents);
+  if (creations && creationEvents && Object.keys(creations).length && Object.keys(creationEvents).length) {
+    return { creations, creationEvents };
+  }
+}
+function unchangedRows(held: object, current?: object) {
+  if (!current) return false;
+  const rows = retainedProofIndex(current);
+  return !!rows && Object.keys(held).length === Object.keys(rows).length
+    && Object.entries(held).every(([key, row]) => Object.getOwnPropertyDescriptor(rows, key)?.value === row);
+}
+
 type Base = {
+  held?: ReturnType<typeof creationBase>;
   id: string;
   atlas: WildsExplorationAtlas;
   epoch: number;
@@ -112,7 +130,7 @@ export function createWildzRuntimeCheckpointStore(options: {
     });
   }
 
-  function* restoreSerialized(serialized: string, input: Input, movement: boolean) {
+  function* restoreSerialized(serialized: string, input: Input, movement: boolean, held?: ReturnType<typeof creationBase>) {
     const key = keyFor(input);
     let invalid = false;
     const state = yield* wildzRuntimeReadSteps({
@@ -122,7 +140,7 @@ export function createWildzRuntimeCheckpointStore(options: {
       },
       setItem() {},
       removeItem(removedKey) { if (removedKey === key) invalid = true; }
-    }, input, movement);
+    }, input, movement, held);
     return invalid ? null : state;
   }
 
@@ -150,7 +168,13 @@ export function createWildzRuntimeCheckpointStore(options: {
   // with a smaller map invalidates the old baseline and its dependent records.
   async function retainDurableAtlas(input: Input) {
     const key = keyFor(input), epoch = input.restoreEpoch;
-    if (epoch === undefined || bases.get(key)?.epoch === epoch) return;
+    if (epoch === undefined) return;
+    const held = creationBase(input.playState.ownedWorldAdditions);
+    const known = bases.get(key);
+    if (known?.epoch === epoch) {
+      known.held = held;
+      return;
+    }
     const fence = generation(key);
     await enqueue(key, async () => {
       if (generation(key) !== fence || bases.get(key)?.epoch === epoch) return;
@@ -177,7 +201,7 @@ export function createWildzRuntimeCheckpointStore(options: {
         return { base: { id, atlas, epoch }, obsolete: previous };
       });
       if (selected.obsolete) exitKeys(exitPrefix(key) + selected.obsolete + ":").forEach(removeLocal);
-      if (generation(key) === fence) bases.set(key, selected.base);
+      if (generation(key) === fence) bases.set(key, { ...selected.base, held });
     });
   }
 
@@ -190,7 +214,18 @@ export function createWildzRuntimeCheckpointStore(options: {
     const base = known && known.epoch === input.restoreEpoch ? known : null;
     const { checkpoint } = prepareWildzRuntimeCheckpoint(input);
     const { explorationAtlas: atlas, ...scalarState } = checkpoint.playState;
-    const packet = base ? { ...checkpoint, schema: WILDZ_RUNTIME_MOVEMENT_SCHEMA, playState: scalarState } : checkpoint;
+    const world = scalarState.ownedWorldAdditions;
+    const reuse = base?.held && unchangedRows(base.held.creations, world.creations)
+      && unchangedRows(base.held.creationEvents, world.creationEvents);
+    // v2 and standalone v1 still include the complete world. An older reader
+    // must discard the compact movement instead of interpreting missing data
+    // as a deletion. Never omit a changed, unretained or newly built row.
+    const packet = base ? { ...checkpoint,
+      schema: reuse ? WILDZ_HELD_CREATION_MOVEMENT_SCHEMA : WILDZ_RUNTIME_MOVEMENT_SCHEMA,
+      playState: reuse ? { ...scalarState, ownedWorldAdditions: {
+        ...world, creations: undefined, creationEvents: undefined
+      } } : scalarState
+    } : checkpoint;
     let exitKey: string | undefined;
 
     function covers(interrupted: NonNullable<Base["interrupted"]>, movement: Pick<MovementHead, "pulse" | "breath">) {
@@ -290,12 +325,13 @@ export function createWildzRuntimeCheckpointStore(options: {
     try {
       const atlas = matchingBase(saved.record, saved.id, input);
       if (!atlas) return legacy;
-      const base: Base = { id: saved.id, atlas, epoch: input.restoreEpoch, lastMovement: saved.head?.id };
+      const base: Base = { id: saved.id, atlas, epoch: input.restoreEpoch, lastMovement: saved.head?.id,
+        held: creationBase(input.playState.ownedWorldAdditions) };
       let state = legacy;
       async function recover(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
         let started = performance.now();
         const held = delta ? { ...state, explorationAtlas: mergeWildsExplorationAtlases(state.explorationAtlas, delta) } : state;
-        const steps = restoreSerialized(serialized, { ...input, playState: held }, true);
+        const steps = restoreSerialized(serialized, { ...input, playState: held }, true, base.held);
         let parsed = false;
         let result = steps.next();
         while (!result.done) {

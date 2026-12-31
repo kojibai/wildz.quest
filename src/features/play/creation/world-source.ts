@@ -115,6 +115,19 @@ export function resolveWorldCreationLivestockShelter(world: WildsCreationShelter
 
 /** Domain/source consistency only; the existing Native account save supplies the
  * enclosing artifact authority. This never upgrades an unsealed JSON fragment. */
+// The same received event appears under its instance and event IDs. Keep
+// only the result of checking this exact immutable pair. Ownership, resource
+// custody and consumption are live world inputs and are checked on every pass.
+const matchedEvents = new WeakMap<WildsWorldEvent, WeakSet<WildsCreationSourceRecord>>();
+const eventPayloadDigests = new WeakMap<WildsWorldEvent, string>();
+function creationPayloadDigest(event: WildsWorldEvent) {
+  const retained = eventPayloadDigests.get(event);
+  if (retained) return retained;
+  const digest = constructionProofDigest(event.payload);
+  if (isDeeplyFrozenPlainProofData(event)) eventPayloadDigests.set(event, digest);
+  return digest;
+}
+
 export function projectWildsCreationPersistence(input: CreationPersistenceInput, ownerId?: string): WildsCreationPersistence {
   const creations: WildsCreationPersistence['creations'] = {}, creationEvents: WildsCreationPersistence['creationEvents'] = {}, constructionCommandReceipts: WildsCreationPersistence['constructionCommandReceipts'] = {};
   for (const [id, source] of Object.entries(input.creations ?? {})) {
@@ -130,8 +143,8 @@ export function projectWildsCreationPersistence(input: CreationPersistenceInput,
       })) continue;
       if(source.actions?.some((action,index)=>{const event=input.creationEvents?.[source.actions?.[index+1]?.priorEventId??id];return !event||event.kind!=='creation.acted'||event.actorId!==action.record.actorId||constructionProofDigest((event.payload as {record:WildsCreationActionRecord}).record)!==constructionProofDigest(action.record);}))continue;
       creations[id] = source; creationEvents[id] = input.creationEvents?.[id]??events.at(-1)!;
-      for(const action of source.actions??[]){const event=Object.values(input.creationEvents??{}).find(event=>event.causeId===action.record.command.commandId&&event.kind==='creation.acted');if(event){creationEvents[event.eventId]=event;constructionCommandReceipts[event.causeId]={commandDigest:constructionProofDigest(action.record.command),eventPayloadDigest:constructionProofDigest(event.payload),actorId:event.actorId,kind:event.kind};}}
-      for (const [index, record] of records.entries()) { const event = events[index]!; creationEvents[event.eventId] = event; constructionCommandReceipts[record.command.commandId] = { commandDigest: record.commandDigest, eventPayloadDigest: constructionProofDigest(event.payload), actorId: event.actorId, kind: event.kind }; }
+      for(const action of source.actions??[]){const event=Object.values(input.creationEvents??{}).find(event=>event.causeId===action.record.command.commandId&&event.kind==='creation.acted');if(event){creationEvents[event.eventId]=event;constructionCommandReceipts[event.causeId]={commandDigest:constructionProofDigest(action.record.command),eventPayloadDigest:creationPayloadDigest(event),actorId:event.actorId,kind:event.kind};}}
+      for (const [index, record] of records.entries()) { const event = events[index]!; creationEvents[event.eventId] = event; constructionCommandReceipts[record.command.commandId] = { commandDigest: record.commandDigest, eventPayloadDigest: creationPayloadDigest(event), actorId: event.actorId, kind: event.kind }; }
     } catch { /* Unsupported/altered fragments cannot become active owned source. */ }
   }
   return { creations, creationEvents, constructionCommandReceipts };
@@ -141,6 +154,17 @@ export function creationWorldSourceHistory(source: WildsCreationSourceRecord): r
   return [...(source.history ?? []).map(({ eventId: _eventId, ...core }, index) => ({ ...core, ...(index ? { history: source.history!.slice(0, index) } : {}) })), source];
 }
 export function creationWorldEventMatches(source: WildsCreationSourceRecord, event: WildsWorldEvent | undefined): boolean {
+  if (!event) return false;
+  let matches = matchedEvents.get(event);
+  if (matches?.has(source)) return true;
+  if (!checkCreationWorldEvent(source, event)) return false;
+  if (isDeeplyFrozenPlainProofData(source) && isDeeplyFrozenPlainProofData(event)) {
+    if (!matches) matchedEvents.set(event, matches = new WeakSet());
+    matches.add(source);
+  }
+  return true;
+}
+function checkCreationWorldEvent(source: WildsCreationSourceRecord, event: WildsWorldEvent): boolean {
   if(source.actions?.length){const action=source.actions.at(-1)!.record;return Boolean(event&&verifyWildsWorldEvent(event).ok&&event.kind==='creation.acted'&&event.actorId===action.actorId&&event.causeId===action.command.commandId&&constructionProofDigest((event.payload as {records?:Record<string,unknown>}).records?.[source.instance.instanceId])===constructionProofDigest(source));}
   if (!event || !verifyWildsWorldEvent(event).ok || event.kind !== (source.command.type === 'creation.construct' ? 'creation.constructed' : 'creation.evolved') || event.actorId !== source.instance.ownerId || event.causeId !== source.command.commandId || event.uPulse !== source.kaiUPulse) return false;
   const payload = event.payload as { record?: unknown; commandDigest?: unknown; constitutionalCommand?: { digest?: unknown; type?: unknown } };
@@ -158,6 +182,7 @@ export function mergeWorldCreationSourceRows(left: CreationPersistenceInput, rig
     try {
       validateWorldCreationSource(candidate);
       if (!creationWorldEventMatches(candidate, right.creationEvents?.[id])) continue;
+      if (creations[id] === candidate && creationEvents[id] === right.creationEvents?.[id]) continue;
       if (!creations[id] || isWorldCreationSuccessor(creations[id], candidate)) { creations[id] = candidate; creationEvents[id] = right.creationEvents![id]; }
     } catch { /* A fork cannot supersede an installed source. */ }
   }
@@ -365,8 +390,9 @@ function compileWorldGeometry(definition: Parameters<typeof compileCreation>[0],
 export function createWorldCreationSourceCompiler(options: { maxEntries?: number; maxBytes?: number } = {}) {
   const maxEntries = options.maxEntries ?? 64, maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
   const exact = createWildsExactProofCache({ maxEntries: 0, maxBytes });
-  type Entry = { key: string; plan: CreationPlan; bytes: number };
-  const entries = new Map<string, Entry>();
+  const compact = createWildsExactProofCache({ maxEntries: 0, maxBytes: Math.min(maxBytes, 256 * 1024) });
+  type Entry = { key: string | symbol; plan: CreationPlan; bytes: number };
+  const entries = new Map<string | symbol, Entry>();
   // Reauthentication reads the same frozen source several times. Hold a
   // weak lookup to its bounded cache entry only while that entry is live.
   const frozen = new WeakMap<WildsCreationSourceRecord, WeakRef<Entry>>();
@@ -375,10 +401,14 @@ export function createWorldCreationSourceCompiler(options: { maxEntries?: number
   // render or transfer buffers still receive their own independent copy.
   function resolve(source: WildsCreationSourceRecord, copy: boolean) {
       const retained = frozen.get(source)?.deref();
-      const key = retained?.key ?? exact.exactKey(source);
+      // Large histories can evict every other plan on a single pass. A
+      // private token keeps the same entry/byte limits without retaining
+      // megabytes of serialized key or the original object in the LRU.
+      const immutable = typeof WeakRef !== "undefined" && isDeeplyFrozenPlainProofData(source);
+      const key = retained?.key ?? (immutable ? compact.exactKey(source) ?? Symbol() : exact.exactKey(source));
       const cached = key === null ? undefined : entries.get(key);
       if (cached && key !== null) {
-        if (retained !== cached && typeof WeakRef !== "undefined" && isDeeplyFrozenPlainProofData(source))
+        if (retained !== cached && immutable)
           frozen.set(source, new WeakRef(cached));
         entries.delete(key); entries.set(key, cached); reused++;
         return copy ? structuredClone(cached.plan) : undefined;
@@ -386,7 +416,7 @@ export function createWorldCreationSourceCompiler(options: { maxEntries?: number
       const plan = compileWorldCreationSourceUncached(source);
       compilations++;
       if (key !== null && maxEntries > 0) {
-        const size = key.length * 2 + JSON.stringify(plan, (_key, value) => ArrayBuffer.isView(value) ? null : value).length * 2
+        const size = (typeof key === "symbol" ? 16 : key.length * 2) + JSON.stringify(plan, (_key, value) => ArrayBuffer.isView(value) ? null : value).length * 2
           + plan.chunks.reduce((sum, chunk) => sum + chunk.positions.byteLength + chunk.normals.byteLength, 0);
         if (size <= maxBytes) {
           while (entries.size >= maxEntries || bytes + size > maxBytes) {
@@ -394,7 +424,6 @@ export function createWorldCreationSourceCompiler(options: { maxEntries?: number
             if (oldest === undefined) break;
             bytes -= entries.get(oldest)!.bytes; entries.delete(oldest);
           }
-          const immutable = typeof WeakRef !== "undefined" && isDeeplyFrozenPlainProofData(source);
           const entry = { key, plan: copy || !immutable ? structuredClone(plan) : plan, bytes: size };
           entries.set(key, entry);
           if (immutable) frozen.set(source, new WeakRef(entry));

@@ -2,7 +2,7 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
 export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
-  "constructionMaterialContributions", "constructionWorkContributions", "materialLots", "creations"] as const;
+  "constructionMaterialContributions", "constructionWorkContributions", "materialLots", "creations", "creationEvents"] as const;
 const retainedProofs = new WeakSet<object>();
 
 /** Copy only the mutable index. Retained rows are already deeply frozen plain

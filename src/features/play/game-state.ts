@@ -15,7 +15,7 @@ import { canSleepInCreationBed, type CreationBedSource } from './creation/bed';
 import { compileWorldCreationSource, projectWildsCreationPersistence, type WildsCreationSourceRecord } from './creation/world-source';
 import { projectCreationPhysical } from './creation/projection';
 import { initialWildsWorldProjection } from './wilds-world-state';
-import { composeWildsConstructionTerrain, projectWildsConstructionTerrain, wildsConstructionTerrainPadsInBounds } from './wilds-construction-terrain';
+import { composeWildsConstructionTerrain, projectOpeningConstructionTerrain, wildsConstructionTerrainPadsInBounds } from './wilds-construction-terrain';
 import { WILDS_BUILD_FLAT_APRON, WILDS_BUILD_EDGE_BLEND } from './wilds-build-ground';
 import type { WildsWorldEvent } from './wilds-world-event';
 import { createWildsNourishmentState, restoreWildsNourishmentState, gatherWildsNourishment, consumeWildsNourishment, creditWildsAnimalFood, retainWildsAnimalFoodSources, type WildsNourishmentState } from "./wilds-nourishment";
@@ -32,7 +32,7 @@ import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-
 import { appendWildsActivity, normalizeWildsActivityHistory, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
-import { retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
+import { retainedProofIndex, retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import {
   evolvePortableCard,
   canonicalPortableCardJson,
@@ -591,7 +591,15 @@ export function parseWildsCheckpoint(serialized: string) {
     restore(inventory: AdmittedWildsInventory) {
       return restorePlayStateSource(playSaveEnvelope({ ...playState, inventory: [] }), actorId, inventory);
     },
-    steps(inventory: AdmittedWildsInventory) {
+    steps(inventory: AdmittedWildsInventory,
+      held?: Required<Pick<WildsOwnedWorldAdditions, "creations" | "creationEvents">>) {
+      // Restore the owner's exact rows before normal source, materials and
+      // terrain verification. A compact movement cannot supply replacements.
+      if (held) {
+        const world = playState.ownedWorldAdditions;
+        if (!world || "creations" in world || "creationEvents" in world) throw Error("wildz_movement_creation_conflict");
+        playState.ownedWorldAdditions = { ...world, ...held };
+      }
       const envelope = playSaveEnvelope({ ...playState, inventory: [] });
       return restorePlayStateSteps(envelope, actorId, inventory);
     }
@@ -613,7 +621,16 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   const progress = takeOpeningTable(state.livingProgress);
   const adventure = takeOpeningTable(state.adventureConditions);
   const hearttree = takeOpeningTable(state.hearttreeConditions);
-  const serialized = serializePlayState({ ...state, inventory: admitted || sourceCards ? [] : state.inventory,
+  // The received reader already retained these immutable rows. Keep a
+  // private copy of each mutable index and run the normal world projector
+  // below, without serializing the complete carried worker histories again.
+  const owned = state.ownedWorldAdditions;
+  const creations = owned?.creations && retainedProofIndex(owned.creations);
+  const events = owned?.creationEvents && retainedProofIndex(owned.creationEvents);
+  const reuseWorld = creations && events && Object.keys(creations).length > 0;
+  const serialized = serializePlayState({ ...state,
+    ownedWorldAdditions: reuseWorld ? { ...owned, creations: {}, creationEvents: {} } : owned,
+    inventory: admitted || sourceCards ? [] : state.inventory,
     livingProgress: progress ? {} : state.livingProgress,
     adventureConditions: adventure ? {} : state.adventureConditions,
     hearttreeConditions: hearttree ? {} : state.hearttreeConditions,
@@ -621,8 +638,12 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // Worker pages were JSON-decoded directly into private rows. Keep that
   // copy, then run the same migration, condition checks and receipt replay.
   let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
-  if (progress || adventure || hearttree) {
+  if (progress || adventure || hearttree || reuseWorld) {
     source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
+    if (reuseWorld) {
+      source.state.ownedWorldAdditions.creations = { ...creations };
+      source.state.ownedWorldAdditions.creationEvents = { ...events };
+    }
     if (progress) source.state.livingProgress = state.livingProgress;
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
@@ -702,7 +723,8 @@ function normalizeOwnedWorldAdditions(value: unknown, ownerReceizId?: string): W
     .filter(([lotId, targetId]) => ownedLotIds.has(lotId) && typeof targetId === "string" && targetId.length > 0)
     .sort(([left], [right]) => left.localeCompare(right)));
   const construction = projectWildsConstructionPersistence(input, ownerReceizId);
-  const creation = projectWildsCreationPersistence({ ...input, materialLots, consumedMaterialLots: materialState(input.consumedMaterialLots) }, ownerReceizId);
+  const consumedMaterialLots = materialState(input.consumedMaterialLots);
+  const creation = projectWildsCreationPersistence({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
   return {
     ...projectWildsResourcePackagePersistence(input, ownerReceizId),
     ...projectWildsClearanceHistory(input),
@@ -713,7 +735,7 @@ function normalizeOwnedWorldAdditions(value: unknown, ownerReceizId?: string): W
     harvestedSources,
     materialLots,
     materialCustody,
-    consumedMaterialLots: materialState(input.consumedMaterialLots),
+    consumedMaterialLots,
     reservedMaterialLots: materialState(input.reservedMaterialLots),
     storedMaterialLots: materialState(input.storedMaterialLots)
   };
@@ -725,7 +747,7 @@ function normalizeOwnedWorldAdditions(value: unknown, ownerReceizId?: string): W
 function restoreOwnedConstructionGround(space: WildsSiteSpaceState, owned: WildsOwnedWorldAdditions, saved?: WildsSiteSpaceState, origin?: WorldPoint["origin"]): WildsSiteSpaceState {
   if (space.spaceId !== "wildz.space.outer.v1") return space;
   const world = { ...initialWildsWorldProjection(), ...owned };
-  const pads = projectWildsConstructionTerrain(world, origin);
+  const pads = projectOpeningConstructionTerrain(world, origin);
   const localPads = wildsConstructionTerrainPadsInBounds(pads, space.position.x, space.position.z, space.position.x, space.position.z).filter(pad => {
     const dx = space.position.x - pad.center.x, dz = space.position.z - pad.center.z, c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
     return Math.max(Math.abs(dx * c - dz * s) - pad.halfExtents.x, Math.abs(dx * s + dz * c) - pad.halfExtents.z) < WILDS_BUILD_FLAT_APRON + WILDS_BUILD_EDGE_BLEND;

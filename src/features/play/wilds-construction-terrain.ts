@@ -1,3 +1,5 @@
+import { sameOrigin } from "./wilds-world-frame";
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import {stageInFrame} from "./wilds-construction-frame";
 import type {WorldPoint} from "./wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./creation/frame";
@@ -81,12 +83,69 @@ export function hasConstructionTerrainInputs(world: WildsConstructionTerrainSour
  * unrelated world updates; mutable sources include their snapshot identity. */
 export function wildsConstructionTerrainSourceTrigger(world: WildsConstructionTerrainSource | null | undefined) {
   if (!world) return '';
-  const collections = [world.creations, world.creationEvents, world.materialLots, world.materialCustody, world.applicationSourceCustody,
-    world.consumedMaterialLots, world.constructionComponents, world.constructionMaterialContributions,
-    world.constructionWorkContributions, world.buildingClearances].map(value => value ?? emptyCollection);
+  const collections = terrainCollections(world);
+  const retained = retainedTerrainInputs(world, collections);
+  if (retained) return retained;
   const ids = collections.map(constructionTerrainIdentity).join(':');
   return collections.every(Object.isFrozen) ? ids : `${ids}:${constructionTerrainIdentity(world as object)}`;
 }
+function terrainCollections(world: WildsConstructionTerrainSource) {
+  return [world.creations, world.creationEvents, world.materialLots, world.materialCustody, world.applicationSourceCustody,
+    world.consumedMaterialLots, world.constructionComponents, world.constructionMaterialContributions,
+    world.constructionWorkContributions, world.buildingClearances].map(value => value ?? emptyCollection);
+}
+
+function retainedTerrainInputs(world: WildsConstructionTerrainSource, collections = terrainCollections(world)) {
+  // A world refresh rebuilds the indexes even when it preserves every
+  // received proof. Keep the ordered keys and exact immutable row identities
+  // in the render dependency instead of sending those histories twice.
+  if (world.creations && Object.keys(world.creations).length) {
+    const indexes: unknown[][] = [];
+    for (const table of collections) {
+      const rows: unknown[] = [];
+      const prototype = Object.getPrototypeOf(table);
+      if (prototype !== Object.prototype && prototype !== null) break;
+      const ids = Reflect.ownKeys(table);
+      for (const id of ids) {
+        const field = Object.getOwnPropertyDescriptor(table, id);
+        if (typeof id !== "string" || !field?.enumerable || !("value" in field)
+          || !(typeof field.value === "string" || (field.value && typeof field.value === "object"
+            && isDeeplyFrozenPlainProofData(field.value)))) break;
+        rows.push([id, typeof field.value === "string" ? field.value : constructionTerrainIdentity(field.value)]);
+      }
+      if (rows.length !== ids.length) break;
+      indexes.push(rows);
+    }
+    if (indexes.length === collections.length) return JSON.stringify(indexes);
+  }
+  return undefined;
+}
+
+// The initial pose already required this exact terrain. Share its frozen
+// pads with the renderer without posting the complete worker histories a
+// second time. Only one opening is retained per immutable first record.
+const openingTerrain = new WeakMap<WildsCreationSourceRecord, {
+  inputs: string; origin?: WorldPoint["origin"]; pads: readonly WildsConstructionTerrainPad[];
+}>();
+
+export function projectOpeningConstructionTerrain(world: WildsWorldProjection, origin?: WorldPoint["origin"]) {
+  const pads = projectWildsConstructionTerrain(world, origin);
+  const rows = Object.values(world.creations ?? {});
+  if (!rows.length || Object.keys(world.applicationSourceCustody ?? {}).length) return pads;
+  const inputs = retainedTerrainInputs(world);
+  if (inputs && rows.every(row => [row, ...row.history ?? []].every(record =>
+    record.command.workerSources.every(worker => !worker.custody)))) {
+    openingTerrain.set(rows[0], { inputs, origin: origin && { ...origin }, pads });
+  }
+  return pads;
+}
+
+export function readOpeningConstructionTerrain(world: WildsConstructionTerrainSource, origin?: WorldPoint["origin"]) {
+  const first = Object.values(world.creations ?? {})[0];
+  const entry = first && openingTerrain.get(first);
+  if (entry && sameOrigin(origin, entry.origin) && retainedTerrainInputs(world) === entry.inputs) return entry.pads;
+}
+
 export function wildsConstructionTerrainSourceKey(world: WildsConstructionTerrainSource | null | undefined) {
   const heads = (collection: Readonly<Record<string, { head: string }>>) => Object.entries(collection).map(([id, record]) => [id, record.head]).sort((a, b) => a[0].localeCompare(b[0]));
   return world ? canonicalPortableCardJson({

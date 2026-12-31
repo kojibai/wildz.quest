@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import {preserveWildsClearanceHistory} from './wilds-building-clearance';
 import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
@@ -442,7 +443,9 @@ const historyProofCache = createWildsExactProofCache();
 
 export function preserveWildsConstructionHistory(current: WildsWorldProjection, candidate: WildsWorldProjection) {
   if (!preservesWildsCivicHistory(current, candidate)) return current;
-  const same = (left: unknown, right: unknown) => canonicalPortableCardJson(left ?? null) === canonicalPortableCardJson(right ?? null);
+  const same = (left: unknown, right: unknown) =>
+    (left === right && isDeeplyFrozenPlainProofData(left))
+    || canonicalPortableCardJson(left ?? null) === canonicalPortableCardJson(right ?? null);
   for (const [id, source] of Object.entries(current.creations ?? {})) {
     const next = candidate.creations?.[id];
     if (same(source, next)) {

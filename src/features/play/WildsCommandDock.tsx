@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { presentSheetDrag } from "./wilds-sheet-drag";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
@@ -169,7 +169,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     if (activeKey) close();
   }, [activeKey, close, dismissSignal]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeKey) return;
     if (!requestedItem) {
       // A command may disappear when permissions or the active crew change.
@@ -181,6 +181,12 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     document.documentElement.classList.add("wilds-command-open");
     document.body.classList.add("wilds-command-open");
     document.body.style.overflow = "hidden";
+    // Native autofocus forces layout before the sheet styles take effect.
+    // Focus once with the final viewport and leave the current scroll alone.
+    const sheet = sheetRef.current;
+    if (sheet && !sheet.contains(document.activeElement)) {
+      sheet.querySelector<HTMLButtonElement>(".wilds-command-close")?.focus({ preventScroll: true });
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         close();
@@ -368,7 +374,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
               <header className="wilds-command-sheet-header">
                 <span className="wilds-command-sheet-icon" aria-hidden="true">{activeItem.icon}</span>
                 <span><h3 id={`wilds-command-title-${activeItem.key}`}>{activeItem.label}</h3>{activeItem.status ? <small className="wilds-command-sheet-status">{activeItem.status}</small> : null}</span>
-                <button autoFocus aria-label={`Close ${activeItem.label}`} className="wilds-command-close" onClick={close} type="button">
+                <button aria-label={`Close ${activeItem.label}`} className="wilds-command-close" onClick={close} type="button">
                   <Icons.close aria-hidden="true" size={18} />
                 </button>
               </header>

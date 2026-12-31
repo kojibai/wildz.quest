@@ -690,3 +690,51 @@ test('browser replay isolates compiled buffers and repeats placement, resource a
     else Reflect.deleteProperty(globalThis,'self');
   }
 });
+
+test('retained creations survive compact travel, cold recovery and edited rows without trusting copied heads', async () => {
+  const { createOwnerBoundInitialPlayState } = await import('../src/features/play/game-state');
+  const { createWildzRuntimeCheckpointStore } = await import('../src/features/play/wildz-runtime-checkpoint-store');
+  const f = fixture(), id = f.command.instanceId;
+  const built = new WildsWorldService({checkpoint: checkpointWildsWorld(f.world)}).execute(f.command, authority);
+  const owned = await prepareReceivedWildsWorldProofs(structuredClone(projectWildsOwnedWorldAdditions(built.projection, actorId)));
+  const event = owned.creationEvents![id];
+  assert.ok(Object.isFrozen(event.payload));
+  const merged = mergeWildsOwnedWorldAdditions(initialWildsWorldProjection(), owned);
+  assert.equal(merged.creationEvents![id], event);
+  const { wildsConstructionTerrainSourceTrigger, projectOpeningConstructionTerrain, readOpeningConstructionTerrain } = await import('../src/features/play/wilds-construction-terrain');
+  const rebuilt = { ...merged, creations: { ...merged.creations }, creationEvents: { ...merged.creationEvents } };
+  assert.equal(wildsConstructionTerrainSourceTrigger(rebuilt), wildsConstructionTerrainSourceTrigger(merged));
+  const pads = projectOpeningConstructionTerrain(merged);
+  assert.equal(readOpeningConstructionTerrain(rebuilt), pads);
+  assert.equal(readOpeningConstructionTerrain({ ...rebuilt, consumedMaterialLots: {} }), undefined);
+  assert.equal(readOpeningConstructionTerrain(structuredClone(rebuilt)), undefined);
+  assert.notEqual(wildsConstructionTerrainSourceTrigger({ ...rebuilt, consumedMaterialLots: {} }), wildsConstructionTerrainSourceTrigger(merged));
+  assert.notEqual(wildsConstructionTerrainSourceTrigger({ ...rebuilt, creations: structuredClone(rebuilt.creations) }), wildsConstructionTerrainSourceTrigger(merged));
+  assert.equal(mergeWildsOwnedWorldAdditions(merged, owned).creations![id], owned.creations![id]);
+  assert.equal(projectWildsCreationPersistence({ ...owned, consumedMaterialLots: {} }).creations[id], undefined);
+  const forged = { ...event, payload: { ...event.payload as object, commandDigest: 'altered' } };
+  const edited = await prepareReceivedWildsWorldProofs({ ...owned, creationEvents: { ...owned.creationEvents, [id]: forged } });
+  assert.equal(projectWildsCreationPersistence(edited).creations[id], undefined);
+  const database = createMemoryWildzContinuityDatabase();
+  const storage = { length: 0, key: () => null, getItem: () => null, setItem() {}, removeItem() {} };
+  const open = () => createWildzRuntimeCheckpointStore({ database, getStorage: () => storage });
+  const scope = { keyId: 'creation-key', actorId, restoreEpoch: 2, durableOwner: true };
+  const playState = { ...createOwnerBoundInitialPlayState(actorId), ownedWorldAdditions: owned };
+  const store = open();
+  await store.retainDurableAtlas({ ...scope, playState });
+  const moved = { ...playState, player: { x: 1, z: 2 } };
+  const packet = store.prepare({ ...scope, playState: moved });
+  const saved = JSON.stringify(packet.checkpoint);
+  assert.equal(JSON.parse(saved).playState.ownedWorldAdditions.creations, undefined);
+  assert.equal(JSON.parse(saved).playState.ownedWorldAdditions.creationEvents, undefined);
+  await packet.commit(saved);
+  const cold = await open().read({ ...scope, playState: { ...playState,
+    ownedWorldAdditions: await prepareReceivedWildsWorldProofs(structuredClone(owned)) } });
+  assert.deepEqual(cold.player, moved.player);
+  assert.deepEqual(cold.ownedWorldAdditions.creations, owned.creations);
+  assert.deepEqual(cold.ownedWorldAdditions.creationEvents, owned.creationEvents);
+  const changed = store.prepare({ ...scope, playState: { ...moved, ownedWorldAdditions: edited } });
+  assert.equal(changed.checkpoint.playState.ownedWorldAdditions.creationEvents![id], forged);
+  const replaced = store.prepare({ ...scope, restoreEpoch: 3, playState: moved });
+  assert.equal(replaced.checkpoint.playState.ownedWorldAdditions.creations![id], owned.creations![id]);
+});

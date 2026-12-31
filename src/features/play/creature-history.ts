@@ -101,13 +101,37 @@ function validateRecord(record: CreatureHistoryRecord) {
   }
 }
 
-function validateGrowth(projection: CreatureHistoryProjection) {
+// Private to a single replay of a pinned chain. Compare the actual strings,
+// including their order, before checking just the new suffix. Checkpoints can
+// replace the list, so any changed prefix starts a fresh validation.
+function growthReferenceValidator() {
+  const checked: string[] = [];
+  const ids = new Set<string>();
+  return (values: readonly string[]) => {
+    if (!Array.isArray(values) || values.length > MAX_REFERENCES) throw Error("creature_history_growth_invalid");
+    if (values.length < checked.length || checked.some((id, index) => id !== values[index])) {
+      checked.length = 0;
+      ids.clear();
+    }
+    for (let i = checked.length; i < values.length; i++) {
+      const id = values[i]!;
+      if (typeof id !== "string") return validateTextList(values, "creature_history_growth_invalid");
+      if (!IDENTITY.test(id) || ids.has(id)) throw Error("creature_history_growth_invalid");
+      checked.push(id);
+      ids.add(id);
+    }
+  };
+}
+type CheckGrowthReferences = ReturnType<typeof growthReferenceValidator>;
+
+function validateGrowth(projection: CreatureHistoryProjection, checkReferences?: CheckGrowthReferences) {
   const growth = projection.growth;
   if (!Number.isSafeInteger(growth.bond) || growth.bond < 0 || growth.bond > 1_000_000) throw new Error("creature_history_growth_invalid");
   for (const value of Object.values(growth.paths)) {
     if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error("creature_history_growth_invalid");
   }
-  validateTextList(growth.eventIds, "creature_history_growth_invalid");
+  if (checkReferences) checkReferences(growth.eventIds);
+  else validateTextList(growth.eventIds, "creature_history_growth_invalid");
   validateTextList(growth.achievementIds, "creature_history_growth_invalid");
   validateTextList(growth.consumedAchievementIds, "creature_history_growth_invalid");
   validateTextList(growth.completedQuestIds, "creature_history_growth_invalid");
@@ -378,6 +402,10 @@ function appendContinuityEvent(projection: CreatureHistoryProjection, event: Cre
 }
 
 export function validateCreatureHistoryProjection(projection: CreatureHistoryProjection) {
+  return checkProjection(projection);
+}
+
+function checkProjection(projection: CreatureHistoryProjection, checkReferences?: CheckGrowthReferences) {
   if (projection.schema !== "receiz.wildz.creature_history_projection.v1"
     || !IDENTITY.test(projection.assetId)
     || !IDENTITY.test(projection.formId)
@@ -397,7 +425,7 @@ export function validateCreatureHistoryProjection(projection: CreatureHistoryPro
     || !Number.isSafeInteger(projection.ascensionRank)
     || projection.ascensionRank < 0
     || projection.ascensionRank > 1_000_000) throw new Error("creature_history_projection_invalid");
-  validateGrowth(projection);
+  validateGrowth(projection, checkReferences);
   validateAdventureCondition(projection.condition);
   if (projection.condition.assetId !== projection.assetId
     || projection.bond !== projection.growth.bond
@@ -487,6 +515,11 @@ function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: 
 }
 
 export function applyEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[], event?: CreatureHistoryEventDraft) {
+  return applyHistoryEffects(prior, effects, event);
+}
+
+function applyHistoryEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[],
+  event?: CreatureHistoryEventDraft, checkReferences?: CheckGrowthReferences) {
   if (!effects.length || effects.length > MAX_EFFECTS) throw new Error("creature_history_effects_invalid");
   let projection = prior;
   for (const effect of effects) {
@@ -545,7 +578,7 @@ export function applyEffects(prior: CreatureHistoryProjection | null, effects: r
     }
   }
   if (!projection) throw new Error("creature_history_genesis_checkpoint_required");
-  return validateCreatureHistoryProjection(projection);
+  return checkProjection(projection, checkReferences);
 }
 
 function isAdmittedAuthority(authority: CreatureHistoryEventDraft["source"]["authority"]): authority is CreatureHistoryAdmittedAuthority {
@@ -947,8 +980,9 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
     || predecessor.events.some((event, index) => chain.events[index] !== event))) {
     throw new Error("creature_history_previous_invalid");
   }
-  const encode = !predecessor && chain.events.length >= 16 && isDeeplyFrozenPlainProofData(chain)
-    ? replayEncoder() : canonicalPortableCardJson;
+  const pinnedReplay = !predecessor && chain.events.length >= 16 && isDeeplyFrozenPlainProofData(chain);
+  const encode = pinnedReplay ? replayEncoder() : canonicalPortableCardJson;
+  const checkReferences = pinnedReplay ? growthReferenceValidator() : undefined;
   let projection: CreatureHistoryProjection | null = predecessor?.projection ?? null;
   let lastProjectionDigest: string | undefined;
   let parentDigest = predecessor?.headDigest ?? chain.rootDigest;
@@ -973,7 +1007,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       || event.parentDigest !== parentDigest
       || eventIds.has(event.eventId)
       || (priorUPulse !== null && event.kai.uPulse < priorUPulse)) throw new Error("creature_history_chain_invalid");
-    projection = applyEffects(projection, event.effects, event);
+    projection = applyHistoryEffects(projection, event.effects, event, checkReferences);
     // applyEffects already validated the exact resulting projection.
     const json = longMemory(projection) ? undefined : encode(projection);
     const native = cooperative && json && json.length >= 16384 && globalThis.crypto?.subtle;
