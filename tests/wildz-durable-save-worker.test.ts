@@ -241,3 +241,26 @@ test("a first handoff after capture checks the addition once without trusting or
   forged.input.playState.inventory[1]!.manifest.name+="!";
   await assert.rejects(createWildzDurableSaveProcessor(db)(forged),/card_invalid/);
 });
+
+test("a second save avoids rechecking quarantined evidence and cannot activate an edited copy", async()=>{
+  const db=createMemoryWildzContinuityDatabase();
+  const save=createWildzDurableSaveProcessor(db);
+  const state=initial();
+  const quarantine=sealCollectedCard({formId:"mintcub-1",ownerReceizId:session.actorId,encounterId:"archive-fixture",capturedAt:"2026-10-07T00:00:00.000Z"});
+  const playState={...state,quarantinedInventory:[quarantine]};
+  const first=await save(structuredClone(message("first",playState)));
+  assert.deepEqual(first.playState.quarantinedInventory,[quarantine]);
+  const before=wildsCardVerificationDiagnostics();
+  const second=await save({...message("second",structuredClone({...playState,inventory:[]})),reuseInventory:true,baseInventoryVersion:"first"});
+  assert.deepEqual(second.playState.quarantinedInventory,[quarantine]);
+  // Both the transaction read and incoming projection find the exact
+  // immutable card. Neither serializes or replays its proof.
+  assert.deepEqual(wildsCardVerificationDiagnostics(),{...before,admittedCacheHits:before.admittedCacheHits+2});
+  const changed=structuredClone(quarantine);
+  changed.manifest.name+="!";
+  await assert.rejects(save({...message("third",{...playState,inventory:[],quarantinedInventory:[changed]}),
+    reuseInventory:true,baseInventoryVersion:"second"}),/quarantined_card_invalid/);
+  const reopened = await loadWildzRestoredOwnerState({database:db,session});
+  assert.deepEqual(reopened?.playState.quarantinedInventory,[quarantine]);
+  assert.deepEqual(reopened?.playState.inventory,state.inventory);
+});

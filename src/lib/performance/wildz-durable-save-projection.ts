@@ -1,3 +1,4 @@
+import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { admitWorkerCards, restoreWorkerInventory } from "./wildz-worker-inventory";
 import { creationBase, retainReceivedWildsWorldProofs, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
@@ -38,7 +39,7 @@ export function wildzInventoryPinsMatch(pins: readonly WildzInventoryPin[], inve
 /** The worker verifies changed source bytes, then saves through the existing
  * owner-state transaction. Cache only a committed, admitted exact inventory. */
 export function createWildzDurableSaveProcessor(database: WildzContinuityDatabase) {
-  let cached: { scope: string; version: string; held?: ReturnType<typeof creationBase>; inventory: PlayState["inventory"] } | null = null;
+  let cached: { scope: string; version: string; archive: HeldArchive; held?: ReturnType<typeof creationBase>; inventory: PlayState["inventory"] } | null = null;
   let saving = false;
   return async (message: WildzDurableSaveMessage): Promise<Extract<WildzDurableSaveReply, { ok: true }>> => {
     if (saving) throw Error("wildz_durable_save_busy");
@@ -70,9 +71,12 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         admitWorkerCards(inventory, "wildz_durable_save_card_invalid");
         inventory = retainAdmittedWildsInventory(inventory);
       }
+      const archive = cached?.scope === scope ? cached.archive : undefined;
+      const incoming = reuseArchive({...input.playState, ownedWorldAdditions:world, inventory},archive);
+      pinReceivedQuarantine(incoming);
       const playState = await saveWildzRestoredPlayState(
-        { database, ...input, playState: { ...input.playState, ownedWorldAdditions: world, inventory } },
-        message.inventoryDelta ? cached?.inventory : undefined
+        { database, ...input, playState: incoming },
+        message.inventoryDelta ? cached?.inventory : undefined,archive
       );
       const pins = wildzInventoryPins(playState.inventory), matches = wildzInventoryPinsMatch(pins, inventory);
       // The transaction can select a stronger stored ledger or filter rows.
@@ -80,7 +84,7 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       const savedWorld = playState.ownedWorldAdditions;
       const same = held && matches && unchangedRows(held.creations, savedWorld.creations)
         && unchangedRows(held.creationEvents, savedWorld.creationEvents);
-      cached = matches ? { scope, version: message.inventoryVersion, inventory: playState.inventory,
+      cached = matches ? { scope, archive:captureArchive(playState), version: message.inventoryVersion, inventory: playState.inventory,
         ...(held && same ? { held } : {}) } : null;
       const includesInventory = Boolean(message.returnInventory || !matches);
       return { id: message.id, ok: true, playState: { ...playState,

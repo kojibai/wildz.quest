@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import { takeOpeningTable } from "../../lib/storage/wildz-owner-pages";
 import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
 import { sameOrigin, carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
@@ -628,8 +629,14 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   const creations = owned?.creations && retainedProofIndex(owned.creations);
   const events = owned?.creationEvents && retainedProofIndex(owned.creationEvents);
   const reuseWorld = creations && events && Object.keys(creations).length > 0;
+  const quarantine = state.quarantinedInventory;
+  const keepQuarantine = Array.isArray(quarantine) && quarantine.length && quarantine.every(card=>isDeeplyFrozenPlainProofData(card));
+  const burrows = owned?.burrows;
+  const keepBurrows = burrows && Object.keys(burrows).length && Object.values(burrows).every(row=>isDeeplyFrozenPlainProofData(row));
   const serialized = serializePlayState({ ...state,
-    ownedWorldAdditions: reuseWorld ? { ...owned, creations: {}, creationEvents: {} } : owned,
+    ...(keepQuarantine ? {quarantinedInventory:[]} : {}),
+    ownedWorldAdditions: reuseWorld || keepBurrows ? { ...owned, ...(reuseWorld ? {creations: {}, creationEvents: {}} : {}),
+      ...(keepBurrows ? {burrows:{}} : {}) } : owned,
     inventory: admitted || sourceCards ? [] : state.inventory,
     livingProgress: progress ? {} : state.livingProgress,
     adventureConditions: adventure ? {} : state.adventureConditions,
@@ -638,12 +645,14 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // Worker pages were JSON-decoded directly into private rows. Keep that
   // copy, then run the same migration, condition checks and receipt replay.
   let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
-  if (progress || adventure || hearttree || reuseWorld) {
+  if (progress || adventure || hearttree || reuseWorld || keepBurrows || keepQuarantine) {
     source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
     if (reuseWorld) {
       source.state.ownedWorldAdditions.creations = { ...creations };
       source.state.ownedWorldAdditions.creationEvents = { ...events };
     }
+    if (keepQuarantine) source.state.quarantinedInventory = quarantine.slice();
+    if (keepBurrows) source.state.ownedWorldAdditions.burrows = {...burrows};
     if (progress) source.state.livingProgress = state.livingProgress;
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
@@ -1039,7 +1048,7 @@ function* restorePlayStateSteps(
       discoveredCardIds,
       ...(transferredFamilyIds.size ? {transferredFamilyIds: [...transferredFamilyIds]} : {}),
       inventory: migratedInventory,
-      ...(quarantinedInventory.length ? { quarantinedInventory } : {}),
+      ...(Object.hasOwn(saved,"quarantinedInventory") ? { quarantinedInventory } : {}),
       selectedAssetId: restoredSelectedAssetId,
       selectedCardId: livingInventory.find((asset) => asset.id === restoredSelectedAssetId)?.manifest.familyId ?? "",
       supportAssetIds: normalizeWildsSupportAssetIds(

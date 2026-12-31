@@ -1,3 +1,4 @@
+import { pinReceivedQuarantine, reuseArchive, type HeldArchive } from "../play/wilds-held-archive";
 import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-immutability";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { createAdmittedWildsInventory } from "../play/admitted-inventory";
@@ -400,7 +401,7 @@ export function createStoredWildzPlayState(
   };
 }
 
-function storedOwnerState(value: unknown, session: WildzIdentitySession, runtimeInventory?: PlayState["inventory"]): StoredWildzOwnerState | null {
+function storedOwnerState(value: unknown, session: WildzIdentitySession, runtimeInventory?: PlayState["inventory"], archive?: HeldArchive): StoredWildzOwnerState | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Partial<StoredWildzOwnerState> & { schema?: unknown };
   if (record.keyId !== session.keyId || record.actorId !== session.actorId || !record.playState) return null;
@@ -410,14 +411,16 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   // Changed or externally supplied inventories retain the full verifier path.
   // These rows belong to the transaction's private clone. Pin before
   // normalization so the normal projector reads them without a JSON copy.
-  const world = record.playState.ownedWorldAdditions;
+  const restored = reuseArchive(record.playState,archive);
+  pinReceivedQuarantine(restored);
+  const world = restored.ownedWorldAdditions;
   if (world) retainReceivedWildsWorldProofs({creations:world.creations, creationEvents:world.creationEvents});
   const storedInventory = record.playState.inventory;
   const knownInventory = runtimeInventory && createAdmittedWildsInventory(runtimeInventory, session.actorId)
     && Array.isArray(storedInventory) && storedInventory.length === runtimeInventory.length
     && storedInventory.every((card, index) => card?.id === runtimeInventory[index]?.id
       && card?.proof?.digest === runtimeInventory[index]?.proof.digest) ? runtimeInventory : null;
-  const playState = knownInventory ? { ...record.playState, inventory: knownInventory } : record.playState;
+  const playState = knownInventory ? { ...restored, inventory: knownInventory } : restored;
   try {
     if (record.schema === OWNER_STATE_SCHEMA) {
       if (!record.settings || !record.personalEvents || !record.canonicalCursor || !record.receipts) return null;
@@ -499,14 +502,14 @@ export async function saveWildzRestoredPlayState(input: {
   playState: PlayState;
   player?: WildzPlayerContinuity | WildsPlayerVaultPayload | null;
   character?: WildzCharacterGenesis | null;
-}, committedInventory?: PlayState["inventory"]) {
+}, committedInventory?: PlayState["inventory"], archive?: HeldArchive) {
   const scope = wildzOwnerScope(input.session.keyId, input.session.actorId);
   const saved = await input.database.transaction(["ownerStates", "meta"], "readwrite", async (tx) => {
     // A delta describes the next inventory. The database still contains its
     // predecessor. Reuse that admitted source only if the transaction reads
     // the exact same owner and ordered pins. A concurrent change still goes
     // through storedOwnerState's normal validation and ledger comparison.
-    const current = storedOwnerState(await tx.get<unknown>("ownerStates", scope), input.session, committedInventory ?? input.playState.inventory);
+    const current = storedOwnerState(await tx.get<unknown>("ownerStates", scope), input.session, committedInventory ?? input.playState.inventory,archive);
     const atlas = normalizeWildsExplorationAtlas(input.playState.explorationAtlas, input.playState.player);
     const incoming = atlas === input.playState.explorationAtlas ? input.playState : { ...input.playState, explorationAtlas: atlas };
     if (current && hasLaterWildsPlayerLedger(current.playState, incoming)) {
@@ -521,6 +524,10 @@ export async function saveWildzRestoredPlayState(input: {
       new Date().toISOString(),
       input.character === undefined ? current?.character ?? null : input.character
     );
+    // Never replace a held archive with a partial result after a failed
+    // card check. This transaction has not yet touched the owner or custody.
+    if ((stored.playState.quarantinedInventory?.length ?? 0) !== (incoming.quarantinedInventory?.length ?? 0))
+      throw Error("wildz_quarantined_card_invalid");
     const sourceKey = wildzCrewCustodySourceKey(input.session.keyId, input.session.actorId);
     const sources = normalizeWildzCrewCustodySources(await tx.get("meta", sourceKey));
     const ids = new Set(stored.playState.inventory.map(card => card.id));

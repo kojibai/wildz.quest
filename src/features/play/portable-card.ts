@@ -674,11 +674,13 @@ export function verifyAnyWildsCard(
   const large = isLivingCardAsset(asset) && (asset.manifest.history?.projection?.observerMemory?.turns?.length ?? 0) >= dialogueStreamingThreshold;
   const content = options.useContentCache === false || large ? null : canonicalPortableCardJson(asset);
   if (content !== null && verifiedCardContent.has(content)) {
+    if (isDeeplyFrozenPlainProofData(asset)) admittedCardVerificationCache.add(asset);
     verifiedCardContentHits += 1;
     return admittedVerification;
   }
   cardVerificationExecutions += 1;
   const result = isLivingCardAsset(asset) ? verifyLivingCard(asset) : verifyPortableCard(asset);
+  if (result.ok && isDeeplyFrozenPlainProofData(asset)) admittedCardVerificationCache.add(asset);
   if (result.ok && content !== null && content.length <= MAX_VERIFIED_CARD_CONTENT_CHARS) {
     while (verifiedCardContentChars + content.length > MAX_VERIFIED_CARD_CONTENT_CHARS) {
       const oldest = verifiedCardContent.keys().next().value!;

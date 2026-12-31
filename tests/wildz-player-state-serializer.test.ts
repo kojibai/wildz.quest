@@ -213,3 +213,26 @@ test("shifting an existing Vault moves slots and an unverified prior slot never 
   assert.equal(inventoryChanges([undefined,cards[1]],cards.slice(0,2)).changes.length,1);
   assert.throws(()=>inventoryChanges(cards,new Array(2)),/slot_missing/);
 });
+
+test("sync keeps quarantined history separate and checks a replacement even when it retains the old digest",async()=>{
+  const { createWildzPlayerProjection }=await import("../src/lib/performance/wildz-player-state-projection");
+  const { createOwnerBoundInitialPlayState }=await import("../src/features/play/game-state");
+  const { sealCollectedCard, wildsCardVerificationDiagnostics }=await import("../src/features/play/portable-card");
+  const playerId="archived_keeper", exportedAt="2026-10-07T00:00:00.000Z";
+  const archived=sealCollectedCard({formId:"mintcub-1",ownerReceizId:playerId,encounterId:"archived",capturedAt:exportedAt});
+  const project=createWildzPlayerProjection();
+  const state=createOwnerBoundInitialPlayState(playerId,exportedAt);
+  const input={playerId,exportedAt,playState:{...state,quarantinedInventory:[archived]},
+    settings:{avatarStyle:null,movementMode:"walk" as const,audio:{}}, personalEvents:[],receipts:[],
+    canonicalCursor:{worldId:"wilds:global:v3" as const, revision:0,eventId:null}};
+  const first=project(structuredClone({id:"a",input}));
+  const before=wildsCardVerificationDiagnostics().executions;
+  const delta={input:{...input,playState:{...input.playState,inventory:[]}},reuseInventory:true};
+  const next=project(structuredClone({...delta,id:"b",inventoryBaseId:"a"}));
+  assert.equal(next.playState.quarantinedInventory?.[0],first.playState.quarantinedInventory?.[0]);
+  assert.equal(wildsCardVerificationDiagnostics().executions,before);
+  const changed=structuredClone({...delta,id:"c",inventoryBaseId:"b"});
+  changed.input.playState.quarantinedInventory[0]!.manifest.name+="!";
+  assert.throws(()=>project(changed),/quarantined_card_invalid/);
+  assert.deepEqual(first.playState.quarantinedInventory,[archived]);
+});

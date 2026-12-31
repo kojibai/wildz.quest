@@ -1,3 +1,4 @@
+import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
 import { admitWorkerCards } from "./wildz-worker-inventory";
 import { creationBase, retainReceivedWildsWorldProofs } from "../../features/play/wilds-received-proof-immutability";
@@ -21,7 +22,7 @@ export type WildzPlayerProjectionMessage = {
 /** Worker-local references reduce copying. The emitted player vault stays complete. */
 export function createWildzPlayerProjection() {
   let previous: { id: string; owner: string; inventory: WildzPlayerStateProjectionInput["playState"]["inventory"];
-    held: ReturnType<typeof creationBase> } | undefined;
+    archive: HeldArchive; held: ReturnType<typeof creationBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   return (message: WildzPlayerProjectionMessage) => {
     const { input } = message;
@@ -56,19 +57,15 @@ export function createWildzPlayerProjection() {
     // Keep the supplied territory independent of the sight around this particular
     // movement. The vault normalizer adds sight for each individual snapshot.
     const atlas = normalizeWildsExplorationAtlas(territory, { x: 0, z: 0 });
-    const player = createWildsPlayerVault({
-      ...input,
-      playState: {
-        ...input.playState,
-        inventory,
-        ownedWorldAdditions: world,
-        explorationAtlas: atlas
-      }
-    });
+    const playState = reuseArchive({...input.playState,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
+    pinReceivedQuarantine(playState);
+    const player = createWildsPlayerVault({...input,playState});
+    if ((playState.quarantinedInventory?.length ?? 0) !== (player.playState.quarantinedInventory?.length ?? 0))
+      throw Error("wildz_quarantined_card_invalid");
     // Cache only after normalization/verification succeeds.
     // Normalization can migrate or merge cards. Delta slots refer to
     // the input sequence, never to the resulting display order.
-    previous = { id: message.id, owner: input.playerId, inventory: inventory.slice(), held: creationBase(world) };
+    previous = { id: message.id, owner: input.playerId, inventory: inventory.slice(), archive: captureArchive(player.playState), held: creationBase(world) };
     lastAtlas = { id: message.id, owner: input.playerId, value: atlas };
     return player;
   };
