@@ -83,3 +83,39 @@ test("large opening imports give the loader a paint and can continue when frames
     assert.equal(tasks.size, 0);
   }
 });
+
+test("a stale opening callback yields once without extending the hidden-tab deadline", async () => {
+  for (const hide of [false, true]) {
+    const frames = clock();
+    const tasks = new Map<number, () => void>();
+    const runtime = {
+      ...frames, document: { visibilityState: "visible" as DocumentVisibilityState },
+      performance: { now: () => 24 },
+      setTimeout(callback: () => void, delay: number) { tasks.set(delay, callback); return delay; },
+      clearTimeout(id: number) { tasks.delete(id); }
+    };
+    const run = (delay: number) => {
+      const next = tasks.get(delay)!;
+      tasks.delete(delay);
+      next();
+    };
+    let ready = false;
+    const opening = yieldOpeningPaint(runtime).then(() => { ready = true; });
+    const deadline = tasks.get(32);
+    frames.frame();
+    run(0);
+    await Promise.resolve();
+    assert.equal(ready, false);
+    assert.equal(tasks.get(32), deadline);
+    if (hide) {
+      runtime.document.visibilityState = "hidden";
+      run(32);
+    } else {
+      frames.frame();
+      run(0);
+    }
+    await opening;
+    frames.frame();
+    assert.equal(tasks.size, 0);
+  }
+});

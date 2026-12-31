@@ -6,7 +6,7 @@ import { prepareArenaCutaway } from "./wilds-arena-cutaway";
 import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
-import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
+import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION, wildsTerrainElevation } from "./wilds-terrain-authority";
 import { GOLDEN_ANGLE, GROUND_CLEARANCE } from "./wilds-natural-form";
 import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface, primeLakeSurface } from "./wilds-water-surface";
@@ -348,7 +348,7 @@ function AuthoredOverlooks({ onSelect, player, terrainElevation }: { onSelect: (
     {overlooks.map((overlook) => <group
       key={overlook.id}
       name={`world-overlook-${overlook.id}`}
-      position={[overlook.relative.x, wildsTerrainRelativeElevation(overlook.position.x, overlook.position.z, player, { anchorElevation: terrainElevation }), overlook.relative.z]}
+      position={[overlook.relative.x, wildsTerrainRelativeElevation(overlook.position.x, overlook.position.z, player, { actorElevation: overlook.elevation, anchorElevation: terrainElevation }), overlook.relative.z]}
       rotation={[0, overlook.viewHeading, 0]}
     >
       <mesh receiveShadow position={[0, .07, 0]}>
@@ -406,10 +406,7 @@ function LivingWorldSites({ player, terrainElevation, world }: { player: PlaySta
 
 // Landmarks are farther apart than their 26-unit visibility radius, so two
 // shared lights cover every entrance without compiling new light-count variants.
-function FlagshipLights({ detail, player, terrainElevation }: { detail: boolean; player: PlayState["player"]; terrainElevation: number }) {
-  const floors = useMemo(() => WILDS_FLAGSHIP_LANDMARKS.map(l => wildsTerrainRelativeElevation(l.position.x, l.position.z, l.position, { anchorElevation: 0 })), []);
-  const index = WILDS_FLAGSHIP_LANDMARKS.findIndex(l => Math.hypot(l.position.x - player.x, l.position.z - player.z) <= 26);
-  const landmark = WILDS_FLAGSHIP_LANDMARKS[index];
+function FlagshipLights({ detail, player, terrainElevation, landmark, floor }: { landmark?: WildsLandmarkDefinition; floor: number; detail: boolean; player: PlayState["player"]; terrainElevation: number }) {
   const distance = landmark ? Math.hypot(landmark.position.x - player.x, landmark.position.z - player.z) : Infinity;
   const near = detail && distance <= 18;
   let color = "#ffffff", intensity = 0, range = 0, x = 0, y = 0, z = 0;
@@ -437,7 +434,7 @@ function FlagshipLights({ detail, player, terrainElevation }: { detail: boolean;
     if (fade === 0) continue;
     const counter = house.solids.find(box => box.id.endsWith(":rear-counter"))!;
     const lx = (landmark?.position.x ?? player.x)-player.x;
-    const ly = landmark ? floors[index]! - terrainElevation : 0;
+    const ly = landmark ? floor - terrainElevation : 0;
     const lz = (landmark?.position.z ?? player.z)-player.z;
     color2 = "#ffce88"; intensity2 = 5.5 * fade; range2 = 6.5;
     x2 = counter.center.x-player.x-lx; y2 = house.origin.y+1.86-terrainElevation-ly; z2 = counter.center.z+.5-player.z-lz;
@@ -447,20 +444,25 @@ function FlagshipLights({ detail, player, terrainElevation }: { detail: boolean;
     }
     break;
   }
-  return <group name="world-flagship-lights" position={landmark ? [landmark.position.x - player.x, floors[index]! - terrainElevation, landmark.position.z - player.z] : [0, 0, 0]}>
+  return <group name="world-flagship-lights" position={landmark ? [landmark.position.x - player.x, floor - terrainElevation, landmark.position.z - player.z] : [0, 0, 0]}>
     <pointLight color={color} distance={range} intensity={intensity} position={[x, y, z]} />
     <pointLight color={color2} distance={range2} intensity={intensity2} position={[x2, y2, z2]} />
   </group>;
 }
 
 function FlagshipLandmarkEntrances({ detail, livingWorld, player, terrainElevation, worldMode }: { detail: boolean; livingWorld?: WildsWorldProjection | null; player: PlayState["player"]; terrainElevation: number; worldMode: WildsSettlementWorldMode }) {
+  // Entrance meshes and lights use the same immutable authored locations.
+  const floors = useMemo(() => new Map(WILDS_FLAGSHIP_LANDMARKS.map(l => [
+    l.id, wildsTerrainElevation(l.position.x, l.position.z)
+  ] as const)), []);
   const entrances = projectVisibleLandmarkEntrances(player);
+  const lit = entrances.find(entry => entry.distance <= 26)?.landmark;
   return <group name="world-flagship-landmarks">
-    <FlagshipLights detail={detail} player={player} terrainElevation={terrainElevation} />
+    <FlagshipLights landmark={lit} floor={lit ? floors.get(lit.id)! : 0} detail={detail} player={player} terrainElevation={terrainElevation} />
     {entrances.map(({ landmark, relative, distance }) => {
       if (distance > 30) return null;
       const arenaDetail = landmark.id === "arena-of-echoes" && visibleArenaDetail(distance, detail);
-      return <group key={landmark.id} name={`world-entrance-${landmark.id}`} position={[relative.x, wildsTerrainRelativeElevation(landmark.position.x, landmark.position.z, player, { anchorElevation: terrainElevation }), relative.z]}>
+      return <group key={landmark.id} name={`world-entrance-${landmark.id}`} position={[relative.x, wildsTerrainRelativeElevation(landmark.position.x, landmark.position.z, player, { actorElevation: floors.get(landmark.id), anchorElevation: terrainElevation }), relative.z]}>
         {landmark.id === "hearttree-sanctum" && distance <= 26 ? (
           <group position={distance < landmark.radius + 2 ? [2.6, 0, -2.4] : [0, 0, 0]} scale={distance < landmark.radius + 2 ? 0.44 : 1}>
             <HearttreeSanctum />
@@ -886,9 +888,10 @@ function EcologyInstances({
 function Landmark({ player, terrainElevation, tile }: { player: PlayState["player"]; terrainElevation: number; tile: Tile }) {
   const worldX = tile.tileX * WILDS_TILE_SIZE + WILDS_TILE_SIZE * 0.7;
   const worldZ = tile.tileZ * WILDS_TILE_SIZE + WILDS_TILE_SIZE * 0.72;
+  const floor = useMemo(() => wildsTerrainElevation(worldX, worldZ), [worldX, worldZ]);
   const position: [number, number, number] = [
     worldX - player.x,
-    wildsTerrainRelativeElevation(worldX, worldZ, player, { anchorElevation: terrainElevation }),
+    wildsTerrainRelativeElevation(worldX, worldZ, player, { actorElevation: floor, anchorElevation: terrainElevation }),
     worldZ - player.z
   ];
   return (

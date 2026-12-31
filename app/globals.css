@@ -261,6 +261,19 @@ body {
   font-family: ui-rounded, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif;
 }
 
+/* The home summary stays readable by assistive technology. Keep the
+   offscreen text out of the first layout of the full-screen game. */
+.sr-only[aria-labelledby="wildz-search-title"] {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  content-visibility: auto;
+}
+
 .wildz-app-shell {
   position: fixed;
   inset: 0;
@@ -954,7 +967,6 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   .wildz-username-control { grid-column: auto; grid-template-columns: 1fr; }
   .wildz-username-control > span { grid-column: auto; }
   .wildz-restore-control { grid-column: auto; }
-  .wildz-brand-corner { display: none; }
   .wildz-app .wilds-hud-top { top: 8px; right: 8px; left: 8px; gap: 6px; }
   .wildz-app .wilds-player-chip { width: min(42%, 142px); padding: 4px 6px 4px 4px; border-radius: 13px; }
   .wildz-app .wilds-player-chip .wilds-avatar { width: 30px; height: 30px; flex: 0 0 auto; }
@@ -1003,25 +1015,6 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-app .wilds-world { height: auto; grid-template-rows: minmax(0, 1fr) auto; }
 .wildz-app .wilds-stage { min-height: 0; height: 100%; border: 0; border-radius: 0; }
 .wildz-app .wilds-command-system { padding-bottom: max(6px, env(safe-area-inset-bottom)); background: #07100b; }
-
-.wildz-brand-corner {
-  position: fixed;
-  top: max(10px, env(safe-area-inset-top));
-  left: max(10px, env(safe-area-inset-left));
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-  filter: drop-shadow(0 7px 18px rgba(0, 0, 0, 0.35));
-}
-
-.wildz-brand-corner span {
-  color: #f7f4e8;
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.16em;
-}
 
 .wildz-utility-dock {
   position: fixed;
@@ -14972,8 +14965,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wildz-app .wilds-hud-top,
 .wildz-app .wilds-mission-meter,
 .wildz-app .runner-card,
-.wildz-app .wildz-brand-corner,
-.wildz-app-shell > .wildz-brand-corner,
 .wildz-app-shell > .wildz-utility-dock {
   display: none;
 }

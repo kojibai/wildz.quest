@@ -48,10 +48,7 @@ function RouteWaystones({
   const crowns = useRef<THREE.InstancedMesh>(null);
   const signals = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => positionRouteWaystones(guides, bases.current, crowns.current, signals.current), [guides]);
-  return <group
-    name="world-route-waystones"
-    position={[-player.x, -terrainElevation, -player.z]}
-  >
+  const meshes = useMemo(() => <>
     <instancedMesh args={[undefined, undefined, guides.length]} name="route-waystone-bases" ref={bases}>
       <dodecahedronGeometry args={[.22, 0]} />
       <meshStandardMaterial color={trail.edge} roughness={.96} />
@@ -64,6 +61,12 @@ function RouteWaystones({
       <boxGeometry args={[.035, .035, .32]} />
       <meshStandardMaterial color="#f3e9ae" emissive={trail.base} emissiveIntensity={.48} roughness={.44} />
     </instancedMesh>
+  </>, [guides.length, trail.base, trail.edge]);
+  return <group
+    name="world-route-waystones"
+    position={[-player.x, -terrainElevation, -player.z]}
+  >
+    {meshes}
   </group>;
 }
 

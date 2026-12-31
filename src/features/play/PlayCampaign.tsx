@@ -3674,30 +3674,30 @@ function MountedCampaign({
       showWorldFeedback("Land beside a hay patch to gather it.");
       return;
     }
-    const candidates = [] as Array<{ source: WildsResourceSource; availableCapacity: number }>;
-    // Hay is sparse. Discover it on this explicit action using the nine already
-    // cached resource regions, rather than scanning farther on walking frames.
-    const sources = family === "gather" ? (() => {
-      const region = wildsResourceRegionForPosition(state.player);
-      const hay: WildsResourceSource[] = [];
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        try { hay.push(...projectWildsResourceRegion(region.x + dx, region.z + dz,state.player.origin).filter(source => source.kind === "hay")); }
-        catch { /* Neighbouring regions outside world bounds have no sources. */ }
-      }
-      return hay;
-    })() : constructionSourcesNear(state.player, projectWildsResourceRegion);
-    for (const source of sources) {
-      if (source.requirements.creature !== family || retiredClearanceSources.has(source.sourceId)
-        || wildsResourceCleared(source, sitePhysical.sceneryClearance)) continue;
+    const available = (source: WildsResourceSource) => {
+      if (retiredClearanceSources.has(source.sourceId) || wildsResourceCleared(source, sitePhysical.sceneryClearance)) return false;
       const harvested = livingWorld.snapshot?.harvestedSources[source.sourceId];
-      const availableCapacity = harvested ? projectWildsResourceAvailability(source, {
+      return (harvested ? projectWildsResourceAvailability(source, {
         admittedHarvestedCapacity: harvested.harvestedCapacity,
         lastHarvestKaiPulse: harvested.lastHarvestKaiPulse,
         currentKaiPulse: String(kaiUPulse)
-      }).availableCapacity : source.capacity;
-      candidates.push({ source, availableCapacity });
-    }
-    const destination = selectNearestWildsWorkSource(candidates, family, state.player, 1000);
+      }).availableCapacity : source.capacity) > 0;
+    };
+    const destination = family === "gather" ? (() => {
+      // Try the player's region first. Regional hay is inset by 8 m,
+      // so a patch within reach cannot be beaten by a neighbouring one.
+      const region = wildsResourceRegionForPosition(state.player);
+      const local = projectWildsResourceRegion(region.x, region.z, state.player.origin);
+      const nearby = selectNearestWildsWorkSource(local, family, state.player, 5.5, available);
+      if (nearby) return nearby;
+      const hay = local.filter(source => source.kind === "hay");
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (!dx && !dz) continue;
+        try { hay.push(...projectWildsResourceRegion(region.x + dx, region.z + dz,state.player.origin).filter(source => source.kind === "hay")); }
+        catch { /* Neighbouring regions outside world bounds have no sources. */ }
+      }
+      return selectNearestWildsWorkSource(hay, family, state.player, 1000, available);
+    })() : selectNearestWildsWorkSource(constructionSourcesNear(state.player, projectWildsResourceRegion), family, state.player, 1000, available);
     const source = destination && Math.hypot(destination.position.x - state.player.x, destination.position.z - state.player.z) <= 5.5
       ? destination : null;
     // The left-side lumber/quarry controls mean “work the nearby living source.”

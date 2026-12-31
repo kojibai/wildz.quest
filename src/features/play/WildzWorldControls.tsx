@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
 import { newestTrailAddition } from "./trail-card-index";
 import { Flame, Mountain } from "lucide-react";
 import { TrailTalkShortcut } from "./TrailTalkShortcut";
@@ -25,7 +25,7 @@ import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsAquaticPresentation } from "./wilds-aquatic-presentation";
 import { projectCreatureCapabilityIdentity } from "./creature-capability-identity";
 import { emptyAdventureCondition } from "./adventure/card-condition";
-import { WildsCapabilityControls } from "./WildsCapabilityControls";
+import { WildsCapabilityControls as CapabilityControls } from "./WildsCapabilityControls";
 import { projectWildsCapabilityControls, projectWildsQuickCapabilityControls, type WildsProjectedCapabilityControl } from "./wilds-world-capability-controls";
 import type { WildsCapabilityContext } from "./wilds-world-capability-context";
 import type { WildsWorldCapabilityFamily } from "./wilds-world-capability-registry";
@@ -33,7 +33,7 @@ import { projectWildsTraversalStatus } from "./wilds-traversal-status";
 import { WILDS_POWERED_FLIGHT_CRUISE_CLEARANCE, type WildsVerticalTraversalIntent, type WildsVerticalTraversalState } from "./wilds-vertical-traversal";
 import { projectWildsFlightObstruction } from "./wilds-flight-obstruction";
 import type {WildsEquipmentControls} from './wilds-equipment-controls';
-import { WildsPlayerActionPad, type WildsPlayerHand, type WildsPlayerHandIntent } from "./WildsPlayerActionPad";
+import { WildsPlayerActionPad as ActionPad, type WildsPlayerHand, type WildsPlayerHandIntent } from "./WildsPlayerActionPad";
 
 const ignore = () => {};
 const DEFAULT_VERTICAL_READOUT = { layer: "ground", value: 0, safeMin: 0, safeMax: 0, blockerId: null } as const;
@@ -42,6 +42,8 @@ const WildsCompanionCommand = memo(CompanionCommand);
 // Steering lives in the pad and its refs. Player translation alone does
 // not change its controls. A mode change or cancellation still reaches it.
 const WildzDpad = memo(Dpad);
+const WildsPlayerActionPad = memo(ActionPad);
+const WildsCapabilityControls = memo(CapabilityControls);
 const SatchelCounts = memo(function SatchelCounts(materialCounts: { hay: number; timber: number; stone: number }) {
   return (
     <span aria-hidden="true" className="wildz-construction-counts">
@@ -52,12 +54,16 @@ const SatchelCounts = memo(function SatchelCounts(materialCounts: { hay: number;
   );
 });
 
-function useStableEvent<Arguments extends unknown[]>(handler: (...args: Arguments) => void) {
-  const handlerRef = useRef(handler);
-  useEffect(() => {
-    handlerRef.current = handler;
-  }, [handler]);
-  return useCallback((...args: Arguments) => handlerRef.current(...args), []);
+// Preserve the presence of optional controls. A held gesture must call the
+// latest committed handler even if the pad itself did not render this frame.
+type ControlEvent<Args extends unknown[]> = (...args: Args) => void;
+function useStableEvent<Args extends unknown[]>(handler: ControlEvent<Args>): ControlEvent<Args>;
+function useStableEvent<Args extends unknown[]>(handler?: ControlEvent<Args>): ControlEvent<Args> | undefined;
+function useStableEvent<Args extends unknown[]>(handler?: ControlEvent<Args>) {
+  const current = useRef(handler);
+  useLayoutEffect(() => { current.current = handler; }, [handler]);
+  const invoke = useCallback((...args: Args) => current.current?.(...args), []);
+  return handler && invoke;
 }
 
 const noSubscription = () => ignore;
@@ -216,6 +222,13 @@ export function WildzWorldControls({
   const fallbackVerticalIntentRef = useRef<WildsVerticalTraversalIntent>(0);
   const verticalIntentRef = suppliedVerticalIntentRef ?? fallbackVerticalIntentRef;
   const selectCard = useStableEvent(onSelectCard);
+  const requestCapability = useStableEvent(onRequestCapability);
+  const padJump = useStableEvent(onJump);
+  const padJumpKick = useStableEvent(onJumpKick);
+  const padCrouch = useStableEvent(onCrouch);
+  const padHandAction = useStableEvent(onHandAction);
+  const padHandGuide = useStableEvent(onHandGuide);
+  const padPadMotion = useStableEvent(onPadMotion);
   const forwardInput = useStableEvent(onInput);
   const toggleBedSleep = useStableEvent(bedSleep?.onToggle ?? ignore);
   const rest = useStableEvent(onRest);
@@ -417,7 +430,7 @@ export function WildzWorldControls({
             contexts={capabilityContexts}
             controls={capabilityControls}
             enabled={worldHomesEnabled}
-            onRequest={onRequestCapability}
+            onRequest={requestCapability}
           />
           {onEcho && <button type="button" className="wilds-capability-control"
             aria-label="Listen for a hidden cave" title="Listen for a hidden cave" disabled={!worldHomesEnabled} onClick={onEcho}>
@@ -491,7 +504,7 @@ export function WildzWorldControls({
       </div>
 
       <div aria-hidden={movementHomeBlocked} className="wildz-construction-home wildz-quick-utilities" inert={movementHomeBlocked ? true : undefined}>
-          {!ledgeStage && (equipment?.mode==='bow'||equipment?.mode==='rifle')?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad padDirection={padDirection} onPadMotion={onPadMotion} equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onJumpKick={onJumpKick} onHandAction={onHandAction} onHandGuide={onHandGuide} crouched={crouched} onCrouch={onCrouch} ledgeStage={ledgeStage} />
+          {!ledgeStage && (equipment?.mode==='bow'||equipment?.mode==='rifle')?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad padDirection={padDirection} onPadMotion={padPadMotion} equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={padJump} onJumpKick={padJumpKick} onHandAction={padHandAction} onHandGuide={padHandGuide} crouched={crouched} onCrouch={padCrouch} ledgeStage={ledgeStage} />
           <button
             aria-label={`${onOpenCreation ? "Create with creatures" : "Open Living Construction"}. Satchel has ${materialCounts.hay} hay, ${materialCounts.timber} timber, and ${materialCounts.stone} stone`}
             className="wildz-construction-control"

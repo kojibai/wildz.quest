@@ -25,6 +25,14 @@ describe("creature work capability meters", () => {
     ];
     assert.equal(selectNearestWildsWorkSource(candidates, "gather", { x: 0, z: 0 })?.sourceId, "hay:4");
     assert.equal(selectNearestWildsWorkSource(candidates, "gather", { x: 0, z: 0 }, 3), null);
+    const visited: string[] = [];
+    const sources = [...candidates.map(c => c.source), source("hay", 5), { ...source("hay", 4), sourceId: "hay:1" }];
+    const nearest = selectNearestWildsWorkSource(sources, "gather", { x: 0, z: 0 }, 5.5, candidate => {
+      visited.push(candidate.sourceId);
+      return candidate.sourceId !== "hay:2";
+    });
+    assert.equal(nearest?.sourceId, "hay:1");
+    assert.deepEqual(visited, ["hay:2", "hay:4", "hay:1"]);
   });
   it("hand gathering never searches or credits the creature roster", () => {
     const assets = new Proxy([card("mintcub-1")], {

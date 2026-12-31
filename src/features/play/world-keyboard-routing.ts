@@ -2,7 +2,6 @@ import type { WildsInput } from "./game-state";
 import { cameraRelativeMovement, dpadMovementIntent, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 
 type WorldKeyboardEvent = Pick<KeyboardEvent, "key" | "defaultPrevented" | "target">;
-type MoveDirection = Extract<WildsInput, { type: "move" }>["direction"];
 
 const INTERACTIVE_KEYBOARD_TARGET = [
   "input",
@@ -61,15 +60,15 @@ export function installWildsWorldKeyboardInput(
   readHeading: () => number,
   readMode: () => WildsMovementMode
 ) {
-  const held = new Map<string, MoveDirection>();
+  const held = new Set<string>();
   let frame: number | null = null;
   let next: number | null = null;
 
   const emit = (now: number, immediate = false) => {
     next = nextWildsMovementDeadline(next, now);
-    const directions = new Set(held.values());
-    const x = Number(directions.has("east")) - Number(directions.has("west"));
-    const z = Number(directions.has("south")) - Number(directions.has("north"));
+    // Keep aliases independent on release, count each direction only once.
+    const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
+    const z = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
     if (x || z) onInput(dpadMovementIntent(cameraRelativeMovement({ x, z }, readHeading()), readMode()), immediate);
   };
   const tick = (now: number) => {
@@ -92,7 +91,7 @@ export function installWildsWorldKeyboardInput(
       return;
     }
     if (event.repeat) return;
-    held.set(event.key.toLowerCase(), input.direction);
+    held.add(event.key.toLowerCase());
     if (frame === null) {
       // Match the pad's first accepted step. A synchronous commit may
       // transfer input ownership to a panel and detach this listener.

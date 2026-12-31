@@ -82,18 +82,34 @@ export function selectNearestWildsWorkSource(
   candidates: readonly WildsWorkSourceCandidate[],
   family: WildsVisibleWorkFamily | "gather",
   actorPosition: Readonly<{ x: number; z: number }>,
-  maxDistance = 5.5
+  maxDistance?: number
+): WildsResourceSource | null;
+export function selectNearestWildsWorkSource(
+  candidates: readonly WildsResourceSource[],
+  family: WildsVisibleWorkFamily | "gather",
+  actorPosition: Readonly<{ x: number; z: number }>,
+  maxDistance: number,
+  available: (source: WildsResourceSource) => boolean
+): WildsResourceSource | null;
+export function selectNearestWildsWorkSource(
+  candidates: readonly WildsWorkSourceCandidate[] | readonly WildsResourceSource[],
+  family: WildsVisibleWorkFamily | "gather",
+  actorPosition: Readonly<{ x: number; z: number }>,
+  maxDistance = 5.5,
+  available?: (source: WildsResourceSource) => boolean
 ) {
   if (!Number.isFinite(actorPosition.x) || !Number.isFinite(actorPosition.z) || !Number.isFinite(maxDistance) || maxDistance < 0) {
     throw new Error("wilds_work_source_selection_invalid");
   }
   let nearest: WildsResourceSource | null = null;
   let best = maxDistance;
-  for (const { source, availableCapacity } of candidates) {
-    if (source.requirements.creature !== family || (family === "gather" && source.kind !== "hay")
-      || !(availableCapacity > 0)) continue;
+  for (const candidate of candidates) {
+    const source = "source" in candidate ? candidate.source : candidate;
+    if (source.requirements.creature !== family || (family === "gather" && source.kind !== "hay")) continue;
     const distance = Math.hypot(source.position.x - actorPosition.x, source.position.z - actorPosition.z);
     if (distance < best || (distance === best && (!nearest || source.sourceId.localeCompare(nearest.sourceId) < 0))) {
+      // Read live clearance and capacity only for candidates that can win.
+      if ("source" in candidate ? !(candidate.availableCapacity > 0) : !available?.(source)) continue;
       best = distance;
       nearest = source;
     }

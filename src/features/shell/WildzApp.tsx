@@ -1901,11 +1901,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         {!worldPainted && <OpeningProgress ref={progressRef} worldKey={worldKey} identityError={identityError} />}
       </div>
 
-      <div className="wildz-brand-corner" aria-label="Wildz">
-        <Image src="/brand/wildz-mark.svg" alt="" width={42} height={42} priority />
-        <span>WILDZ</span>
-      </div>
-
       {identity && worldPainted ? <nav aria-hidden={overlay ? true : undefined} className="wildz-utility-dock" inert={overlay ? true : undefined} aria-label="Wildz utilities">
         <button type="button" onClick={() => openShellOverlay({ kind: "profile", username: `@${ownerUsername}` })} aria-label="Open player profile">◉</button>
         <button type="button" onClick={() => openShellOverlay({ kind: "vault" })} aria-label="Open public Vault">◇</button>
