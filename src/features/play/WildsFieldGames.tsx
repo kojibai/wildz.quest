@@ -15,7 +15,7 @@ import type { WildsJourneyInput, WildsJourneyMemory } from "./wilds-journey";
 import type { WildsAudioCue } from "./wilds-audio";
 
 import { atFieldTable, dealLanternHand, fieldTableInView, handTotal, inShowcaseHall, passTrailGate, playingCard,
-  playLanternHand, showcaseTable, startTrailRace, trailBest, trailGates, type FieldGameScene, type FieldTable,
+  playLanternHand, showcaseTable, startTrailRace, trailBest, trailFinish, trailGates, type FieldGameScene, type FieldTable,
   type LanternHand, type TrailRace } from "./wilds-field-games";
 import styles from "./WildsFieldGames.module.css";
 
@@ -74,6 +74,7 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
   const valid = outdoor && !origin && run && run.companionId === card?.id && (!run.prism || run.prism.admittedProofDigest === card.proof.digest);
   const race = valid ? run : null;
   const gate = race?.gates[race.index];
+  const finish = useMemo(() => race?.elapsed !== undefined ? trailFinish(race) : null, [race]);
   const foot = gate && grounded && enabled ? space.position : null;
   useEffect(() => { if (deal && deal.id !== seat) setDeal(null); }, [seat, deal]);
   useEffect(() => { if (!valid && run) setRun(null); }, [valid, run]);
@@ -180,28 +181,29 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
     ? courses.get(race.id) : undefined;
   const chase = bestLap && (race ? rematch && { ...rematch, id:race.id, name:race.name } : site);
   const chaseButton = chase && <button type="button" onClick={() => start(chase,bestLap)}>
-    Chase best · {(bestLap[4]! / 1000).toFixed(2)} s</button>;
+    Chase best · {(bestLap[4]! / 1000).toFixed(3)} s</button>;
   const playing = Boolean(hand || race);
   const dx = gate ? gate.x - space.position.x : 0, dz = gate ? gate.z - space.position.z : 0;
   const bearing = ["N","NE","E","SE","S","SW","W","NW"][(Math.round(Math.atan2(dx,-dz)*4/Math.PI)+8)%8];
   const split = race?.leadMs;
   const pace = split === undefined ? undefined : Math.abs(split)<50 ? "Level with the light"
     : (Math.abs(split)/1000).toFixed(1)+" s "+(split>0 ? "ahead" : "behind");
-  const finish = race?.elapsed === undefined ? "" : !race.chasingBest ? (race.elapsed <= race.targetMs ? "Beat the light!" : "Finish")
-    : Math.round(race.elapsed) < race.targetMs ? "New best!" : Math.round(race.elapsed) === race.targetMs ? "Matched your best" : "Finish";
   const hallHint = hall && counter && grounded && !atTable && !guest && !playing;
   const homeHint = table?.home && lit && grounded && !atTable && !guest && !playing && !runner && !site &&
     Math.abs(table.y-space.position.y-.8)<1 && Math.hypot(table.x-space.position.x,table.z-space.position.z)<5;
   const controls = race ? <>
     <div className={styles.info} role="status">
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
-        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · "+(pace ?? (race.chasingBest ? "Best · " : "Beat the light in ")+(race.targetMs/1000).toFixed(race.chasingBest ? 2 : 1)+" s")}</span></>
-        : <><strong>{name} · {(race.elapsed! / 1000).toFixed(race.chasingBest ? 2 : 1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {finish}</span></>}
+        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · "+(pace ?? (race.chasingBest ? "Best · " : "Beat the light in ")+(race.targetMs/1000).toFixed(race.chasingBest ? 3 : 1)+" s")}</span></>
+        : <><strong>{name} · {(Math.round(race.elapsed!) / 1000).toFixed(best ? 1 : 3)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {finish?.result}</span>
+          {finish?.detail && <span>{finish.detail}</span>}</>}
       {raceStatus}
       {best && <span className={styles.rival}>{best.name} · {(best.ms/1000).toFixed(1)} s{race.elapsed !== undefined &&
         (Math.round(race.elapsed) === best.ms ? " · Tied" : Math.round(race.elapsed)<best.ms ? " · You lead" : " · Ahead")}</span>}
     </div>
     {gate && race.index > 0 && <RaceClock start={race.started}/>}
+    {race.elapsed !== undefined && rematch && !race.chasingBest &&
+      <button type="button" onClick={() => start({ ...rematch, id:race.id, name:race.name })}>Retry light</button>}
     {chaseButton}
     <button aria-label={gate ? "Leave race" : "Finish race"} onClick={() => setRun(null)} type="button"><X size={17}/></button>
   </> : hand ? <>
@@ -226,6 +228,6 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
       <strong>{lit ? "Back with "+name : "Lantern 21"}</strong>
       <span>Walk to the rear counter · {Math.ceil(Math.hypot(counter.x-space.position.x,counter.z-space.position.z))} m</span>
     </div> : tableStatus || raceStatus;
-  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner || !!hallHint || !!homeHint} aria-label={race || (!guest && !atTable && !hallHint && !homeHint) ? "Trail race" : "Lantern 21"}
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-finished={finish ? true : undefined} data-active={playing || !!guest || !!runner || !!hallHint || !!homeHint} aria-label={race || (!guest && !atTable && !hallHint && !homeHint) ? "Trail race" : "Lantern 21"}
     style={hallHint || homeHint || (!playing && !atTable && !(site && grounded)) ? {pointerEvents:"none"} : undefined} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
 }

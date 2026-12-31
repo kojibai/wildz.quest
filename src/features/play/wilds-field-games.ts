@@ -141,6 +141,39 @@ export function passTrailGate(race: TrailRace, position: FieldPoint, now: number
     started: index === 1 ? now : race.started, ...(last ? { elapsed } : {}) };
 }
 
+// Compare with the pace locked in at the start, even if finishing has
+// already replaced the personal best. Crossings are cumulative times.
+export function trailFinish(race: TrailRace) {
+  if (race.elapsed === undefined || race.index !== race.gates.length ||
+      race.crossingsMs.length !== race.splits.length) return null;
+  const gap = (race.chasingBest ? Math.round(race.elapsed) : race.elapsed) - race.targetMs;
+  const target = race.chasingBest ? "your best" : "the light";
+  if (gap === 0) return { result: race.chasingBest ? "Matched your best" : "Level with the light" };
+
+  let previous = 0, lost = 0, section = 0, deficit = 0;
+  for (let i = 1; i < race.crossingsMs.length; i++) {
+    const behind = race.crossingsMs[i]! - Math.round(race.splits[i]!);
+    const change = behind - previous;
+    if (change > lost) { lost = change; section = i; }
+    if (i < race.crossingsMs.length - 1) deficit = Math.max(deficit, behind);
+    previous = behind;
+  }
+  const margin = trailMargin(Math.abs(gap));
+  if (gap < 0) {
+    const result = race.chasingBest ? "New best by " + margin : "Beat the light by " + margin;
+    return { result, detail: deficit ? "Came back from " + trailMargin(deficit) + " behind" : undefined };
+  }
+  return {
+    result: margin + " behind " + target,
+    detail: lost ? "Lost " + trailMargin(lost) + " between gates " + section + " and " + (section + 1) : undefined
+  };
+}
+
+function trailMargin(ms: number) {
+  if (ms < 1) return "under 1 ms";
+  return ms < 100 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(3).replace(/0$/, "") + " s";
+}
+
 // The moving pace light is purely visual. The actual player's grounded
 // position is the only input that can advance the circuit.
 export function writeTrailPace(race: TrailRace, now: number, out: FieldPoint) {

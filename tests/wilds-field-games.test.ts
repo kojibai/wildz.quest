@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WILDS_BUILDING_SHOWCASES } from "../src/features/play/wilds-building-showcases";
 import { atFieldTable, dealLanternHand, handTotal, inShowcaseHall, passTrailGate, playLanternHand,
-  showcaseTable, startTrailRace, writeTrailPace } from "../src/features/play/wilds-field-games";
+  showcaseTable, startTrailRace, trailFinish, writeTrailPace } from "../src/features/play/wilds-field-games";
 import { initialPlayState, applyWildsInput } from "../src/features/play/game-state";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "../src/features/play/wilds-discovery-sites";
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "../src/features/play/wilds-site-runtime";
@@ -119,4 +119,39 @@ test("the light covers equal distances per second on unequal legs and splits use
   assert.notEqual(run.splits[1],run.targetMs/4);
   const next=passTrailGate(start,start.gates[1]!,start.started+run.splits[1]!-500);
   assert.ok(Math.abs(next.leadMs!-500)<1e-6);
+});
+
+test("finish feedback compares individual legs with the original pace, including ties and comebacks", () => {
+  const target = [0, 1000, 2000, 3000, 4000];
+  const start = startTrailRace({ id:"test", x:0, z:0, name:"Track" }, "one", () => 0, 50, undefined, 50, target);
+  const finish = (times: number[]) => {
+    let run = start;
+    for (const ms of times) run = passTrailGate(run, run.gates[run.index]!, ms + 700);
+    return trailFinish(run);
+  };
+  assert.equal(finish([0, 1200, 2300]), null);
+  assert.deepEqual(finish([0, 900, 2070, 3490, 4180]), {
+    result: "0.18 s behind your best", detail: "Lost 0.42 s between gates 3 and 4"
+  });
+  assert.deepEqual(finish([0, 1100, 2300, 3100, 3999]), {
+    result: "New best by 1 ms", detail: "Came back from 0.30 s behind"
+  });
+  assert.deepEqual(finish([0, 1300, 2200, 3000, 4000.4]), { result: "Matched your best" });
+  assert.equal(finish([0, 1000, 2000, 3000, 4001])?.result, "1 ms behind your best");
+  assert.deepEqual(start.splits, target);
+  assert.deepEqual(start.crossingsMs, []);
+});
+
+test("a light rematch uses grounded gates and leaves a sub-millisecond miss visible", () => {
+  const site = { id:"practice", x:0, z:0, name:"Track" };
+  let race = startTrailRace(site, "one", () => 0, 0);
+  for (const ms of [...race.splits.slice(0, -1), race.targetMs + .25]) {
+    race = passTrailGate(race, race.gates[race.index]!, ms + 350);
+  }
+  assert.equal(trailFinish(race)?.result, "under 1 ms behind the light");
+  const again = startTrailRace(site, "one", () => 0, 90000);
+  assert.equal(again.targetMs, race.targetMs);
+  assert.deepEqual(again.gates, race.gates);
+  assert.equal(trailFinish(again), null);
+  assert.equal(passTrailGate(again, { ...again.gates[0]!, y:4 }, 90100), again);
 });

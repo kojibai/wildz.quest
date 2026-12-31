@@ -60,6 +60,10 @@
 }
 .cards b[data-red="true"] { color: #a02536; }
 .cards b[aria-label] { background: #234c46; color: #ffd578; place-items: center; }
+/* Keep the finish readout clear of the right thumb on tall phones. */
+@media (orientation: portrait) {
+  .strip[data-finished] { top: 54%; }
+}
 @media(max-height: 520px) {
   .strip { top: 46%; max-width: 52%; }
   .strip[data-active="true"] { gap:.15rem; }
