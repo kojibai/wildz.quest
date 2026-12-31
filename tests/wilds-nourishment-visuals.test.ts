@@ -231,3 +231,20 @@ test("the cleared tree at the climbing summit has no fruit, pick or timber marke
   assert.ok(plants.some(p=>p.kind==='fruit-tree'&&p.distance<1));
   assert.ok(hidden>0 && visible>0);
 });
+
+test("apple touch padding grows around the fruit and leaves the center of the trunk for timber", () => {
+  let expanded = 0;
+  for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) {
+    for (const plant of wildsNourishmentPlantsForTile(x,z).filter(p=>p.kind==="fruit-tree")) {
+      const tree = projectWildsObstaclePlacement(wildsTerrainObstaclesForTile(x,z).find(o=>o.id===plant.terrainTreeId)!);
+      for (const fruit of projectWildsFruitAttachments(plant,tree,plant.capacity)) {
+        const distance = Math.hypot(fruit.localX,fruit.localZ);
+        const before = Math.min(.24,Math.max(fruit.radius,distance-tree.scale*.3));
+        assert.ok(fruit.touchRadius>=before && fruit.touchRadius<=.32);
+        assert.ok(fruit.touchRadius < distance);
+        if (fruit.touchRadius > before) expanded++;
+      }
+    }
+  }
+  assert.ok(expanded>10);
+});
