@@ -18,6 +18,22 @@ const VIEW_RADIUS = 22;
 const MAP_SIZE = 180;
 const EMPTY_CREW_MARKERS: readonly WildsCrewMapMarker[] = [];
 
+function drawCoordinates(context: CanvasRenderingContext2D, east: string, south: string) {
+  const rowX = `X ${compactAxis(east)}`, rowZ = `Z ${compactAxis(south)}`;
+  const split = rowX.length + rowZ.length > 9;
+  context.save();
+  context.fillStyle = "rgba(18,31,27,.72)";
+  context.beginPath();
+  context.roundRect(28, split ? 117 : 133, 124, split ? 40 : 24, 12);
+  context.fill();
+  context.fillStyle = "#fff";
+  context.font = "800 16px system-ui,sans-serif";
+  context.textAlign = "center";
+  if (split) context.fillText(rowX, 90, 135, 114);
+  context.fillText(split ? rowZ : `${rowX} · ${rowZ}`, 90, 151, 106);
+  context.restore();
+}
+
 function mapPoint(worldX: number, worldZ: number, playerX: number, playerZ: number, size: number) {
   return {
     x: size / 2 + (worldX - playerX) / VIEW_RADIUS * size / 2,
@@ -47,6 +63,7 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
     return local ? [{x:local.x, z:local.z, accent:landmark.accent}] : [];
   }), [origin]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const label = useRef<{paint: CanvasRenderingContext2D; east: string; south: string} | null | undefined>(undefined);
   const terrain = useRef<{canvas:HTMLCanvasElement; context:CanvasRenderingContext2D | null; image:ImageData; grid:ReturnType<typeof createMapGround>} | null>(null);
   const roundedX = Math.round(x), roundedZ = Math.round(z);
   const [east,south] = useMemo(() => {
@@ -144,22 +161,29 @@ export function WildzMinimap({ interior, destination, disabled = false, x, z, or
       context.fillRect(-8,-8,16,16);context.strokeRect(-8,-8,16,16);
     }
     context.restore();
-    // Keep the readout in the existing map paint. Moving by one metre must
-    // not reflow the HUD. The button label still carries both full coordinates.
+    // Text on the attached canvas can synchronously restyle the entire HUD.
+    // Keep one detached label at native resolution. Only the readout rounds
+    // to metres. Terrain, routes and markers still move on every update.
     if (!destination) {
-      const rowX = `X ${compactAxis(east)}`, rowZ = `Z ${compactAxis(south)}`;
-      const split = rowX.length + rowZ.length > 9;
-      context.save();
-      context.fillStyle = "rgba(18,31,27,.72)";
-      context.beginPath();
-      context.roundRect(28, split ? 117 : 133, 124, split ? 40 : 24, 12);
-      context.fill();
-      context.fillStyle = "#fff";
-      context.font = "800 16px system-ui,sans-serif";
-      context.textAlign = "center";
-      if (split) context.fillText(rowX, 90, 135, 114);
-      context.fillText(split ? rowZ : `${rowX} · ${rowZ}`, 90, 151, 106);
-      context.restore();
+      if (label.current === undefined) {
+        const layer = document.createElement("canvas");
+        layer.width = layer.height = MAP_SIZE;
+        const paint = layer.getContext("2d");
+        const cached = paint ? { paint, east: "", south: "" } : null;
+        label.current = cached;
+        if (cached) layer.addEventListener("contextrestored", () => { cached.east = ""; });
+      }
+      const readout = label.current;
+      if (!readout) drawCoordinates(context, east, south);
+      else {
+        if (readout.east !== east || readout.south !== south) {
+          readout.paint.clearRect(0, 0, size, size);
+          drawCoordinates(readout.paint, east, south);
+          readout.east = east;
+          readout.south = south;
+        }
+        context.drawImage(readout.paint.canvas, 0, 0);
+      }
     }
   }, [x, z, origin, crewMarkers, destination, plan, lit, chart, east, south, landmarks]);
   return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">

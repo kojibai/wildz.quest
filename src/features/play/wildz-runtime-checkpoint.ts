@@ -1,5 +1,5 @@
 import { hasLaterWildsPlayerLedger, retainClosedWildsCapture, retainWildsExploration } from "./wilds-play-state-source";
-import { restorePlayState, serializePlayState, type PlayState } from "./game-state";
+import { parseWildsCheckpoint, type PlayState } from "./game-state";
 import {
   createAdmittedWildsInventory,
   retainAdmittedWildsInventory,
@@ -275,13 +275,11 @@ export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: {
   const serialized = storage.getItem(key);
   if (!serialized) return input.playState;
   try {
-    const checkpoint = JSON.parse(serialized) as Partial<Omit<WildzRuntimeCheckpoint, "schema">> & { schema?: string };
-    if (checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA)
+    const checkpoint = parseWildsCheckpoint(serialized);
+    if (!checkpoint || checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA)
       || checkpoint.keyId !== input.keyId
       || checkpoint.actorId !== input.actorId
-      || typeof checkpoint.vaultRoot !== "string"
-      || !checkpoint.playState
-      || typeof checkpoint.playState !== "object") {
+      || typeof checkpoint.vaultRoot !== "string") {
       storage.removeItem(key);
       return input.playState;
     }
@@ -298,13 +296,7 @@ export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: {
       storage.removeItem(key);
       return input.playState;
     }
-    let restored = restorePlayState(serializePlayState({
-      ...checkpoint.playState,
-      // The owner-bound handle already carries the exact admitted cards.
-      // Restore uses those references; serializing another Vault copy here
-      // would only parse and immediately discard it.
-      inventory: []
-    } as PlayState), input.actorId, admittedInventory);
+    let restored = checkpoint.restore(admittedInventory);
     if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
     restored = retainClosedWildsCapture(restored, input.playState);
     const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));

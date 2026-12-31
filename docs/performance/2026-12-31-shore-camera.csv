@@ -1,0 +1,13 @@
+cards,first,build,mode,draws,seconds,estimated_misses,misses_including_touch,p99_ms,max_ms,over50,peak_mib,retained_mib,controls_ms,touch_ms,launch_misses,textures,buffers,programs
+1000,reference,reference,new,728,12.13,0,0,17.93,18.31,0,82.36,39.86,743,9,0,35,549,65
+1000,reference,reference,cold,725,12.08,0,0,17.73,19.84,0,109.24,51.53,704,9,0,34,382,62
+1000,reference,reference,offline,4811,80.22,3,3,17.93,42.44,0,144.24,63.1,580,14,4,34,385,58
+1000,reference,updated,new,761,12.68,1,0,18.92,40.99,0,95.36,39.78,768,8,3,34,528,61
+1000,reference,updated,cold,737,12.27,0,0,18.2,20.64,0,101.71,51.49,864,10,3,34,382,58
+1000,reference,updated,offline,4812,80.19,0,0,17.83,31.21,0,152.48,63.78,544,6,0,34,410,63
+5000,reference,reference,new,728,12.13,1,1,17.86,39.7,0,92.97,39.54,693,10,4,34,543,64
+5000,reference,reference,cold,365,6.08,0,0,24.03,25.15,0,248.43,98.53,1253,10,10,34,368,62
+5000,reference,reference,offline,365,6.07,0,0,23.73,24.76,0,262.42,106.7,1073,10,11,34,358,62
+5000,reference,updated,new,724,12.08,1,1,17.82,35.66,0,89.39,39.59,640,10,1,35,546,65
+5000,reference,updated,cold,726,12.09,0,0,23.83,26.04,0,293.02,100.8,1304,10,11,34,382,62
+5000,reference,updated,offline,652,10.86,0,0,26.85,29.42,0,286.48,108.07,1013,5,7,34,361,57

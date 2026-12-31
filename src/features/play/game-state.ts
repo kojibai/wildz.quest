@@ -570,8 +570,28 @@ export function createOwnerBoundInitialPlayState(ownerReceizId: string, createdA
 const PLAY_SAVE_SCHEMA = "receiz.wilds.save.v9";
 const LEGACY_PLAY_SAVE_SCHEMAS = new Set(["receiz.wilds.save.v2", "receiz.wilds.save.v3", "receiz.wilds.save.v4", "receiz.wilds.save.v5", "receiz.wilds.save.v6", "receiz.wilds.save.v7", "receiz.wilds.save.v8"]);
 
+function playSaveEnvelope(state: PlayState) {
+  return { schema: PLAY_SAVE_SCHEMA, state: { ...state, journeyJournal: sanitizeWildsJourneyJournal(state.journeyJournal, state.journeyJournal?.ownerId) } };
+}
+
 export function serializePlayState(state: PlayState) {
-  return JSON.stringify({ schema: PLAY_SAVE_SCHEMA, state: { ...state, journeyJournal: sanitizeWildsJourneyJournal(state.journeyJournal, state.journeyJournal?.ownerId) } });
+  return JSON.stringify(playSaveEnvelope(state));
+}
+
+// Keep the parsed payload private. The checkpoint reader checks its header
+// and resolves the actual owner-bound inventory before consuming this state.
+// No card embedded in a movement record can enter the restore.
+export function parseWildsCheckpoint(serialized: string) {
+  const { schema, keyId, actorId, vaultRoot, playState } = JSON.parse(serialized) as
+    Omit<import("./wildz-runtime-checkpoint").WildzRuntimeCheckpoint, "schema"> & { schema: unknown };
+  if (!playState || typeof playState !== "object") return null;
+  return {
+    schema, keyId, actorId, vaultRoot,
+    restore(inventory: AdmittedWildsInventory) {
+      const envelope = playSaveEnvelope({ ...playState, inventory: [] });
+      return restorePlayStateSource(envelope, actorId, inventory);
+    }
+  };
 }
 
 /** Normalize runtime state without serializing or reverifying exact admitted cards.
@@ -755,11 +775,11 @@ export function restorePlayState(
   ownerReceizId?: string,
   admittedInventory?: AdmittedWildsInventory
 ): PlayState {
-  return restorePlayStateSource(value, ownerReceizId, admittedInventory);
+  return restorePlayStateSource(typeof value === "string" ? value : null, ownerReceizId, admittedInventory);
 }
 
 function restorePlayStateSource(
-  value: string | null | undefined,
+  value: string | null | ReturnType<typeof playSaveEnvelope>,
   ownerReceizId?: string,
   admittedInventory?: AdmittedWildsInventory,
   admittedSourceCards?: PortableCardAsset[],
@@ -769,7 +789,7 @@ function restorePlayStateSource(
   const recover = () => recovery ?? (recovery = fallbackPlayState(ownerReceizId));
   if (!value) return recover();
   try {
-    const parsed = JSON.parse(value) as { schema?: unknown; state?: unknown };
+    const parsed = typeof value === "string" ? JSON.parse(value) as { schema?: unknown; state?: unknown } : value;
     if ((parsed.schema !== PLAY_SAVE_SCHEMA && !LEGACY_PLAY_SAVE_SCHEMAS.has(String(parsed.schema))) || !parsed.state || typeof parsed.state !== "object") return recover();
     const saved = parsed.state as Partial<PlayState>;
     if (!saved.player) return recover();
@@ -786,7 +806,8 @@ function restorePlayStateSource(
     const restoredInventory = sameSessionInventory ?? admittedSourceCards ?? (Array.isArray(saved.inventory)
       ? saved.inventory.filter((asset): asset is PortableCardAsset => Boolean(asset) && verifyAndAdmitWildsCard(asset as PortableCardAsset))
       : []);
-    const ownerScopedInventory = ownerReceizId && !sameSessionInventory
+    const ownerScopedInventory = ownerReceizId && !sameSessionInventory && ownerReceizId !== LEGACY_PLACEHOLDER_OWNER
+      && restoredInventory.some(asset => asset.manifest.ownerReceizId === LEGACY_PLACEHOLDER_OWNER)
       ? restoredInventory.map((asset) => reissuePlaceholderAsset(asset, ownerReceizId))
       : restoredInventory;
     // Only placeholder reissue can change an ID here. On ordinary reopens
@@ -872,7 +893,12 @@ function restorePlayStateSource(
         };
       }
     }
-    const hearttreeConditions = Object.fromEntries(Object.entries(adventureConditions).map(([assetId, condition]) => [assetId, adventureConditionToHearttree(condition)]));
+    // Project after receipt consequences. Reuse the admitted order instead of
+    // allocating two more arrays of key/value pairs for the whole Vault.
+    const hearttreeConditions: Record<string, HearttreeCardCondition> = {};
+    for (const { id } of migratedInventory) {
+      hearttreeConditions[id] = adventureConditionToHearttree(adventureConditions[id]!);
+    }
     const civicProjection = projectWildsCivicHistory(Array.isArray(saved.civicEvents) ? saved.civicEvents.slice(-2_048) : []);
     const ecologyProjection = projectWildsEcologyHistory(Array.isArray(saved.ecologyEvents) ? saved.ecologyEvents.slice(-2_048) : []);
     const raidProjection = projectWildsRaidHistory(Array.isArray(saved.raidEvents) ? saved.raidEvents.slice(-4_096) : []);

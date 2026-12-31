@@ -82,6 +82,32 @@ test("checkpoint restoration never serializes the admitted Vault only to discard
   assert.equal(inventorySerializations, 0, "owner-bound admitted cards are carried by their handle, without JSON work");
 });
 
+test("checkpoint restore reads the stored payload once and ignores embedded inventory", (t) => {
+  const actorId = "runtime_keeper", keyId = "runtime-key";
+  const base = createOwnerBoundInitialPlayState(actorId);
+  const storage = new MemoryStorage();
+  const key = `receiz:wildz:runtime:v1:${keyId}:${actorId}`;
+  const position = { x: 12, z: 8 };
+  writeWildzRuntimeCheckpoint(storage, { keyId, actorId, playState: { ...base, player: position } });
+  const checkpoint = JSON.parse(storage.getItem(key)!);
+  checkpoint.playState.inventory = createOwnerBoundInitialPlayState("other_keeper").inventory;
+  const serialized = JSON.stringify(checkpoint);
+  storage.setItem(key, serialized);
+
+  const parse = t.mock.method(JSON, "parse");
+  const stringify = t.mock.method(JSON, "stringify");
+  const restored = readWildzRuntimeCheckpoint(storage, { keyId, actorId, playState: base });
+  assert.equal(parse.mock.calls.filter(call => call.arguments[0] === serialized).length, 1);
+  assert.equal(stringify.mock.calls.some(call => call.arguments[0]?.state?.adventureConditions), false);
+  t.mock.restoreAll();
+  assert.equal(restored.inventory, base.inventory);
+  assert.deepEqual(restored.player, position);
+  checkpoint.actorId = "other_keeper";
+  storage.setItem(key, JSON.stringify(checkpoint));
+  assert.equal(readWildzRuntimeCheckpoint(storage, { keyId, actorId, playState: base }), base);
+  assert.equal(storage.getItem(key), null);
+});
+
 test("a runtime checkpoint cannot attach to a changed Vault", () => {
   const storage = new MemoryStorage();
   const base = createOwnerBoundInitialPlayState("runtime_keeper");
