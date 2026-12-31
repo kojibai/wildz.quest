@@ -51,6 +51,8 @@ import { createWildsCrewTravelAuthority } from "./wilds-crew-travel-authority";
 import { createWildsCrewPhysicalScheduler, writeWildsCrewVisualPosition, WILDS_CREW_PHYSICAL_TICK_MS } from "./wilds-crew-physical-scheduler";
 import { wildsCrewUsesFrameWriter, writeWildsCrewRetainedTravelPosition, wildsCrewResidentExcludedIds, type WildsCrewTravelRuntime } from "./wilds-crew-travel-runtime";
 
+import { caveDirections } from "./wilds-cave-exterior";
+import { caveBoundaries } from "./wilds-cave-boundaries";
 import { writeWildsInteriorCameraPosition } from "./wilds-site-runtime";
 
 import { companionSight, createHomeVisit, type HomeVisit } from "./wilds-home-residents";
@@ -1075,7 +1077,7 @@ function WildsScene({
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer opensInWater={opensInWater} onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer passageSpace={siteSpace.spaceId} passageRuntime={siteRuntime} opensInWater={opensInWater} onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={activeAppearance?.palette}
           aerialStateRef={aerialStateRef}
           verticalTraversalRef={verticalTraversalRef}
@@ -1588,10 +1590,10 @@ function useCrewFollower(input: {
   const allowAccompaniedWading = input.mode === "follow" && !input.workSource && !retainedTravel;
   const canClimb = input.workSource ? input.travelerCanClimb === true : allowAccompaniedWading && input.partyCanClimb === true;
   const sampleSegment = useMemo(() => {
-    const prepare = () => createWildsCrewPhysicalSampler({ canClimb, runtime: input.siteRuntime,
+    const prepare = () => createWildsCrewPhysicalSampler({ canClimb, bodyScale:input.bodyScale, runtime: input.siteRuntime,
       spaceId: input.siteSpace.spaceId, obstacles: input.obstacles, originX, originZ, allowAccompaniedWading });
     return allowAccompaniedWading ? deferredCrewSampler(prepare) : prepare();
-  }, [input.siteRuntime, input.siteSpace.spaceId, input.obstacles, originX, originZ, allowAccompaniedWading, canClimb]);
+  }, [input.siteRuntime, input.siteSpace.spaceId, input.obstacles, originX, originZ, allowAccompaniedWading, canClimb,input.bodyScale]);
   const authority = useMemo<WildsCrewNavigationAuthority>(() => ({ mode: "walk", permittedModes: ["walk"], sampleSegment }), [sampleSegment]);
   const frameInput = useMemo(() => ({ ...authority, speed: 5.5, deltaSeconds: 0, accompanyingSpeedLimit: 72 }), [authority]);
   const latestAuthority = useRef(authority);
@@ -1758,11 +1760,14 @@ function useCrewFollower(input: {
         now>=follow.movingUntil || pause.phase!=="alongside" ? wildsFieldForScene(scene)?.weather : undefined,
         current.cover,sampleSegment);
       if (!canPause && pause.phase!=="alongside") { pause.phase="alongside"; pause.roof=undefined; }
-      const point = grounded && current.traffic ? current.traffic.move(current.assetId, target.current,
+      // A swimmer still has a body. Keep the player-supported swim height
+      // while sweeping the same cave walls as the walking formation.
+      const sweep = grounded || spaceId!=="wildz.space.outer.v1";
+      const point = sweep && current.traffic ? current.traffic.move(current.assetId, target.current,
         .58*current.bodyScale, 1.62*current.bodyScale, now, current.siteRuntime, current.siteSpace.spaceId, current.cover, leader) : target.current;
       group.current.visible = !!point;
       if (!point) return;
-      if (!grounded) current.traffic?.remove(current.assetId);
+      if (!sweep) current.traffic?.remove(current.assetId);
       p.x=point.x; p.y=point.y; p.z=point.z;
       const steering = p.x!==target.current.x || p.z!==target.current.z;
       const moved=follow.initialized ? Math.hypot(p.x-oldX,p.z-oldZ) : 0;
@@ -2561,13 +2566,11 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
     if (siteSpace.spaceId !== "wildz.space.outer.v1") {
       surfaceOrbit.current = desiredCamera.position.clone();
       if (siteSpace.flooded || !siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId)) return;
-      const floor = siteRuntime.physical.surfaces.find(f => f.id === siteSpace.surfaceId);
-      const next = siteRuntime.physical.surfaces.find(f => f.spaceId === siteSpace.spaceId && f.id.endsWith(":interior-floor:1"));
-      const dx = floor && next ? next.center.x - floor.center.x : 1;
-      const dz = floor && next ? next.center.z - floor.center.z : 0;
-      const scale = 4.35 / (Math.hypot(dx,dz) || 1);
+      const mouth=caveBoundaries(siteRuntime.physical,siteSpace.spaceId).exits[0];
+      if (!mouth) return;
+      const distance=Math.min(4.35,Math.max(1.2,Math.abs(player[mouth.axis]-mouth.center[mouth.axis])-.25));
       orbit.target.set(0,.9,0);
-      desiredCamera.position.set(-dx*scale,2.35,-dz*scale);
+      desiredCamera.position.set(mouth.axis==="x" ? -mouth.sign*distance : 0,1.89,mouth.axis==="z" ? -mouth.sign*distance : 0);
       orbit.update();
       return;
     }
@@ -2578,7 +2581,15 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       surfaceOrbit.current = null;
       orbit.update();
     }
-    const exit = siteRuntime.physical.portals.find(portal => portal.toSpaceId === previous)?.returnPassage;
+    const portal = siteRuntime.physical.portals.find(portal => portal.toSpaceId === previous);
+    if (portal && !portal.requiresSubmersion) {
+      const [x,z]=caveDirections[portal.turns ?? 0]!;
+      // Look out across the same landscape that was visible through the cut.
+      desiredCamera.position.set(-x*4.15,2.12,-z*4.15);
+      orbit.target.set(0,.99,0);
+      orbit.update();
+    }
+    const exit=portal?.returnPassage;
     if (!exit || exit.surfaceId !== siteSpace.surfaceId) return;
     // The cave orbit faces its back wall on exit. Give the revealed shelf its
     // open west view, then resume normal player-controlled orbit immediately.
@@ -2587,7 +2598,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
     orbit.target.set(0, .9, 0);
     desiredCamera.position.set(-5, 3, 0);
     orbit.update();
-  }, [desiredCamera, siteRuntime, siteSpace.spaceId, siteSpace.surfaceId, siteSpace.flooded]);
+  }, [desiredCamera, siteRuntime, siteSpace.spaceId, siteSpace.surfaceId, siteSpace.flooded, player]);
   useEffect(() => {
     const orbit = controls.current;
     if (!orbit) return;

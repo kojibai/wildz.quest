@@ -1,8 +1,8 @@
 import { wildsStructureSupportAt, type WildsStructureSupport } from "./wilds-structure-support";
-import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
+import { WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT } from "./wilds-player-body";
 import { sweptBodyBox } from "./wilds-crew-physical-navigation";
 import { WILDS_FAUNA_BODY } from "./wilds-fauna-contact";
-import { nearbyWildsSiteSolids, wildsMountainFootprintTop, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { caveHasFooting, nearbyWildsSiteSolids, wildsMountainFootprintTop, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { creationFloorSupportAt, creationStandingY, creationPositionIsClear, crossedCreationOpening, hasNearbyCreationSolid, resolveCreationMovement, type CreationNavigation } from "./creation/navigation";
@@ -46,7 +46,7 @@ export function createCreatureTraffic() {
   const cache = new WeakMap<Body, {
     x:number; z:number; runtime: WildsSiteRuntimeProjection; cover?:WildsObstacleIndex;
     room?: {leader:Point; target:Point; slot?:Point; radius:number; height:number};
-    walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
+    cave:boolean; walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
   }>();
   let space = "", pruneAt = 0;
   let origin: WorldPoint["origin"];
@@ -95,11 +95,11 @@ export function createCreatureTraffic() {
     if (!local || local.runtime !== runtime || local.cover !== cover || Math.abs(x-local.x)>1.5 || Math.abs(z-local.z)>1.5) {
       // Include the outer recovery ring, the body and 1.5 m of cache drift.
       const span = checkRock ? rockRings*.36 + rockRadius + 1.5 : 6;
-      local = {runtime,cover,x,z,walls:nearbyWildsSiteSolids(runtime,space,x,z,span),
+      local = {runtime,cover,x,z,cave:space!==outer && runtime.physical.portals.some(p=>p.toSpaceId===space),walls:nearbyWildsSiteSolids(runtime,space,x,z,span),
         terrain:cover && space===outer ? queryWildsObstacles(cover,{minX:x-span,maxX:x+span,minZ:z-span,maxZ:z+span}) : []};
       cache.set(b,local);
     }
-    const {walls,terrain} = local;
+    const {walls,terrain,cave} = local;
     // The grade below a foundation can be too low for a safe step. Follow the
     // same admitted walking surface as the leader, still sweeping every wall.
     const supports = leader && space === outer ? cover?.supports : undefined;
@@ -152,6 +152,16 @@ export function createCreatureTraffic() {
     const goalY = supportedFloor(goal,goal.y);
     let slopeX=0, slopeZ=0;
     function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false,preview=false) {
+      if (cave && !caveHasFooting(runtime,space,tx,ty,tz)) return false;
+      // Builder doorways have a separate, deck-aware formation solver above.
+      if (leader && !nearBuilding && ty<leader.y+WILDS_PLAYER_BODY_HEIGHT && ty+height>leader.y) {
+        // A formation starts at the explorer. Permit separation from an
+        // overlapping start, but never cut across a clear leader on a turn.
+        const r=radius+WILDS_PLAYER_BODY_RADIUS;
+        if ((tx-leader.x)**2+(tz-leader.z)**2<r*r) return false;
+        if (!placing && !preview && (sx-leader.x)**2+(sz-leader.z)**2>r*r &&
+            crossesDisk(sx,sz,tx-sx,tz-sz,leader.x,leader.z,r)) return false;
+      }
       if (sleeper && ty<sleeper.y+.55 && ty+height>sleeper.y &&
           crossesDisk(sx,sz,tx-sx,tz-sz,sleeper.x,sleeper.z,radius+.88)) return false;
       if (onRock) {
@@ -399,7 +409,7 @@ export function createCreatureTraffic() {
     // A newly built wall or a newly visible animal can cover the initial point.
     // Only initial placement may search rings. Walking never skips through a wall.
     if (!clear(x,z,x,z,y,true)) {
-      const rings=checkRock ? rockRings : 4;
+      const rings=checkRock ? rockRings : cave ? 8 : 4;
       for (let ring=1;ring<=rings;ring++) for (let i=0;i<8;i++) {
         if (step(x+directions[i]*ring*.36,z+directions[(i+2)%8]*ring*.36,true)) return b;
       }

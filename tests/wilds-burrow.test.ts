@@ -66,6 +66,11 @@ test("the composed underground preview agrees with admission and walking stays o
   const extension={...request,kind:"tunnel" as const,parentId:first.id,pointer:first.to,depth:0};
   assert.deepEqual(burrow.previewWildsBurrow(map,composed,extension,owner),burrow.previewWildsBurrow(map,physical,extension,owner));
   const runtime=prepareWildsSiteRuntime(composed),space=enterWildsSiteRuntime(runtime,burrow.wildsBurrowSiteKey(first.id),first.from)!;
+  const {caveBoundaries}=await import("../src/features/play/wilds-cave-boundaries");
+  const room=caveBoundaries(composed,space.spaceId);
+  assert.equal(room.exits.length,1);
+  const mouth=room.exits[0]!;
+  assert.ok((space.position[mouth.axis]-mouth.center[mouth.axis])*mouth.sign>.38);
   let point={...space.position};
   const output={x:0,z:0,floorY:0,ceilingY:0,surfaceId:null as string|null,flooded:false,blocked:false,blockedByClimb:false};
   for(let i=0;i<40;i++){

@@ -3,7 +3,7 @@
 import { WildsSiteWildlife } from "./WildsSiteWildlife";
 import { sightingRange } from "./wilds-sightings";
 import { blendWildsPool, cavePoolSurface } from "./wilds-soft-banks";
-import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
+import { caveBoundaries, type CaveExit } from "./wilds-cave-boundaries";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -11,8 +11,11 @@ import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV, weatherWildsStone } from "./wilds-rock-material";
+import { caveVista, vistaMaterial } from "./wilds-cave-vista";
+import { projectKaiWorldExpression } from "./kai-moment-expression";
+import { deriveKaiKlokMomentFromUPulse } from "./kai-klok-moment";
 import { caveFloor, isCaveGround, type CaveFloor } from "./wilds-cave-floor";
-import { createCaveGroundGeometry, createWildsCaveMouth, createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
+import { createCaveGroundGeometry, createWildsCaveMouth, createWildsCaveBatch, cutCaveExits, createCaveExitGeometry } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
 import { createWildsSiteVisualReader, type WildsDiscoveryMountainSurface, type WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
 import { projectWildsDiscoverySiteApproach, type WildsDiscoverySiteProjection, type WildsSiteSpaceState } from "./wilds-discovery-sites";
@@ -40,7 +43,9 @@ function mountainMaterials(texture: THREE.Texture) {
 
 type DiscoveryMaterials = ReturnType<typeof mountainMaterials> & Readonly<{ stone: THREE.MeshStandardMaterial; bronze: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial; alignedLight: THREE.MeshStandardMaterial; water: THREE.MeshStandardMaterial }>;
 
-export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
+export const WildsDiscoverySites = memo(function WildsDiscoverySites({ kaiUPulse, trees, runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
+  kaiUPulse?:number;
+  trees?:readonly {x:number;z:number;scale:number}[];
   runtime: WildsSiteRuntimeProjection;
   player: PlayState["player"];
   space: WildsSiteSpaceState;
@@ -66,7 +71,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   // One shared uniform drives water and prism glow. No objects or geometry are rebuilt in frame work.
   useFrame(({ clock }) => {
     flowTime.value = reducedMotion ? 0 : clock.elapsedTime;
-    if (interior) poolAnchor.value.set(player.x, player.z);
+    if (interiorGeometry) poolAnchor.value.set(player.x, player.z);
   });
   const monuments = useMemo(() => projectWildsMonuments(runtime.sites), [runtime.sites]);
   const nearbyMonuments = useMemo(() => projectVisibleWildsMonuments(monuments, player), [monuments, player]);
@@ -79,31 +84,26 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   const distantSites = useMemo(() => ({
     materials, visualsBySite, elements: new WeakMap<WildsDiscoverySiteProjection, ReactElement>()
   }), [materials, visualsBySite]);
-  const interiorGeometry = useMemo(() => ({
-    walls: Object.freeze(runtime.physical.solids.filter(s=>s.spaceId===space.spaceId && s.id.startsWith("burrow-wall:"))),
-    floors: Object.freeze(runtime.physical.surfaces.filter((surface) => surface.spaceId === space.spaceId && !surface.id.startsWith("wildz.support.component:"))),
-    ceilings: Object.freeze(runtime.physical.ceilings.filter((ceiling) => ceiling.spaceId === space.spaceId)),
-    waters: Object.freeze(runtime.physical.waterVolumes.filter((water) => water.spaceId === space.spaceId)),
-    portal: runtime.physical.portals.find((candidate) => candidate.toSpaceId === space.spaceId) ?? null
-  }), [runtime, space.spaceId]);
-  const ground = space.spaceId === "wildz.space.outer.v1" ? null : caveFloor(runtime.physical, space.spaceId);
-  const separateFloors = useMemo(() => ground ? interiorGeometry.floors.filter(s => !isCaveGround(s)) : interiorGeometry.floors,
-    [ground, interiorGeometry.floors]);
-  const naturalWalls = useMemo(()=>interiorGeometry.walls.length || space.spaceId==="wildz.space.outer.v1" ? [] : naturalWildsCaveWalls(interiorGeometry.floors,interiorGeometry.ceilings),[interiorGeometry,space.spaceId]);
-  const interior = space.spaceId !== "wildz.space.outer.v1";
-  if (interior) {
+  const interiorGeometry = useMemo(() => {
+    if (space.spaceId==="wildz.space.outer.v1") return null;
+    const room=caveBoundaries(runtime.physical,space.spaceId);
+    const ground=caveFloor(runtime.physical,space.spaceId);
+    return {...room,ground,walls:cutCaveExits(room.walls,room.exits),
+      separateFloors:ground ? room.floors.filter(s=>!isCaveGround(s)) : room.floors,
+      waters:runtime.physical.waterVolumes.filter(w=>w.spaceId===space.spaceId)};
+  }, [runtime, space.spaceId]);
+  if (interiorGeometry) {
+    const {ground,separateFloors}=interiorGeometry;
     const upper = interiorGeometry.portal?.returnPassage;
     const crossing = interiorGeometry.portal?.requiresSubmersion;
     const nearUpper = upper && Math.hypot(upper.position.x - space.position.x, upper.position.z - space.position.z) <= WILDS_SITE_PORTAL_INTERACTION_RADIUS
       && Math.abs(upper.position.y - space.position.y) <= 1.25;
     const lower = interiorGeometry.portal;
-    const exit = nearUpper ? upper.position : lower && Math.hypot(lower.position.x - space.position.x, lower.position.z - space.position.z) <= WILDS_SITE_PORTAL_INTERACTION_RADIUS
-      ? { ...lower.position, y: interiorGeometry.floors.find(floor => Math.abs(floor.center.x - lower.position.x) <= floor.halfExtents.x && Math.abs(floor.center.z - lower.position.z) <= floor.halfExtents.z)?.center.y ?? space.position.y }
-      : null;
+    const nearLower = lower && Math.hypot(lower.position.x-space.position.x,lower.position.z-space.position.z)<=WILDS_SITE_PORTAL_INTERACTION_RADIUS;
     return <group name="wilds-discovery-interior">
       {/* Same keyed pool, no habitat or visitors underground. */}
       <WildsSiteWildlife key="visitors" runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
-      <CaveSurfaces boxes={interiorGeometry.walls.length?interiorGeometry.walls:naturalWalls} role="wall" player={player} elevation={elevation} />
+      <CaveSurfaces boxes={interiorGeometry.walls} role="wall" player={player} elevation={elevation} />
       {ground && <CaveSurfaces boxes={interiorGeometry.floors} ground={ground} role="floor" player={player} elevation={elevation} />}
       {!!separateFloors.length && <CaveSurfaces boxes={separateFloors} role="floor" player={player} elevation={elevation} />}
       <CaveSurfaces boxes={interiorGeometry.ceilings} role="ceiling" player={player} elevation={elevation} />
@@ -111,12 +111,12 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         <planeGeometry args={[water.halfExtents.x * 2, water.halfExtents.z * 2]} />
         <meshPhysicalMaterial onBeforeCompile={cavePool} color="#197c9d" emissive="#12617a" emissiveIntensity={.26} opacity={.59} roughness={.22} side={THREE.DoubleSide} transparent forceSinglePass />
       </mesh>)}
-      {exit && lower ? <>
-        <group position={[exit.x - player.x + (crossing ? nearUpper ? -.67 : 1.53 : 0), exit.y - elevation + 1, exit.z - player.z]} rotation={[0, crossing ? nearUpper ? Math.PI / 2 : -Math.PI / 2 : 0, 0]}>
-          <CaveEntrance interior ringOnly={crossing} />
-        </group>
-      </> : null}
-      {lower && crossing ? <FernveilPassageAction label={nearUpper ? 'Emerge on the cliff' : exit ? 'Return outside' : 'Leave cave'} onActivate={() => onPortal(lower.siteKey, 'exit')} />
+      {interiorGeometry.exits.map((exit,i)=><group key={i}
+        position={[exit.center.x-player.x,exit.center.y-elevation,exit.center.z-player.z]}
+        rotation={[0,exit.axis==="x" ? exit.sign*Math.PI/2 : exit.sign===1 ? 0 : Math.PI,0]}>
+        {lower && <RockPassage exit={exit} runtime={runtime} portal={lower} upper={i===1} trees={trees} kaiUPulse={kaiUPulse}/>}
+      </group>)}
+      {lower && crossing ? <FernveilPassageAction label={nearUpper ? 'Emerge on the cliff' : nearLower ? 'Return outside' : 'Leave cave'} onActivate={() => onPortal(lower.siteKey, 'exit')} />
         : lower ? <FernveilPassageAction leaving label="Leave cave" onActivate={() => onPortal(lower.siteKey, "exit")} /> : null}
     </group>;
   }
@@ -136,6 +136,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         if (existing) return existing;
       }
       const portal = portalsBySite.get(site.key);
+      const mouth=portal?.threshold ?? portal?.position;
       const portalDistance = portal ? Math.hypot(portal.position.x - player.x, portal.position.z - player.z) : Number.POSITIVE_INFINITY;
       const portalCue = projectWildsSitePortalCue(portalDistance);
       const crossing = site.crossing;
@@ -145,8 +146,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       }
       const visuals = distantSites.visualsBySite.get(site.key)!;
       const element = <group key={site.key} name={`discovery-site:${site.key}`} position={[site.entrance.x, site.entrance.y, site.entrance.z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
-        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={distantSites.materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
-          <ringGeometry args={[.32, .48, 20]} /><meshBasicMaterial color="#7fe8c4" opacity={.58} side={2} transparent /></mesh> : null}
+        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={distantSites.materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : null}
         {crossing && distance < 118 ? <FernveilCrossing site={site} physical={runtime.physical} material={materials.stone} /> : null}
         {crossing && !portalCue && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
           <span className="wilds-cave-entrance-cue">{WILDS_WATERFALL_CROSSING_NAME}</span>
@@ -159,8 +159,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
           <meshPhysicalMaterial onBeforeCompile={blendWildsPool} alphaTest={.001} color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
         </mesh>) : null}
         {portal && approach.lod !== "distant" ? <>
-          <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), (portal.threshold ?? portal.position).y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : (portal.turns ?? 0)*Math.PI/2, 0]}>
-            {portal.threshold && !dug && !crossing ? <CaveMouth siteKey={site.key} /> : <CaveEntrance dug={dug} ringOnly={crossing} />}
+          <group position={[mouth!.x - site.entrance.x - (crossing ? 1.4 : 0), mouth!.y - site.entrance.y + (crossing ? .34 : 1), mouth!.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : (portal.turns ?? 0)*Math.PI/2, 0]}>
+            <CaveMouth siteKey={site.key} near={portalDistance<6}/>
             {portalCue && !crossing && portalCue.action !== "enter" ? <Html center zIndexRange={[20,0]}><span className="wilds-cave-entrance-cue">{portalCue.label}</span></Html> : null}
           </group>
           {!crossing && portalCue?.action === "enter" ? <FernveilPassageAction label={`Enter ${site.family.replaceAll('-', ' ')}`} onActivate={() => onPortal(site.key, "enter")} /> : null}
@@ -307,40 +307,46 @@ function CaveSurfaces({boxes,role,player,elevation,ground}:{ground?:CaveFloor;bo
 }
 
 
-const CaveMouth = memo(function CaveMouth({siteKey}:{siteKey:string}){
+const CaveMouth = memo(function CaveMouth({siteKey,near}:{siteKey:string;near:boolean}){
+  const mesh=useRef<THREE.Mesh>(null);
+  const eye=useMemo(()=>new THREE.Vector3(),[]);
+  useFrame(({camera})=>{
+    const rock=mesh.current;
+    if (!rock) return;
+    // Cut away only the back of a close shell between explorer and camera.
+    rock.visible=!near || rock.worldToLocal(eye.copy(camera.position)).z>-.1 || Math.abs(eye.x)>2.65;
+  });
   const texture=useWildsRockTexture();
   const geometry=useMemo(()=>applyWildsRockUV(createWildsCaveMouth(siteKey)),[siteKey]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
-  return <mesh name="cave-rock-threshold" geometry={geometry}>
+  return <mesh ref={mesh} name="cave-rock-threshold" geometry={geometry}>
     <meshStandardMaterial map={texture} onBeforeCompile={weatherWildsStone} vertexColors roughness={.98}/>
   </mesh>;
 });
 
-const CaveEntrance = memo(function CaveEntrance({ interior = false, dug = false, ringOnly = false }: { interior?: boolean; dug?: boolean; ringOnly?: boolean }) {
-  const texture = useWildsRockTexture();
-  const geometry = useMemo(() => {
-    const arch = new THREE.TorusGeometry(1.05, .34, 5, 12);
-    const positions = arch.getAttribute("position");
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-      const relief = 1 + Math.sin(x * 8.1 + y * 5.3 + z * 4.7) * .085;
-      positions.setXYZ(i, x * relief, y * relief, z * relief);
-    }
-    arch.computeVertexNormals();
-    const flat = arch.toNonIndexed();
-    arch.dispose();
-    return applyWildsRockUV(flat);
-  }, []);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return <group name="cave-rock-threshold">
-    {!interior && !ringOnly ? <group name="cave-solid-exterior">
-      {WILDS_CAVE_EXTERIOR.map((box, index) => <mesh key={index}
-        position={[box.center.x, box.center.y - 1, box.center.z]}
-        scale={[box.halfExtents.x * 1.25, box.halfExtents.y * 1.25, box.halfExtents.z * 1.25]}>
-        <dodecahedronGeometry args={[1, 0]} /><meshStandardMaterial map={texture} color={dug ? "#735d42" : "#70685a"} roughness={1} />
-      </mesh>)}
-    </group> : null}
-    <mesh geometry={geometry}><meshStandardMaterial map={texture} color="#70685a" roughness={.98} /></mesh>
-    {!ringOnly && !interior ? <mesh position={[0, 0, -.12]}><circleGeometry args={[1.01, 16]} /><meshBasicMaterial color="#020304" side={THREE.FrontSide} /></mesh> : null}
+const noTrees:never[]=[];
+const RockPassage = memo(function RockPassage({exit,runtime,portal,upper,trees=noTrees,kaiUPulse=0}:{
+  exit:CaveExit;runtime:WildsSiteRuntimeProjection;portal:WildsSiteRuntimeProjection["physical"]["portals"][number];
+  upper:boolean;trees?:readonly {x:number;z:number;scale:number}[];kaiUPulse?:number;
+}) {
+  const texture=useWildsRockTexture();
+  const geometry=useMemo(()=>applyWildsRockUV(createCaveExitGeometry(exit)),[exit]);
+  const vista=useMemo(()=>caveVista(runtime,portal,exit,upper,trees),[runtime,portal,exit,upper,trees]);
+  const material=useMemo(()=>vistaMaterial(exit),[exit]);
+  const sky=useMemo(()=>projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({uPulse:kaiUPulse,authority:"world"})).sky,[kaiUPulse]);
+  const light=exit.flooded ? "#60c9de" : sky.horizon;
+  useEffect(()=>{
+    material.uniforms.sky!.value.set(light);
+    material.uniforms.light!.value=.25+sky.luminance;
+  },[material,light,sky]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  useEffect(()=>()=>vista.dispose(),[vista]);
+  useEffect(()=>()=>material.dispose(),[material]);
+  return <group name="cave-return-passage">
+    <mesh geometry={geometry}>
+      <meshStandardMaterial map={texture} vertexColors roughness={.95} side={THREE.DoubleSide}/>
+    </mesh>
+    <mesh geometry={vista} material={material} raycast={()=>null}/>
+    <pointLight color={light} position={[0,1.85,.62]} distance={10} intensity={14+sky.luminance*48} decay={1.65}/>
   </group>;
 });

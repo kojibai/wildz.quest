@@ -295,7 +295,17 @@ export function WildsEnvironment({
   const rootShade = useMemo(createWildsRootShade, []);
   useEffect(() => () => rootShade.map.dispose(), [rootShade]);
   const sceneryClearance = held?.ground.sceneryClearance ?? siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
-  const physicalObstacles = useMemo(() => hasPatch ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ,origin)),sceneryClearance) : EMPTY_VALUES, [hasPatch, tiles,sceneryClearance,origin]);
+  const physicalObstacles = useMemo(() => {
+    if (hasPatch) return filterWildsBuildScenery(tiles.flatMap(tile=>wildsTerrainObstaclesForTile(tile.tileX,tile.tileZ,origin)),sceneryClearance);
+    // Cold restoration underground has no retained outdoor patch. Read only
+    // the nine nearby obstacle tiles for the same harvested tree placements.
+    const portal=siteRuntime.physical.portals.find(p=>p.toSpaceId===siteSpace.spaceId);
+    if (!portal) return EMPTY_VALUES;
+    const mouth=portal.threshold ?? portal.position;
+    const x=Math.floor(mouth.x/WILDS_TILE_SIZE),z=Math.floor(mouth.z/WILDS_TILE_SIZE);
+    return filterWildsBuildScenery(Array.from({length:9},(_,i)=>wildsTerrainObstaclesForTile(
+      x+i%3-1,z+Math.floor(i/3)-1,origin)).flat(),sceneryClearance);
+  }, [hasPatch,tiles,sceneryClearance,origin,siteRuntime.physical.portals,siteSpace.spaceId]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
   const resourcePulse = held?.ecology.kaiUPulse ?? kaiUPulse;
   const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, resourcePulse, activeWorkSource),
@@ -319,7 +329,7 @@ export function WildsEnvironment({
         </> : null}
       </group>
       <group name="world-layer-mid">
-        <WildsDiscoverySites lightState={monumentLightState} elevation={terrainElevation} onPortal={onSitePortal} player={player} runtime={siteRuntime} space={siteSpace} qualityTier={qualityProfile.tier} reducedMotion={qualityProfile.reducedMotion} />
+        <WildsDiscoverySites kaiUPulse={kaiUPulse} trees={trees} lightState={monumentLightState} elevation={terrainElevation} onPortal={onSitePortal} player={player} runtime={siteRuntime} space={siteSpace} qualityTier={qualityProfile.tier} reducedMotion={qualityProfile.reducedMotion} />
         {outer && siteRuntime.physical.climbingLandmarks?.length ? <WildsClimbingLandmarks landmarks={siteRuntime.physical.climbingLandmarks} player={player} elevation={terrainElevation} /> : null}
         {outer && siteRuntime.physical.buildingShowcases?.length ? <WildsBuildingShowcases buildings={siteRuntime.physical.buildingShowcases}
           player={player} elevation={terrainElevation} /> : null}

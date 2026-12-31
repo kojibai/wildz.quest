@@ -1,5 +1,5 @@
 import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
-import { carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
+import { sameOrigin, carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
 import { creationFrameOffset, offsetCreationProjection } from "./creation/frame";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { mapHeight } from "./wilds-map-terrain";
@@ -97,7 +97,7 @@ import {
   type WildsExplorationAtlas
 } from "./wilds-exploration-atlas";
 import { admitWildsDiscoveryPhysicalNeighborhood, isCanonicalWildsDiscoverySiteKey, normalizeWildsSiteSpaceState, wildsDiscoverySiteRegionForPosition, type WildsSiteSpaceState } from "./wilds-discovery-sites";
-import { enterWildsSiteRuntime, exitWildsSiteRuntime, forceExitWildsSiteRuntime, prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, wildsSiteRuntimeRequiresSwimming, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeMovement, type WildsSiteDiscoveryOutput, type WildsSiteMovementOutput, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { walkThroughCave, enterWildsSiteRuntime, exitWildsSiteRuntime, forceExitWildsSiteRuntime, prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, wildsSiteRuntimeRequiresSwimming, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeMovement, type WildsSiteDiscoveryOutput, type WildsSiteMovementOutput, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import {
   projectWildsTraversalCapabilities,
   type WildsTraversalCapability
@@ -148,8 +148,8 @@ export type { WildsSupportAssetIds } from "./wilds-v3-contracts";
 export type GameAction = "explore" | "train" | "mission";
 export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
-  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; onFoot?: boolean; padMs?: number; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput; walkThrough?: boolean }
+  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; onFoot?: boolean; padMs?: number; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput; walkThrough?: boolean }
   | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection; verticalWorldY?: number }
   | ({ type: 'climb-ledge' } & WildsLedgeLandingInput)
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
@@ -2660,18 +2660,7 @@ function reduceWildsAction(state: PlayState, input: Exclude<WildsInput, { type: 
       : exitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey)
         ?? forceExitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey);
     if (!nextSpace) return state;
-    const visited = discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? input.siteKey);
-    const entrance = input.direction === "enter" && input.siteRuntime.physical.portals.find(p=>p.siteKey===input.siteKey);
-    const chart = entrance ? chartWildsCave(visited,nextSpace.siteKey,entrance.position) : visited;
-    return {
-      ...state,
-      activeAction: "explore",
-      partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
-      player: { ...state.player, x: nextSpace.position.x, z: nextSpace.position.z },
-      siteSpace: nextSpace,
-      explorationAtlas: chartWildsCave(chart,nextSpace.siteKey,nextSpace.position),
-      lastEvent: input.direction === "enter" ? "Entered a persistent hidden world site." : "Returned to the living outer world."
-    };
+    return arriveThroughCave(state,currentSpace,nextSpace,input.siteKey,input.siteRuntime);
   }
 
   if (input.type === 'climb-ledge') {
@@ -2849,6 +2838,22 @@ function reduceWildsAction(state: PlayState, input: Exclude<WildsInput, { type: 
   });
 }
 
+function arriveThroughCave(state:PlayState,currentSpace:PlayState["siteSpace"],nextSpace:PlayState["siteSpace"],
+  siteKey:string,runtime:WildsSiteRuntimeProjection):PlayState {
+    const visited = discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? siteKey);
+    const entrance = nextSpace.siteKey && runtime.physical.portals.find(p=>p.siteKey===siteKey);
+    const chart = entrance ? chartWildsCave(visited,nextSpace.siteKey,entrance.position) : visited;
+    return {
+      ...state,
+      activeAction: "explore",
+      partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
+      player: { ...state.player, x: nextSpace.position.x, z: nextSpace.position.z },
+      siteSpace: nextSpace,
+      explorationAtlas: chartWildsCave(chart,nextSpace.siteKey,nextSpace.position),
+      lastEvent: nextSpace.siteKey ? "Entered a persistent hidden world site." : "Returned to the living outer world."
+    };
+}
+
 function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type: "move" | "move-vector" }>, recordGrowth = true): PlayState {
   const leader = selectedAsset(state);
   const traversalCapabilities = leader
@@ -2958,8 +2963,10 @@ function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type
   let explorationAtlas = currentSpace.spaceId !== "wildz.space.outer.v1" ? chartWildsCave(state.explorationAtlas,currentSpace.siteKey,nextPlayer) : previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
     ? state.explorationAtlas
     : revealWildsExplorationAt(state.explorationAtlas, nextPlayer);
+  let nearbySite:string|null=null;
   if (input.siteRuntime) {
     const discovery = writeWildsSiteRuntimeDiscovery(input.siteDiscoveryOutput ?? { siteKey: null }, input.siteRuntime, currentSpace.spaceId, resolved.x, movementFloorY, resolved.z);
+    nearbySite=discovery.siteKey;
     if (discovery.siteKey) explorationAtlas = discoverWildsExplorationSite(explorationAtlas, discovery.siteKey);
   }
   const nearest = nearestCreature({ player: nextPlayer });
@@ -2998,6 +3005,12 @@ function reduceWildsMovement(state: PlayState, input: Extract<WildsInput, { type
     lastEvent: nearbyText,
     player: nextPlayer
   };
+  if (input.walkThrough && input.siteRuntime && !admittedAirborne && !creationMovement?.blocked &&
+      (nearbySite || currentSpace.siteKey) && sameOrigin(state.player.origin,nextPlayer.origin)) {
+    const arrival=walkThroughCave(input.siteRuntime,currentSpace,moved.siteSpace,movement.position,nearbySite,
+      movementCapabilities.includes("swim"),input.verticalWorldY);
+    if (arrival) return arriveThroughCave(moved,currentSpace,arrival,(arrival.siteKey ?? currentSpace.siteKey)!,input.siteRuntime);
+  }
   const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(resolved.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(resolved.z / 8);
   if (!recordGrowth || !crossedMilestone || !leader) return moved;
   const milestoneId = nextPlayer.origin

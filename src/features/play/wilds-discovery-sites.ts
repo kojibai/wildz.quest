@@ -947,7 +947,12 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
       }
       const portalPosition = site.waterfall?.hiddenEntrance ?? site.entrance;
       const mouth = relief ? caveMouth(portalPosition,mountainFields,origin) : undefined;
-      solids.push(...wildsCaveExteriorSolids(site.key, mouth?.threshold ?? portalPosition,mouth?.turns));
+      const threshold=mouth?.threshold ?? portalPosition;
+      solids.push(...wildsCaveExteriorSolids(site.key,threshold,mouth?.turns));
+      // Reserve the rock shell and its walking approach in the same scenery
+      // projection as buildings. A tree crown and its trunk clear together.
+      sceneryClearance.push(Object.freeze({center:freezePoint(threshold.x,threshold.y,threshold.z),
+        halfExtents:Object.freeze({x:.56,z:1.14}),yaw:(mouth?.turns ?? 0)*Math.PI/2}));
       portals.push(Object.freeze({
         id: `portal:${site.key}:entrance`,
         siteKey: site.key,

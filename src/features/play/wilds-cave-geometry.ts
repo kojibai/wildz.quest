@@ -1,26 +1,9 @@
+import { CAVE_WALL_RELIEF, type CaveExit } from "./wilds-cave-boundaries";
 import * as THREE from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 
 type Box = Readonly<{center:{x:number;y:number;z:number};halfExtents:{x:number;y:number;z:number}}>;
-/** Trace only exposed chamber edges; overlapping corridors remain open. */
-export function naturalWildsCaveWalls(floors:readonly Box[],ceilings:readonly Box[]):Box[] {
-  const walls:Box[]=[];
-  for(const floor of floors) {
-    const ceiling=ceilings.find(c=>Math.abs(c.center.x-floor.center.x)<.1&&Math.abs(c.center.z-floor.center.z)<.1);
-    const height=ceiling?ceiling.center.y-ceiling.halfExtents.y-floor.center.y:4;
-    for(const axis of ["x","z"] as const) for(const side of [-1,1]) {
-      const other=axis==="x"?"z":"x",count=Math.ceil(floor.halfExtents[other]*2);
-      const length=floor.halfExtents[other]*2/count;
-      for(let i=0;i<count;i++) {
-        const center={...floor.center,[axis]:floor.center[axis]+side*(floor.halfExtents[axis]+.06),[other]:floor.center[other]-floor.halfExtents[other]+(i+.5)*length};
-        if(floors.some(f=>f!==floor && Math.abs(f.center.y-floor.center.y)<1 && Math.abs(center.x-f.center.x)<f.halfExtents.x && Math.abs(center.z-f.center.z)<f.halfExtents.z))continue;
-        // Sink the wall foot below the grade where the neighbouring room slopes away.
-        walls.push({center:{...center,y:center.y+height/2-.6},halfExtents:{x:axis==="x"?.06:length/2,y:height/2+.6,z:axis==="z"?.06:length/2}});
-      }
-    }
-  }
-  return walls;
-}
+export { naturalWildsCaveWalls } from "./wilds-cave-boundaries";
 /** One draw per surface role, independent of tunnel length. Built only when source geometry changes. */
 export function createWildsCaveBatch(boxes:readonly Box[], role:"wall"|"floor"|"ceiling") {
   const unit = new THREE.BoxGeometry(1,1,1,1,role==="wall"?4:1,1).toNonIndexed();
@@ -40,7 +23,7 @@ export function createWildsCaveBatch(boxes:readonly Box[], role:"wall"|"floor"|"
       const nx=normals.getX(i),ny=normals.getY(i),nz=normals.getZ(i);
       if(role==="wall") {
         const band = source.getY(i)+.5;
-        const relief = Math.sin(y*3.7+x*2.1+z*1.3)*.085*Math.sin(band*Math.PI);
+        const relief = Math.sin(y*3.7+x*2.1+z*1.3)*CAVE_WALL_RELIEF*Math.sin(band*Math.PI);
         // Rock flares inward only overhead. Keep the path and camera clear.
         const overhang = Math.max(0,band-.66)*Math.max(0,box.halfExtents.y-2)*.7;
         x+=nx*(relief+overhang);z+=nz*(relief+overhang);
@@ -151,4 +134,61 @@ export function createCaveGroundGeometry(floor: import("./wilds-cave-floor").Cav
   geometry.setIndex(triangles);
   geometry.computeVertexNormals();
   return { geometry, origin };
+}
+
+/** Cut a rectangular rough opening. Keep the original face in the collision
+ * index so travel still goes through the admitted portal. */
+export function cutCaveExits(walls:readonly Box[], exits:readonly CaveExit[]) {
+  let result=walls;
+  for (const {center:p,axis,sign,width} of exits) {
+    const along=axis==="x"?"z":"x";
+    const next:Box[]=[];
+    for (const wall of result) {
+      const {center:c,halfExtents:h}=wall;
+      const lo=c[along]-h[along], hi=c[along]+h[along], top=c.y+h.y;
+      if (Math.abs(c[axis]+sign*h[axis]-p[axis])>.001 || lo>=p[along]+width || hi<=p[along]-width ||
+          top<=p.y || c.y-h.y>=p.y+2.36) {
+        next.push(wall);
+        continue;
+      }
+      function piece(a:number,b:number,base:number) {
+        if (b-a<.00001 || top<=base) return;
+        next.push({center:{...c,[along]:(a+b)/2,y:(top+base)/2},halfExtents:{...h,[along]:(b-a)/2,y:(top-base)/2}});
+      }
+      piece(lo,p[along]-width,c.y-h.y);
+      piece(Math.max(lo,p[along]-width),Math.min(hi,p[along]+width),p.y+2.36);
+      piece(p[along]+width,hi,c.y-h.y);
+    }
+    result=next;
+  }
+  return result;
+}
+
+/** A broken lintel, two jambs and an inclined stone floor lead out to
+ * reflected light. The reveal extends behind the wall, open at ground level. */
+export function createCaveExitGeometry(exit:CaveExit) {
+  const points:number[]=[], colors:number[]=[];
+  const profiles=[
+    [[-1.15,-.24],[-1.15,1.23],[-1.15,2.5],[-.45,2.5],[.49,2.5],[1.15,2.5],[1.15,1.08],[1.15,-.24]],
+    [[-.92,-.18],[-.82,1.06],[-.9,1.66],[-.43,2.21],[.24,2.24],[.71,1.87],[.96,.73],[.88,-.18]],
+    [[-.79,-.09],[-.72,1.1],[-.64,1.48],[-.5,1.88],[.08,1.97],[.58,1.74],[.79,.89],[.71,-.09]],
+    [[-.62,.22],[-.51,.92],[-.55,1.44],[-.22,1.73],[.1,1.75],[.48,1.62],[.61,.71],[.57,.22]]
+  ];
+  function vertex(row:number,i:number) {
+    const [x,y]=profiles[row]![i]!;
+    points.push(x!*exit.width,y!,[-.14,.08,-.46,-1.56][row]!);
+    const light= [.19,.24,.045,.34][row]!*(.72+.25*Math.sin(i*47));
+    if (exit.flooded) colors.push(light*(exit.flooded?.07:.7),light*.88,light);
+    else colors.push(light,light*.9,light*.76);
+  }
+  for (let row=1;row<profiles.length;row++) for(let i=0;i<8;i++) {
+    const j=(i+1)%8;
+    vertex(row-1,i); vertex(row,i); vertex(row,j);
+    vertex(row-1,i); vertex(row,j); vertex(row-1,j);
+  }
+  const mesh=new THREE.BufferGeometry();
+  mesh.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+  mesh.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  mesh.computeVertexNormals();
+  return mesh;
 }

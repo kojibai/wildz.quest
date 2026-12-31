@@ -4134,6 +4134,7 @@ function MountedCampaign({
         ...(foot ? {onFoot:true, padMs} : {}),
         crouched: lowCollision,
         siteRuntime,
+        walkThrough: !airborne && !jumpTravelDispatching.current && !sliding,
         siteMovementOutput: siteMovementOutputRef.current,
         siteDiscoveryOutput: siteDiscoveryOutputRef.current,
         structureSupports: livingStructureSupports,

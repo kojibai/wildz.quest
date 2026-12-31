@@ -2,7 +2,7 @@ import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { validateAdventureCondition, type AdventureCardCondition } from "./adventure/card-condition";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { wildsTerrainWaterSurface } from "./wilds-terrain-authority";
-import { wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { nearbyWildsSiteSolids, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import type { WildsCrewSegmentSampler } from "./wilds-crew-navigation";
 
@@ -38,17 +38,19 @@ export function deferredCrewSampler(prepare: () => WildsCrewSegmentSampler): Wil
 export function createWildsCrewPhysicalSampler(input: {
   runtime: WildsSiteRuntimeProjection; spaceId: string;
   obstacles: readonly WildsTerrainObstacle[];
-  originX: number; originZ: number;
+  originX: number; originZ: number; bodyScale?:number;
   /** Only accompanying Follow shares the player’s shallow-water wading policy. */
   allowAccompaniedWading?: boolean;
   /** Admitted party climbing capability; independent walkers default to false. */
   canClimb?: boolean;
 }): WildsCrewSegmentSampler {
-  const reach = 32, radius = WILDS_PLAYER_BODY_RADIUS, height = 1.55;
+  const reach=32;
+  const radius=input.bodyScale ? input.bodyScale*.58 : WILDS_PLAYER_BODY_RADIUS;
+  const height=input.bodyScale ? input.bodyScale*1.62 : 1.55;
   const climbSurfaces = new Set(input.canClimb ? input.runtime.physical.mountainFields.map(field => field.id) : []);
   if (input.canClimb) for (const landmark of input.runtime.physical.climbingLandmarks ?? []) climbSurfaces.add(landmark.ridge.id);
   const near = (x: number, z: number, extent: number) => Math.abs(x - input.originX) <= reach + extent && Math.abs(z - input.originZ) <= reach + extent;
-  const solids = input.runtime.physical.solids.filter(s => s.spaceId === input.spaceId && s.kind !== "mountain-envelope" && near(s.center.x, s.center.z, Math.max(s.halfExtents.x, s.halfExtents.z)));
+  const solids=nearbyWildsSiteSolids(input.runtime,input.spaceId,input.originX,input.originZ,reach+radius);
   const obstacles = input.spaceId === "wildz.space.outer.v1"
     ? input.obstacles.filter(o => o.material !== "soft" && near(o.position.x, o.position.z, o.radius)) : [];
   const overBudget = solids.length + obstacles.length > 4096;

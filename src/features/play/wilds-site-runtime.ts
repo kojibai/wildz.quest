@@ -1,3 +1,5 @@
+import { caveDirections } from "./wilds-cave-exterior";
+import { caveBoundaries, CAVE_WALL_RELIEF } from "./wilds-cave-boundaries";
 import { surfaceHeight, isCaveGround } from "./wilds-cave-floor";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT } from "./wilds-player-body";
@@ -85,9 +87,30 @@ export function prepareWildsSiteRuntime(physical: WildsDiscoveryPhysicalNeighbor
   indexes.set(runtime, buildIndex(physical)); cache.set(physical, runtime); runtimeBuilds += 1; return runtime;
 }
 function indexFor(runtime: WildsSiteRuntimeProjection) { const index = indexes.get(runtime); if (!index) throw new Error("wilds_site_runtime_not_prepared"); return index; }
+// Only index the active interior. Keep generated walls out of the carried
+// neighborhood, and reuse the existing solids for player excavations.
+const indexedCaves = new WeakMap<WildsSiteRuntimeProjection,Set<string>>();
+function solidIndex(runtime:WildsSiteRuntimeProjection, space:string) {
+  const index=indexFor(runtime).solids;
+  if (space===OUTER) return index;
+  let seen=indexedCaves.get(runtime);
+  if (!seen) indexedCaves.set(runtime,seen=new Set());
+  if (seen.has(space)) return index;
+  seen.add(space);
+  const room=caveBoundaries(runtime.physical,space);
+  if (room.portal && !room.dug) {
+    const siteKey=room.portal.siteKey;
+    room.spans.forEach(({center,halfExtents:h},i)=>{
+      const halfExtents={x:h.x+CAVE_WALL_RELIEF,y:h.y,z:h.z+CAVE_WALL_RELIEF};
+      add(index,{id:"cave-wall:"+space+":"+i,siteKey,spaceId:space,center,halfExtents},1);
+    });
+  }
+  return index;
+}
+
 /** Reuse the admitted spatial index when a moving actor enters a new neighborhood. */
 export function nearbyWildsSiteSolids(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, range: number) {
-  const index = indexFor(runtime).solids.get(spaceId);
+  const index = solidIndex(runtime,spaceId).get(spaceId);
   const result = new Set<WildsDiscoveryPhysicalNeighborhood["solids"][number]>();
   if (index) for (let i = Math.floor((x-range)/CELL); i <= Math.floor((x+range)/CELL); i++) {
     const column = index.get(i);
@@ -113,11 +136,22 @@ function surfaceAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
   }
   return support??nearest;
 }
+// A fallback elevation alone cannot establish a foothold outside the cave.
+export function caveHasFooting(runtime:WildsSiteRuntimeProjection, space:string, x:number, y:number, z:number) {
+  return !!surfaceAt(runtime,space,x,y,z);
+}
 function contains(value: Readonly<{ center: Point3; halfExtents: Point3 }>, x: number, y: number, z: number, margin = 0) { return Math.abs(x - value.center.x) <= value.halfExtents.x + margin && Math.abs(y - value.center.y) <= value.halfExtents.y && Math.abs(z - value.center.z) <= value.halfExtents.z + margin; }
 function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number,
   sx = x, sy = y, sz = z) {
-  for (const solid of at(indexFor(runtime).solids, spaceId, x, z)) {
+  let caveGap=Infinity;
+  const solids=at(solidIndex(runtime,spaceId),spaceId,x,z);
+  for (const solid of solids) {
     if (solid.kind === "mountain-envelope" || !contains(solid, x, y + .78, z, radius)) continue;
+    if (spaceId!==OUTER && solid.id.startsWith("cave-wall:")) {
+      const c=solid.center,h=solid.halfExtents;
+      caveGap=Math.min(caveGap,Math.max(Math.abs(x-c.x)-h.x,Math.abs(z-c.z)-h.z));
+      continue;
+    }
     // At a drop the destination is already on the lower floor, but the back
     // of the capsule can still overlap the slab it is leaving. Only release
     // outward motion from its top or further separation along the same face.
@@ -135,6 +169,16 @@ function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
       if (Math.abs(px) <= h.x + radius && Math.abs(pz) <= h.z + radius &&
         ((outsideX && Math.abs(px) > h.x && px * (x - sx) > 0) ||
          (outsideZ && Math.abs(pz) > h.z && pz * (z - sz) > 0))) continue;
+    }
+    return true;
+  }
+  // A saved corner may overlap several facets. Measure clearance from the
+  // entire rock face so a neighbouring facet cannot prevent backing out.
+  if (caveGap!==Infinity) {
+    for (const solid of solids) {
+      if (!solid.id.startsWith("cave-wall:") || !contains(solid,sx,sy+.78,sz,radius)) continue;
+      const c=solid.center,h=solid.halfExtents;
+      if (Math.max(Math.abs(sx-c.x)-h.x,Math.abs(sz-c.z)-h.z)<caveGap) return false;
     }
     return true;
   }
@@ -246,6 +290,10 @@ function visibleSupport(x: number, z: number, soil: number, floor: number,
 }
 
 export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback: number) {
+  if (spaceId!==OUTER) {
+    const floor=surfaceAt(runtime,spaceId,x,fallback,z);
+    if (floor) return surfaceHeight(runtime.physical,floor,x,z);
+  }
   const surfaces = at(indexFor(runtime).surfaces, spaceId, x, z);
   if (surfaces.length) {
     const grading = constructionGroundAt(runtime, spaceId, x, z, surfaces);
@@ -577,7 +625,7 @@ export function writeWildsSiteRuntimeAerialCollision(output: { obstacleTopY: num
     if (!Number.isFinite(output.ceilingY) || underside < output.ceilingY) { output.ceilingY = underside; output.blockerId = ceiling.id; }
     if (headY > underside + .000001) { output.protectedAirspace = true; output.blockerId = ceiling.id; }
   }
-  for (const solid of at(indexFor(runtime).solids, spaceId, x, z)) { if (solid.kind === "mountain-envelope" || Math.abs(x - solid.center.x) > solid.halfExtents.x + radius || Math.abs(z - solid.center.z) > solid.halfExtents.z + radius) continue; const min = solid.center.y - solid.halfExtents.y, max = solid.center.y + solid.halfExtents.y; if (footY <= max && headY >= min && (!Number.isFinite(output.obstacleTopY) || max > output.obstacleTopY)) { output.obstacleTopY = max; output.blockerId = solid.id; } }
+  for (const solid of at(solidIndex(runtime,spaceId), spaceId, x, z)) { if (solid.kind === "mountain-envelope" || Math.abs(x - solid.center.x) > solid.halfExtents.x + radius || Math.abs(z - solid.center.z) > solid.halfExtents.z + radius) continue; const min = solid.center.y - solid.halfExtents.y, max = solid.center.y + solid.halfExtents.y; if (footY <= max && headY >= min && (!Number.isFinite(output.obstacleTopY) || max > output.obstacleTopY)) { output.obstacleTopY = max; output.blockerId = solid.id; } }
   return output;
 }
 export function writeWildsSiteRuntimeEncounter(output: { siteKey: string | null; spaceId: string; layer: WildsDiscoveryPhysicalNeighborhood["encounterVolumes"][number]["layer"]; minY: number; maxY: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number) {
@@ -650,6 +698,17 @@ export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteK
       && !isBlocked(runtime, portal.toSpaceId, x,y,z,.38)
       && wildsSiteHeadroomIsClear(runtime,portal.toSpaceId,x,y,z,1.55,.38)) {
       return arrive(point(x,y,z));
+    }
+  }
+  if (surface.id.includes(":cell:")) {
+    const opening=caveBoundaries(runtime.physical,portal.toSpaceId).exits[0];
+    if (opening) {
+      const x=opening.center.x+(opening.axis==="x" ? opening.sign : 0);
+      const z=opening.center.z+(opening.axis==="z" ? opening.sign : 0);
+      const floor=surfaceAt(runtime,portal.toSpaceId,x,surface.center.y,z);
+      if (floor && !isBlocked(runtime,portal.toSpaceId,x,floor.center.y,z,WILDS_PLAYER_BODY_RADIUS)
+          && wildsSiteHeadroomIsClear(runtime,portal.toSpaceId,x,floor.center.y,z,WILDS_PLAYER_BODY_HEIGHT))
+        return Object.freeze({...arrive(point(x,floor.center.y,z)),surfaceId:floor.id});
     }
   }
   const {x, z} = portal.position;
@@ -859,6 +918,7 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
 export function writeWildsInteriorCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, player: Point3, targetY: number, allowLift = false) {
   if (spaceId === OUTER) return output;
   const index = indexFor(runtime);
+  const walls=solidIndex(runtime,spaceId);
   let anchorY = Math.max(.18, targetY);
   let roof = Infinity;
   for (const ceiling of at(index.ceilings, spaceId, player.x, player.z)) {
@@ -890,7 +950,7 @@ export function writeWildsInteriorCameraPosition(output: { x: number; y: number;
       if (y >= limit) { blocked = true; break; }
       if (allowLift) roof = Math.min(roof, limit - player.y);
     }
-    if (!blocked) for (const solid of at(index.solids, spaceId, x, z)) {
+    if (!blocked) for (const solid of at(walls, spaceId, x, z)) {
       if (Math.abs(x - solid.center.x) > solid.halfExtents.x + .18 || Math.abs(z - solid.center.z) > solid.halfExtents.z + .18) continue;
       if (Math.abs(y - solid.center.y) <= solid.halfExtents.y + .18) { blocked = true; break; }
       if (allowLift && solid.center.y > y) roof = Math.min(roof, solid.center.y - solid.halfExtents.y - .18 - player.y);
@@ -952,4 +1012,53 @@ export function writeWildsObstacleCameraPosition(output: { x: number; y: number;
   }
   if (hit < 1) { const t = Math.max(0, hit - .00001); output.x = target.x + dx * t; output.y = target.y + dy * t; output.z = target.z + dz * t; }
   return output;
+}
+
+/** Only cross the open face, never a nearby side wall. The cue radius is
+ * for manual interaction. Automatic travel needs an intentional step. */
+export function walkThroughCave(runtime:WildsSiteRuntimeProjection, before:WildsSiteSpaceState,
+  after:WildsSiteSpaceState, requested:{x:number;z:number}, discovered:string|null, swim:boolean, verticalY?:number) {
+  const a=before.position,b=after.position;
+  if (before.spaceId===OUTER) {
+    if (!discovered) return;
+    const portal=runtime.physical.portals.find(p=>p.siteKey===discovered);
+    if (!portal) return;
+    const mouth=portal.threshold ?? portal.position;
+    const [nx,nz]=caveDirections[portal.requiresSubmersion ? 1 : portal.turns ?? 0]!;
+    const oldDepth=(a.x-mouth.x)*nx+(a.z-mouth.z)*nz;
+    const depth=(b.x-mouth.x)*nx+(b.z-mouth.z)*nz;
+    // A moving animal can divert the player onto a jamb before they
+    // slide into the opening. Test the accepted step inside the throat.
+    if (oldDepth<=.001 || depth>=oldDepth || depth>.23 || depth<-.6 ||
+        Math.abs((b.x-mouth.x)*nz-(b.z-mouth.z)*nx)>.52) return;
+    if (portal.requiresSubmersion && (!swim || !Number.isFinite(verticalY))) return;
+    const next=enterWildsSiteRuntime(runtime,discovered,portal.requiresSubmersion ? {...b,y:verticalY!} : b);
+    if (!next || (next.flooded && !swim)) return;
+    // A walking arrival starts just inside the opening. Preserve the
+    // admitted landing for flooded rooms, built-over lips and tight digs.
+    if (!next.flooded && !portal.requiresSubmersion) {
+      const door=caveBoundaries(runtime.physical,next.spaceId).exits[0];
+      if (door) {
+        const x=door.center.x+(door.axis==="x"?door.sign*3:0);
+        const z=door.center.z+(door.axis==="z"?door.sign*3:0);
+        const floor=surfaceAt(runtime,next.spaceId,x,door.center.y,z);
+        if (floor && isCaveGround(floor) && Math.hypot(x-portal.position.x,z-portal.position.z)<=WILDS_SITE_PORTAL_INTERACTION_RADIUS) {
+          const y=surfaceHeight(runtime.physical,floor,x,z);
+          if (!isBlocked(runtime,next.spaceId,x,y,z,WILDS_PLAYER_BODY_RADIUS)
+              && wildsSiteHeadroomIsClear(runtime,next.spaceId,x,y,z,WILDS_PLAYER_BODY_HEIGHT,WILDS_PLAYER_BODY_RADIUS))
+            return Object.freeze({...next,position:point(x,y,z),surfaceId:floor.id});
+        }
+      }
+    }
+    return next;
+  }
+  if (!before.siteKey) return;
+  for (const {center,axis,sign,width} of caveBoundaries(runtime.physical,before.spaceId).exits) {
+    const along=axis==="x" ? "z" : "x";
+    const depth=(b[axis]-center[axis])*sign;
+    if (depth<0 || depth>1.12 || Math.abs(b[along]-center[along])>Math.max(.14,width-.37) ||
+        Math.abs(b.y-center.y)>1.25 || (requested[axis]-a[axis])*sign>=-.00001 ||
+        (requested[axis]-center[axis])*sign>.55) continue;
+    return exitWildsSiteRuntime(runtime,after,before.siteKey) ?? undefined;
+  }
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { caveBoundaries } from "./wilds-cave-boundaries";
+import { caveDirections } from "./wilds-cave-exterior";
 import { advanceWildsTurnStep, wildsFirstPersonBodyYaw, wildsNeckOffset, type WildsPlayerEyePose } from "./wilds-player-view";
 import {callMotion,type CallPose} from "./call-pose";
 import { CallHandset } from "./CallHandset";
@@ -340,6 +342,7 @@ export function WildsExplorer({
   sceneFloorY = 0,
   remote = false,
   atCounter = false,
+  passageSpace, passageRuntime,
   opensInWater = false,
   detailed = !remote,
   remoteTravel,
@@ -372,6 +375,8 @@ export function WildsExplorer({
   sceneFloorY?: number;
   remote?: boolean;
   atCounter?: boolean;
+  passageSpace?: string;
+  passageRuntime?:import("./wilds-site-runtime").WildsSiteRuntimeProjection;
   opensInWater?: boolean;
   detailed?: boolean;
   remoteTravel?: MutableRefObject<{moving:boolean; phase?: number}>;
@@ -512,6 +517,7 @@ export function WildsExplorer({
   const customWingTime = useRef(0);
   const flightWings = aerialStateRef && !remote ? look?.wings : undefined;
   const previousPosition = useRef(worldPosition);
+  const previousSpace=useRef(passageSpace);
   const movingUntil = useRef(0);
   const groundGait = useMemo(createWildsExplorerGait, []);
   const support = useMemo(createWildsStance, []);
@@ -532,6 +538,23 @@ export function WildsExplorer({
   const sleepContact = useRef<{ pose: WildsBedSleepPose; height: number } | null>(null);
 
   useLayoutEffect(() => {
+    // The two spaces have separate coordinates. A crossing is not a long
+    // stride backwards through the chamber or an impulse on the torso.
+    if (passageRuntime && passageSpace && previousSpace.current!==passageSpace) {
+      const entering=passageSpace!=="wildz.space.outer.v1";
+      const room=caveBoundaries(passageRuntime.physical,entering ? passageSpace : previousSpace.current!);
+      const door=room.exits[0];
+      if (door && room.portal && !firstPerson) {
+        const [x,z]=entering ? [door.axis==="x"?door.sign:0,door.axis==="z"?door.sign:0]
+          : caveDirections[room.portal.requiresSubmersion ? 1 : room.portal.turns ?? 0]!;
+        facing.current=Math.atan2(-x,-z);
+        if (facingRef) facingRef.current=facing.current;
+      }
+      previousSpace.current=passageSpace;
+      previousPosition.current=worldPosition;
+      bodyLoad.current.turn=0;
+      return;
+    }
     const dx = worldPosition.x - previousPosition.current.x;
     const dz = worldPosition.z - previousPosition.current.z;
     const distance = Math.hypot(dx, dz);
@@ -568,7 +591,7 @@ export function WildsExplorer({
       if (facingRef) facingRef.current = facing.current;
     }
     previousPosition.current = worldPosition;
-  }, [worldPosition, facingRef, groundGait, remote, running, firstPerson, eyePoseRef, aerialStateRef, presenceMotion]);
+  }, [passageRuntime,passageSpace,worldPosition, facingRef, groundGait, remote, running, firstPerson, eyePoseRef, aerialStateRef, presenceMotion]);
 
   useFrame(({ scene }, delta) => {
     if (!root.current) return;
