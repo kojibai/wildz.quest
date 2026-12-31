@@ -30,13 +30,20 @@ export function useWildsCelestialKey(expression: KaiWorldExpression) {
       expression.celestial.moon.elevation * 9,
       Math.sin(expression.celestial.moon.azimuth) * 8
     ).normalize();
-    const position = sun.lerp(moon, expression.night.amount).normalize();
+    // The sky disc follows a body, never the interpolated light between them.
+    const daylight = sun.y >= 0;
+    const body = daylight ? sun : moon;
+    const disc = new THREE.Vector4(body.x, body.y, body.z, daylight ? 1 : expression.night.amount);
+    // Twilight glow comes from the horizon, never through the ground.
+    if (!daylight) sun.setY(0).normalize().lerp(moon, expression.night.amount).normalize();
+    const position = sun;
     const color = new THREE.Color(expression.sun.color)
       .lerp(new THREE.Color(expression.celestial.moon.color), expression.night.amount);
     return {
       color: color.getStyle(),
       glow: color.multiplyScalar(1 - expression.night.amount * .86),
       direction: position,
+      disc,
       intensity: THREE.MathUtils.lerp(expression.sun.intensity, expression.celestial.moon.intensity, expression.night.amount),
       position: position.clone().multiplyScalar(9).toArray() as [number, number, number]
     };
@@ -172,7 +179,7 @@ export function WildsAtmosphere({
         <pointLight color="#9edfd4" position={[0,.28,0]} distance={5} intensity={caveLight ? .48 : 0} />
       </>}
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
-      {!interior && <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />}
+      {!interior && expression.sun.elevation > 0 && <SunShafts direction={celestialKey.direction} room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />}
       {(!interior || retainSky) && <PollenDrift dust={dust} floorY={floorY} player={player} interior={interior} room={room} submerged={submerged}
         sun={celestialKey.direction} daylight={1 - expression.night.amount}
         count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />}
@@ -181,7 +188,8 @@ export function WildsAtmosphere({
   );
 }
 
-function SunShafts({ room, strength, color }: { room?: React.RefObject<number>; strength: number; color: string }) {
+function SunShafts({ direction, room, strength, color }: { direction: THREE.Vector3; room?: React.RefObject<number>; strength: number; color: string }) {
+  const rotation = useMemo(() => new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP, direction), [direction]);
   const shaftsMaterial = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(({ scene }) => {
     if (shaftsMaterial.current) shaftsMaterial.current.opacity = strength * (1 - (room?.current ?? 0)) * (1 - .72 * (wildsFieldForScene(scene)?.rain ?? 0));
@@ -216,7 +224,7 @@ function SunShafts({ room, strength, color }: { room?: React.RefObject<number>; 
   }, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh name="sun-shafts" geometry={geometry} position={[0, 2.8, -1.2]} rotation={[0, 0, -.22]}>
+    <mesh name="sun-shafts" geometry={geometry} position={[0, 2.8, -1.2]} quaternion={rotation}>
       <meshBasicMaterial ref={shaftsMaterial} blending={THREE.AdditiveBlending} color={color} depthWrite={false}
         opacity={strength} side={THREE.DoubleSide} forceSinglePass transparent vertexColors />
     </mesh>

@@ -47,6 +47,7 @@ import { createWildsResourcePlacementProjector } from "./wilds-resource-placemen
 import { projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion, type WildsActiveWorkSource, type WildsResourceBodyProjection } from "@/features/play/wilds-work-presentation";
 import { projectWildsOverlooks, type WildsOverlookId } from "@/features/play/wilds-overlooks";
 import { WildsWorldArt } from "@/features/play/WildsWorldArt";
+import type { KaiWorldExpression } from "./kai-moment-expression";
 import { WildsDiscoverySites } from "@/features/play/WildsDiscoverySites";
 import type { WildsMonumentLightState } from './wilds-monument-geometry';
 import { WildsClimbingLandmarks } from "./WildsClimbingLandmarks";
@@ -235,7 +236,7 @@ export function WildsEnvironment({
   monumentLightState,
   constructionTerrainPads = EMPTY_VALUES,
   activeWorkSource,
-  kaiUPulse,
+  kaiUPulse, sky,
   player,
   missionProgress,
   worldMastery,
@@ -253,6 +254,7 @@ export function WildsEnvironment({
   monumentLightState?: WildsMonumentLightState | null;
   activeWorkSource?: WildsActiveWorkSource | null;
   kaiUPulse: number;
+  sky: KaiWorldExpression["sky"];
   player: PlayState["player"];
   missionProgress: number;
   worldMastery: number;
@@ -329,7 +331,7 @@ export function WildsEnvironment({
         </> : null}
       </group>
       <group name="world-layer-mid">
-        <WildsDiscoverySites kaiUPulse={kaiUPulse} trees={trees} lightState={monumentLightState} elevation={terrainElevation} onPortal={onSitePortal} player={player} runtime={siteRuntime} space={siteSpace} qualityTier={qualityProfile.tier} reducedMotion={qualityProfile.reducedMotion} />
+        <WildsDiscoverySites sky={sky} trees={trees} lightState={monumentLightState} elevation={terrainElevation} onPortal={onSitePortal} player={player} runtime={siteRuntime} space={siteSpace} qualityTier={qualityProfile.tier} reducedMotion={qualityProfile.reducedMotion} />
         {outer && siteRuntime.physical.climbingLandmarks?.length ? <WildsClimbingLandmarks landmarks={siteRuntime.physical.climbingLandmarks} player={player} elevation={terrainElevation} /> : null}
         {outer && siteRuntime.physical.buildingShowcases?.length ? <WildsBuildingShowcases buildings={siteRuntime.physical.buildingShowcases}
           player={player} elevation={terrainElevation} /> : null}

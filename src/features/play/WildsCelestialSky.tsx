@@ -25,6 +25,7 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uMist;
 uniform vec3 uLight;
+uniform vec4 uDisc;
 uniform vec3 uGlow;
 uniform vec2 uDrift;
 uniform float uNight;
@@ -48,7 +49,9 @@ void main() {
   if (ray.y > 0.) {
     float alignLight = max(0., dot(ray, uLight));
     float halo = pow(alignLight, 13.);
-    sky += uGlow * (.27 * halo + .48 * pow(alignLight, 155.) + 2.4 * smoothstep(.99942, .99976, alignLight));
+    float disc = uDisc.w * smoothstep(.99942, .99976, dot(ray, uDisc.xyz));
+    sky += uGlow * (.27 * halo + .48 * pow(alignLight, 155.) + 2.4 * disc);
+    visibility = max(visibility, disc);
     vec2 p = ray.xz * (2.4 / (ray.y + .18)) - uDrift;
     float density = cloudLayer(p) * .6 + cloudLayer(p * 2.37 + 8.4) * .28 + cloudLayer(p * 5.1) * .12;
     float cover = smoothstep(.46, .74, density) * smoothstep(.005, .11, ray.y);
@@ -166,6 +169,7 @@ export function WildsCelestialSky({
     uDrift: { value: drift },
     uNight: { value: expression.night.amount },
     uLight: { value: celestialKey.direction },
+    uDisc: { value: celestialKey.disc },
     uGlow: { value: celestialKey.glow }
   }), [celestialKey, drift, mist, expression]);
   const cloudUniforms = useMemo(() => ({

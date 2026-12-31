@@ -86,3 +86,69 @@ test("Dream becomes a genuinely dark star-lit night before a short predawn", () 
   assert.ok(predawn.night.starOpacity < deepNight.night.starOpacity);
   assert.ok(predawn.sky.luminance > deepNight.sky.luminance);
 });
+
+test("Kai sunrise crosses the horizon at the exact micro-pulse for every altitude",async()=>{
+  const {deriveKaiKlokMomentFromUPulse,KAI_N_DAY_MICRO}=await import("../src/features/play/kai-klok-moment");
+  const {readFileSync}=await import("node:fs");
+  const {Matrix4,Vector3,Matrix3}=await import("three");
+  const day = Number(KAI_N_DAY_MICRO);
+  const sunAt=(uPulse:number)=>projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({uPulse,authority:"world"})).sun;
+  for(const boundary of [day,day*5,day*100]) {
+    assert.ok(sunAt(boundary-1).elevation<0);
+    assert.equal(sunAt(boundary).elevation,0);
+    assert.ok(sunAt(boundary+1).elevation>0);
+  }
+  const rise=sunAt(0), noon=sunAt(Math.round(day/3)), set=sunAt(Math.round(2*day/3));
+  assert.ok(Math.abs(set.azimuth-rise.azimuth-Math.PI)<1e-8);
+  assert.ok(noon.elevation>.91);
+  const ray=new Vector3(Math.cos(rise.azimuth)*8,rise.elevation*9,Math.sin(rise.azimuth)*8).normalize();
+  for (const height of [-100,0,1.85,10000]) {
+    const view = new Matrix4().makeTranslation(0,-height,0);
+    assert.equal(ray.clone().applyMatrix3(new Matrix3().setFromMatrix4(view)).y,0);
+  }
+  const sky=readFileSync("src/features/play/WildsCelestialSky.tsx","utf8");
+  assert.match(sky,/mat3\(viewMatrix\) \* position/);
+  assert.match(sky,/dot\(ray, uDisc\.xyz\)/);
+});
+
+test("the sky, outdoor shadow light and beams share one seasonal Kai bearing", async () => {
+  const { deriveKaiKlokMomentFromUPulse, KAI_N_DAY_MICRO, KAI_DAYS_PER_YEAR } = await import("../src/features/play/kai-klok-moment");
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const { Vector3 } = await import("three");
+  const path = "src/features/play/WildsAtmosphere.tsx";
+  const key = mountFrameComponent(path, ["useWildsCelestialKey"]);
+  const shafts = mountFrameComponent(path, ["SunShafts"]);
+  const day = Number(KAI_N_DAY_MICRO);
+  const at = (uPulse: number) => key.render(projectKaiWorldExpression(
+    deriveKaiKlokMomentFromUPulse({ uPulse, authority: "world" })
+  ));
+  const noon = (d: number) => at(d * day + Math.round(day / 3)).direction.y;
+  try {
+    for (let d = 0; d < KAI_DAYS_PER_YEAR; d++) {
+      const start = d * day;
+      const dawn = at(start);
+      assert.equal(dawn.direction.y, 0);
+      assert.equal(dawn.disc.w, 1);
+      assert.ok(at(start + 1).direction.y > 0);
+      const morning = at(start + Math.round(day / 6));
+      const afternoon = at(start + Math.round(day / 2));
+      assert.ok(morning.direction.z < 0 && afternoon.direction.z > 0);
+      assert.ok(noon(d) > Math.max(morning.direction.y, afternoon.direction.y));
+      for (const light of [dawn, morning, afternoon]) {
+        const ray = new Vector3().fromArray(light.position).normalize();
+        assert.ok(ray.distanceTo(new Vector3().copy(light.disc)) < 1e-12);
+        const beam = shafts.render({ direction: light.direction, strength: 1, color: "#fff" });
+        assert.ok(ray.distanceTo(new Vector3(0,1,0).applyQuaternion(beam.props.quaternion)) < 1e-12);
+      }
+      assert.ok(at(start + day - 1).direction.distanceTo(at(start + day).direction) < 1e-8);
+    }
+    const quarter = KAI_DAYS_PER_YEAR / 4;
+    assert.ok(noon(quarter) > noon(0) && noon(0) > noon(3 * quarter));
+    assert.equal(noon(0), noon(2 * quarter));
+    assert.equal(noon(0), noon(KAI_DAYS_PER_YEAR));
+    assert.ok(at(quarter * day).direction.x < 0 && at(3 * quarter * day).direction.x > 0);
+  } finally {
+    shafts.unmount();
+    key.unmount();
+  }
+});

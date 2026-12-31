@@ -5866,6 +5866,7 @@ function MountedCampaign({
               siteSpace={state.siteSpace}
               worldMode={settlementWorldMode}
               kaiMoment={!networkEnabled && fixtureDaylight ? fixtureDaylight : kaiMoment}
+              worldExpression={!networkEnabled && fixtureDaylight ? undefined : kaiExpression}
               groveGrip={groveGrip} trailLight={trailLight}
               visualSettings={visualSettings}
               supportCards={trailSupportCards}

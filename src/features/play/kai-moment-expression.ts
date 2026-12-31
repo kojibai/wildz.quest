@@ -1,4 +1,4 @@
-import type { KaiKlokMoment } from "./kai-klok-moment";
+import { KAI_DAYS_PER_MONTH, KAI_DAYS_PER_YEAR, type KaiKlokMoment } from "./kai-klok-moment";
 
 export type KaiDayPhase = "sunrise" | "morning" | "midday" | "afternoon" | "twilight" | "night";
 
@@ -34,7 +34,7 @@ export function kaiTransition(previous: KaiWorldExpression["transitionKey"] | nu
 
 const PHASES = ["sunrise", "morning", "midday", "afternoon", "twilight", "night"] as const;
 const TARGETS = [
-  { elevation: 0.03, intensity: 0.72, luminance: 0.62, fog: 0.026, hemisphere: 0.64, fill: 0.44, rim: 0.2, shadow: 0.42, particles: 0.34, sun: "#ffd0a2", zenith: "#426b8a", horizon: "#f1a47e" },
+  { elevation: 0, intensity: 0.72, luminance: 0.62, fog: 0.026, hemisphere: 0.64, fill: 0.44, rim: 0.2, shadow: 0.42, particles: 0.34, sun: "#ffd0a2", zenith: "#426b8a", horizon: "#f1a47e" },
   { elevation: 0.48, intensity: 0.96, luminance: 0.84, fog: 0.018, hemisphere: 0.86, fill: 0.62, rim: 0.16, shadow: 0.58, particles: 0.22, sun: "#fff1c7", zenith: "#6db7d2", horizon: "#b9e5ea" },
   { elevation: 0.92, intensity: 1.12, luminance: 1, fog: 0.014, hemisphere: 1, fill: 0.72, rim: 0.14, shadow: 0.68, particles: 0.16, sun: "#fff8df", zenith: "#75bdd7", horizon: "#c4ebf4" },
   { elevation: 0.5, intensity: 0.91, luminance: 0.82, fog: 0.019, hemisphere: 0.82, fill: 0.57, rim: 0.18, shadow: 0.56, particles: 0.24, sun: "#ffe0ae", zenith: "#789eb7", horizon: "#e7c89d" },
@@ -60,6 +60,19 @@ export function projectKaiWorldExpression(moment: KaiKlokMoment): KaiWorldExpres
   // cent of the Kai day is predawn, ending at the 00:00:00 sunrise boundary.
   const predawn = moment.arkIndex === 5 ? smoothRange(0.96, 1, moment.dayProgress) : 0;
   const progress = moment.arkIndex === 5 ? predawn : smooth(moment.arkProgress);
+  // Keep Ignite and Purify fixed. The annual tilt widens the summer arc
+  // and narrows the winter arc, crossing neutral at spring and autumn.
+  const phase = moment.dayProgress;
+  const day = (moment.month - 1) * KAI_DAYS_PER_MONTH + moment.day - 1;
+  const daylight = phase < 4 / 6;
+  const progressOfArc = daylight ? phase * 1.5 : (phase - 4 / 6) * 3;
+  const arc = Math.PI * progressOfArc;
+  // Advance to tomorrow's tilt below the horizon so the peak stays at beat 12.
+  const tilt = Math.sin((day + (daylight ? 0 : progressOfArc)) * (2 * Math.PI / KAI_DAYS_PER_YEAR));
+  const height = daylight ? TARGETS[2].elevation + .08 * tilt : TARGETS[5].elevation;
+  const elevation = phase === 4 / 6 ? 0 : Math.sin(arc) * height;
+  const bearing = arc + (daylight ? 0 : Math.PI);
+  const azimuth = bearing - Math.PI / 2 - Math.cos(bearing) * tilt * (Math.PI / 15);
   const nightRise = smoothRange(4 / 6, 5 / 6, moment.dayProgress);
   const nightAmount = clamp01(nightRise * (1 - predawn));
   const dayKey = `${moment.year}:${moment.month}:${moment.day}`;
@@ -72,8 +85,8 @@ export function projectKaiWorldExpression(moment: KaiKlokMoment): KaiWorldExpres
     arkProgress: moment.arkProgress,
     atmosphericInfluence: Math.min(0.18, 0.08 + current.particles * 0.08),
     sun: {
-      azimuth: moment.dayProgress * Math.PI * 2 - Math.PI / 2,
-      elevation: lerp(current.elevation, next.elevation, progress),
+      azimuth,
+      elevation,
       intensity: lerp(current.intensity, next.intensity, progress),
       color: mixHex(current.sun, next.sun, progress)
     },

@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV, weatherWildsStone } from "./wilds-rock-material";
 import { caveVista, vistaMaterial } from "./wilds-cave-vista";
-import { projectKaiWorldExpression } from "./kai-moment-expression";
+import { projectKaiWorldExpression, type KaiWorldExpression } from "./kai-moment-expression";
 import { deriveKaiKlokMomentFromUPulse } from "./kai-klok-moment";
 import { caveFloor, isCaveGround, type CaveFloor } from "./wilds-cave-floor";
 import { createCaveGroundGeometry, createWildsCaveMouth, createWildsCaveBatch, cutCaveExits, createCaveExitGeometry } from "./wilds-cave-geometry";
@@ -43,8 +43,8 @@ function mountainMaterials(texture: THREE.Texture) {
 
 type DiscoveryMaterials = ReturnType<typeof mountainMaterials> & Readonly<{ stone: THREE.MeshStandardMaterial; bronze: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial; alignedLight: THREE.MeshStandardMaterial; water: THREE.MeshStandardMaterial }>;
 
-export const WildsDiscoverySites = memo(function WildsDiscoverySites({ kaiUPulse, trees, runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
-  kaiUPulse?:number;
+export const WildsDiscoverySites = memo(function WildsDiscoverySites({ sky, trees, runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
+  sky?: KaiWorldExpression["sky"];
   trees?:readonly {x:number;z:number;scale:number}[];
   runtime: WildsSiteRuntimeProjection;
   player: PlayState["player"];
@@ -114,7 +114,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ kaiUPulse
       {interiorGeometry.exits.map((exit,i)=><group key={i}
         position={[exit.center.x-player.x,exit.center.y-elevation,exit.center.z-player.z]}
         rotation={[0,exit.axis==="x" ? exit.sign*Math.PI/2 : exit.sign===1 ? 0 : Math.PI,0]}>
-        {lower && <RockPassage exit={exit} runtime={runtime} portal={lower} upper={i===1} trees={trees} kaiUPulse={kaiUPulse}/>}
+        {lower && <RockPassage exit={exit} runtime={runtime} portal={lower} upper={i===1} trees={trees} sky={sky}/>}
       </group>)}
       {lower && crossing ? <FernveilPassageAction label={nearUpper ? 'Emerge on the cliff' : nearLower ? 'Return outside' : 'Leave cave'} onActivate={() => onPortal(lower.siteKey, 'exit')} />
         : lower ? <FernveilPassageAction leaving label="Leave cave" onActivate={() => onPortal(lower.siteKey, "exit")} /> : null}
@@ -325,15 +325,15 @@ const CaveMouth = memo(function CaveMouth({siteKey,near}:{siteKey:string;near:bo
 });
 
 const noTrees:never[]=[];
-const RockPassage = memo(function RockPassage({exit,runtime,portal,upper,trees=noTrees,kaiUPulse=0}:{
+const RockPassage = memo(function RockPassage({exit,runtime,portal,upper,trees=noTrees,sky:worldSky}:{
   exit:CaveExit;runtime:WildsSiteRuntimeProjection;portal:WildsSiteRuntimeProjection["physical"]["portals"][number];
-  upper:boolean;trees?:readonly {x:number;z:number;scale:number}[];kaiUPulse?:number;
+  upper:boolean;trees?:readonly {x:number;z:number;scale:number}[];sky?: KaiWorldExpression["sky"];
 }) {
   const texture=useWildsRockTexture();
   const geometry=useMemo(()=>applyWildsRockUV(createCaveExitGeometry(exit)),[exit]);
   const vista=useMemo(()=>caveVista(runtime,portal,exit,upper,trees),[runtime,portal,exit,upper,trees]);
   const material=useMemo(()=>vistaMaterial(exit),[exit]);
-  const sky=useMemo(()=>projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({uPulse:kaiUPulse,authority:"world"})).sky,[kaiUPulse]);
+  const sky=useMemo(() => worldSky ?? projectKaiWorldExpression(deriveKaiKlokMomentFromUPulse({uPulse:0,authority:"world"})).sky, [worldSky]);
   const light=exit.flooded ? "#60c9de" : sky.horizon;
   useEffect(()=>{
     material.uniforms.sky!.value.set(light);

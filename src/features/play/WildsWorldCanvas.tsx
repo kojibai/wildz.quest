@@ -133,7 +133,7 @@ import { WildsStewardEnvironment } from "@/features/play/WildsStewardEnvironment
 import type { WildsResourceSource } from "@/features/play/wilds-resource-authority";
 import type { PortableCardAsset } from "@/features/play/portable-card";
 import { KAI_PULSE_DURATION_MS, type KaiKlokMoment } from "@/features/play/kai-klok-moment";
-import { projectKaiWorldExpression } from "@/features/play/kai-moment-expression";
+import { projectKaiWorldExpression, type KaiWorldExpression } from "@/features/play/kai-moment-expression";
 import { createSparkleUniforms, sparkleVertex, sparkleFragment, seedLight } from "./wilds-snow";
 import { wildsSkyMist } from "./wilds-cloud-light";
 import { WildsKaiAtmosphereGeometry } from "@/features/play/WildsKaiAtmosphereGeometry";
@@ -276,7 +276,7 @@ export function WildsWorldCanvas({
   siteSpace,
   onSitePortal,
   worldMode,
-  kaiMoment,
+  kaiMoment, worldExpression,
   groveGrip, trailLight,
   visualSettings = DEFAULT_WILDS_VISUAL_SETTINGS,
   supportCards = [],
@@ -362,6 +362,7 @@ export function WildsWorldCanvas({
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
   worldMode: WildsSettlementWorldMode;
   kaiMoment: KaiKlokMoment;
+  worldExpression?: KaiWorldExpression;
   groveGrip?: boolean;
   trailLight?: TrailLight;
   visualSettings?: Partial<WildsVisualSettings>;
@@ -411,7 +412,7 @@ export function WildsWorldCanvas({
   const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
   const groves = useNearbyWildsGroves(livingWorld, state.player);
   const scene = <WildsScene activeAsset={activeAsset} activeAppearance={activeAppearance} groves={groves}
-    underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} />;
+    underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationEditing={creationEditing} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} worldExpression={worldExpression} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} />;
   const created = useRef({ state, qualityProfile, onWorldInitialized });
   const content = (
     <FieldContext.Provider value={field && { ...field, session, dive }}>
@@ -629,7 +630,7 @@ function WildsScene({
   siteSpace,
   onSitePortal,
   worldMode,
-  kaiMoment,
+  kaiMoment, worldExpression,
   groveGrip, trailLight,
   visualSettings,
   supportCards,
@@ -714,6 +715,7 @@ function WildsScene({
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
   worldMode: WildsSettlementWorldMode;
   kaiMoment: KaiKlokMoment;
+  worldExpression?: KaiWorldExpression;
   groveGrip?: boolean;
   trailLight?: TrailLight;
   visualSettings: Partial<WildsVisualSettings>;
@@ -748,7 +750,7 @@ function WildsScene({
 }) {
   const {onCall,destination} = useContext(FieldContext) ?? {};
   const world = projectWorldProgression(state.worldMastery);
-  const kaiExpression = useMemo(() => projectKaiWorldExpression(kaiMoment), [kaiMoment]);
+  const kaiExpression = useMemo(() => worldExpression ?? projectKaiWorldExpression(kaiMoment), [worldExpression, kaiMoment]);
   const celestialKey = useWildsCelestialKey(kaiExpression);
   const lens = useRef<THREE.Mesh>(null);
   const torch = useRef<THREE.Group>(null);
@@ -1027,7 +1029,7 @@ function WildsScene({
         <SceneryCenter.Consumer>{sceneryCenter => <SearchableTerrain sceneryCenter={sceneryCenter}
           constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState}
           activeWorkSource={activeWorkSource}
-          kaiUPulse={kaiMoment.uPulse}
+          kaiUPulse={kaiMoment.uPulse} sky={kaiExpression.sky}
           enabled={searchEnabled}
           missionProgress={state.missionProgress}
           onSearchPoint={onSearchPoint}
@@ -2889,7 +2891,7 @@ function SearchableTerrain({
   monumentLightState,
   constructionTerrainPads,
   activeWorkSource,
-  kaiUPulse,
+  kaiUPulse, sky,
   player,
   enabled,
   missionProgress,
@@ -2909,6 +2911,7 @@ function SearchableTerrain({
   monumentLightState?:MonumentLightState;
   activeWorkSource?: WildsActiveWorkSource | null;
   kaiUPulse: number;
+  sky: KaiWorldExpression["sky"];
   player: PlayState["player"];
   enabled: boolean;
   missionProgress: number;
@@ -2937,7 +2940,7 @@ function SearchableTerrain({
         ));
       }}
     >
-      <StreamedTerrain sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />
+      <StreamedTerrain sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} sky={sky} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />
     </group>
   );
 }
@@ -2947,7 +2950,7 @@ function StreamedTerrain({
   monumentLightState,
   constructionTerrainPads,
   activeWorkSource,
-  kaiUPulse,
+  kaiUPulse, sky,
   missionProgress,
   player,
   qualityProfile,
@@ -2965,6 +2968,7 @@ function StreamedTerrain({
   monumentLightState?:MonumentLightState;
   activeWorkSource?: WildsActiveWorkSource | null;
   kaiUPulse: number;
+  sky: KaiWorldExpression["sky"];
   missionProgress: number;
   player: PlayState["player"];
   qualityProfile: WildsQualityProfile;
@@ -2977,7 +2981,7 @@ function StreamedTerrain({
   siteSpace: WildsSiteSpaceState;
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
 }) {
-  return <WildsEnvironment sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />;
+  return <WildsEnvironment sceneryCenter={sceneryCenter} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} activeWorkSource={activeWorkSource} kaiUPulse={kaiUPulse} sky={sky} missionProgress={missionProgress} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} worldMastery={worldMastery} livingWorld={livingWorld} worldMode={worldMode} onSelectOverlook={onSelectOverlook} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} />;
 }
 
 function Creature({
