@@ -129,10 +129,15 @@ const openingTerrain = new WeakMap<WildsCreationSourceRecord, {
 }>();
 
 export function projectOpeningConstructionTerrain(world: WildsWorldProjection, origin?: WorldPoint["origin"]) {
-  const pads = projectWildsConstructionTerrain(world, origin);
   const rows = Object.values(world.creations ?? {});
-  if (!rows.length || Object.keys(world.applicationSourceCustody ?? {}).length) return pads;
+  if (!rows.length || Object.keys(world.applicationSourceCustody ?? {}).length)
+    return projectWildsConstructionTerrain(world, origin);
   const inputs = retainedTerrainInputs(world);
+  // Repeated owner projections need the same ground as the first pose.
+  // A different frame, mutable input or changed custody must project anew.
+  const previous = inputs && openingTerrain.get(rows[0]);
+  if (previous && previous.inputs===inputs && sameOrigin(origin,previous.origin)) return previous.pads;
+  const pads = projectWildsConstructionTerrain(world, origin);
   if (inputs && rows.every(row => [row, ...row.history ?? []].every(record =>
     record.command.workerSources.every(worker => !worker.custody)))) {
     openingTerrain.set(rows[0], { inputs, origin: origin && { ...origin }, pads });

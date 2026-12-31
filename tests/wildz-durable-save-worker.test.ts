@@ -301,3 +301,33 @@ test("durable movement carries only the changed activity tail and never splices 
   const recovered=await loadWildzRestoredOwnerState({database:createWildzContinuityDatabase({factory}),session});
   assert.deepEqual(recovered?.playState.actionHistory,next);
 });
+
+test("warm worker omits exact normalized player fields but never aliases a stale or edited field",async()=>{
+  const {normalizeWildsRuntimePlayState} = await import("../src/features/play/game-state");
+  const state = normalizeWildsRuntimePlayState(initial(),session.actorId);
+  const fake = fakeWorker();
+  const saver = createWildzDurablePlayStateSaver({createWorker:()=>fake.worker});
+  const process = createWildzDurableSaveProcessor(createMemoryWildzContinuityDatabase());
+  const save = (playState:PlayState)=>saver.save({session,playState},async()=>assert.fail());
+  const first = save(state);
+  fake.reply(await process(fake.messages[0]!));
+  await first;
+  const second = save({...state,player:{x:1,z:0}});
+  const request = fake.messages[1]!;
+  assert.ok(request.fieldReuse?.fields.includes("livingProgress"));
+  assert.ok(request.fieldReuse?.fields.includes("pendingTravelGrowthEvents"));
+  assert.equal(Object.hasOwn(request.input.playState,"livingProgress"),false);
+  await assert.rejects(process({...request,fieldReuse:{...request.fieldReuse!,base:"stale"}}),/fields_version/);
+  const conflict = structuredClone(request);
+  conflict.input.playState.livingProgress = {};
+  await assert.rejects(process(conflict),/fields_conflict/);
+  const result = await process(request);
+  fake.reply(result);
+  assert.deepEqual((await second).livingProgress,state.livingProgress);
+  const edited = save({...state,livingProgress:structuredClone(state.livingProgress)});
+  const fresh = fake.messages[2]!;
+  assert.equal(Object.hasOwn(fresh.input.playState,"livingProgress"),true);
+  fake.reply(await process(fresh));
+  await edited;
+  saver.close();
+});

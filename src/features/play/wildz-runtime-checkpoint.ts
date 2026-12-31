@@ -1,4 +1,4 @@
-import { hasLaterWildsPlayerLedger, retainClosedWildsCapture, retainWildsExploration } from "./wilds-play-state-source";
+import { wildsPlayerLedgerPulse, hasLaterWildsPlayerLedger, retainClosedWildsCapture, retainWildsExploration } from "./wilds-play-state-source";
 import { parseWildsCheckpoint, type PlayState } from "./game-state";
 import {
   createAdmittedWildsInventory,
@@ -10,6 +10,7 @@ import { reuseWildsTraversalConditionReferences } from "./wilds-traversal-capabi
 
 const RUNTIME_SCHEMA = "receiz.wildz.runtime_checkpoint.v1" as const;
 export const WILDZ_RUNTIME_MOVEMENT_SCHEMA = "receiz.wildz.runtime_movement.v2" as const;
+export const WILDZ_HELD_MOVEMENT_SCHEMA = "receiz.wildz.runtime_movement.v4" as const;
 export const WILDZ_HELD_CREATION_MOVEMENT_SCHEMA = "receiz.wildz.runtime_movement.v3" as const;
 const RUNTIME_KEY_PREFIX = "receiz:wildz:runtime:v1";
 const PENDING_INVENTORY_SCHEMA = "receiz.wildz.pending_inventory.v1" as const;
@@ -283,7 +284,7 @@ export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: Check
 // Keep parsed bytes private. A large IDB read can release the main thread
 // between parsing and projection without changing the synchronous reader.
 export function* wildzRuntimeReadSteps(storage: RuntimeStorage, input: CheckpointInput, movement: boolean,
-  held?: Required<Pick<PlayState["ownedWorldAdditions"], "creations" | "creationEvents">>): Generator<void, PlayState> {
+  held?: {world:Partial<PlayState["ownedWorldAdditions"]>;fields:import("./wilds-held-archive").PlayerFields;history?:PlayState["actionHistory"]}): Generator<void, PlayState> {
   const key = wildzRuntimeCheckpointKey(input.keyId, input.actorId);
   const serialized = storage.getItem(key);
   const invalid = () => {
@@ -295,7 +296,15 @@ export function* wildzRuntimeReadSteps(storage: RuntimeStorage, input: Checkpoin
   try {
     checkpoint = parseWildsCheckpoint(serialized);
   } catch { return invalid(); }
-  const compact = movement && !!held && checkpoint?.schema === WILDZ_HELD_CREATION_MOVEMENT_SCHEMA;
+  const legacyWorld = held?.world;
+  const legacy = movement && legacyWorld?.creations && legacyWorld.creationEvents && checkpoint?.schema===WILDZ_HELD_CREATION_MOVEMENT_SCHEMA
+    ? {creations:legacyWorld.creations,creationEvents:legacyWorld.creationEvents} : undefined;
+  const current = movement && held && checkpoint?.schema===WILDZ_HELD_MOVEMENT_SCHEMA ? held : undefined;
+  // Reject stale travel before joining its tail. Otherwise the new owner
+  // ledger could make an old position appear to be current.
+  if (current && (!Number.isSafeInteger(checkpoint?.carryPulse) ||
+      checkpoint!.carryPulse! < wildsPlayerLedgerPulse(input.playState))) return input.playState;
+  const compact = legacy || current;
   if (!checkpoint || (!compact && checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA))
     || checkpoint.keyId !== input.keyId || checkpoint.actorId !== input.actorId
     || typeof checkpoint.vaultRoot !== "string") return invalid();
@@ -319,7 +328,7 @@ export function* wildzRuntimeReadSteps(storage: RuntimeStorage, input: Checkpoin
       admittedInventory = createAdmittedWildsInventory(captured, input.actorId);
       if (!admittedInventory) return invalid();
     }
-    let restored = yield* checkpoint.steps(admittedInventory, compact ? held : undefined);
+    let restored = yield* checkpoint.steps(admittedInventory, legacy, current);
     if (captured !== inventory && (captured.length !== inventory.length ||
       captured.some((card, i) => inventory[i] !== card))) return input.playState;
     if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);

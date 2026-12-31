@@ -414,7 +414,7 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   const restored = reuseArchive(record.playState,archive);
   pinReceivedQuarantine(restored);
   const world = restored.ownedWorldAdditions;
-  if (world) retainReceivedWildsWorldProofs({creations:world.creations, creationEvents:world.creationEvents});
+  if (world) retainReceivedWildsWorldProofs(world);
   const storedInventory = record.playState.inventory;
   const knownInventory = runtimeInventory && createAdmittedWildsInventory(runtimeInventory, session.actorId)
     && Array.isArray(storedInventory) && storedInventory.length === runtimeInventory.length

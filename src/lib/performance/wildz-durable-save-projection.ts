@@ -1,7 +1,7 @@
 import { normalizeWildsActivityHistory, retainedHistory, restoreActivityTail, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
-import { exactHeldRow, captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
+import { playerFieldBase, sharedPlayerFields, omitPlayerFields, restorePlayerFields, type PlayerFieldReuse, type PlayerFields, exactHeldRow, captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { admitWorkerCards, restoreWorkerInventory } from "./wildz-worker-inventory";
-import { creationBase, retainReceivedWildsWorldProofs, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
+import { worldProofBase, retainReceivedWildsWorldProofs, restoreWorldProofs, type WorldProofKey, sharedWorldProofs, omitWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
 import type { PlayState } from "../../features/play/game-state";
 import { retainAdmittedWildsInventory } from "../../features/play/admitted-inventory";
@@ -21,18 +21,21 @@ export type WildzDurableSaveMessage = {
   id: string;
   input: WildzDurableSaveInput;
   inventoryVersion: string;
+  fieldReuse?: PlayerFieldReuse;
+  offeredFields?: (keyof PlayerFields)[];
   baseInventoryVersion?: string;
   reuseInventory?: boolean;
   actionBase?:string;
   actionCount?:number;
   retainActions?:boolean;
   creationBaseId?: string;
-  retainCreations?: boolean;
+  reuseProofs?: WorldProofKey[];
+  retainProofs?: WorldProofKey[];
   inventoryDelta?: InventoryDelta;
   returnInventory?: boolean;
 };
 export type WildzDurableSaveReply =
-  | { id: string; ok: true; sameActions?:boolean; reusedActions?:number; retainedCreations?: boolean; playState: PlayState; inventoryPins: WildzInventoryPin[]; inventoryVersion: string | null; includesInventory: boolean }
+  | { id: string; ok: true; retainedFields?:PlayerFieldReuse; sameActions?:boolean; reusedActions?:number; retainedProofs?: WorldProofKey[]; playState: PlayState; inventoryPins: WildzInventoryPin[]; inventoryVersion: string | null; includesInventory: boolean }
   | { id: string; ok: false; error: string; fallbackSafe?: true };
 
 export const wildzInventoryPins = (inventory: PlayState["inventory"]) => inventory.map(card => ({ id: card.id, digest: card.proof.digest }));
@@ -43,7 +46,7 @@ export function wildzInventoryPinsMatch(pins: readonly WildzInventoryPin[], inve
 /** The worker verifies changed source bytes, then saves through the existing
  * owner-state transaction. Cache only a committed, admitted exact inventory. */
 export function createWildzDurableSaveProcessor(database: WildzContinuityDatabase) {
-  let cached: { scope: string; version: string; history:PlayState["actionHistory"]; archive: HeldArchive; held?: ReturnType<typeof creationBase>; inventory: PlayState["inventory"] } | null = null;
+  let cached: { fields:PlayerFields; scope: string; version: string; history:PlayState["actionHistory"]; archive: HeldArchive; held?: ReturnType<typeof worldProofBase>; inventory: PlayState["inventory"] } | null = null;
   let saving = false;
   return async (message: WildzDurableSaveMessage): Promise<Extract<WildzDurableSaveReply, { ok: true }>> => {
     if (saving) throw Error("wildz_durable_save_busy");
@@ -53,15 +56,11 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       if (!message.id || !message.inventoryVersion || !Array.isArray(input.playState.inventory)) throw Error("wildz_durable_save_message_invalid");
       if (message.reuseInventory && message.inventoryDelta) throw Error("wildz_durable_save_inventory_invalid");
       let world = input.playState.ownedWorldAdditions;
-      if (message.creationBaseId !== undefined) {
-        if (!message.retainCreations || !cached?.held || cached.scope !== scope || cached.version !== message.creationBaseId ||
-          !world?.creations || !world.creationEvents || Object.keys(world.creations).length || Object.keys(world.creationEvents).length)
+      if (message.creationBaseId !== undefined || message.reuseProofs !== undefined) {
+        if (!cached?.held || cached.scope !== scope || cached.version !== message.creationBaseId || !message.reuseProofs)
           throw Error("wildz_durable_save_creation_version_invalid");
-        world = { ...world, creations: { ...cached.held.creations }, creationEvents: { ...cached.held.creationEvents } };
-      } else if (world) {
-        retainReceivedWildsWorldProofs({creations: world.creations, creationEvents: world.creationEvents});
+        world = restoreWorldProofs(world,cached.held,message.reuseProofs);
       }
-      const held = message.retainCreations && creationBase(world);
       let inventory = input.playState.inventory;
       if (message.reuseInventory || message.inventoryDelta) {
         if (inventory.length || !cached || cached.scope !== scope || cached.version !== message.baseInventoryVersion) throw Error("wildz_durable_save_inventory_version_invalid");
@@ -83,7 +82,10 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         throw Error("wildz_durable_save_history_version_invalid");
       const actions = input.playState.actionHistory;
       const history = count ? restoreActivityTail(cached!.history,count,actions) : normalizeWildsActivityHistory(actions);
-      const incoming = reuseArchive({...input.playState, actionHistory:history, ownedWorldAdditions:world, inventory},archive);
+      const state = restorePlayerFields(input.playState,message.fieldReuse,cached?.scope===scope ? cached.version : undefined,cached?.fields);
+      const incoming = reuseArchive({...state, actionHistory:history, ownedWorldAdditions:world, inventory},archive);
+      retainReceivedWildsWorldProofs(incoming.ownedWorldAdditions);
+      const held = worldProofBase(incoming.ownedWorldAdditions,message.retainProofs ?? []);
       pinReceivedQuarantine(incoming);
       const playState = await saveWildzRestoredPlayState(
         { database, ...input, playState: incoming },
@@ -93,20 +95,26 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       // The transaction can select a stronger stored ledger or filter rows.
       // Echo references only if the actual commit kept every exact row.
       const savedWorld = playState.ownedWorldAdditions;
-      const same = held && matches && unchangedRows(held.creations, savedWorld.creations)
-        && unchangedRows(held.creationEvents, savedWorld.creationEvents);
+      const committed = worldProofBase(savedWorld,message.retainProofs ?? []);
+      const shared = matches ? sharedWorldProofs(held,committed) : [];
       const savedActions = playState.actionHistory;
       const reusedActions = matches && count && sharedActivityCount(cached!.history,savedActions) >= count ? count : 0;
       const sameActions = matches && message.retainActions && reusedActions===count && Array.isArray(actions)
         && actions.length+count===savedActions.length && actions.every((entry,i)=>exactHeldRow(savedActions[i+count],entry));
-      cached = matches ? { scope, history:retainedHistory(savedActions) ? savedActions : savedActions.slice(), archive:captureArchive(playState), version: message.inventoryVersion, inventory: playState.inventory,
-        ...(held && same ? { held } : {}) } : null;
+      const fields = playerFieldBase(playState);
+      const offered:PlayerFields = {};
+      for (const key of message.offeredFields ?? []) {
+        if (Object.hasOwn(fields,key)) Object.assign(offered,{[key]:incoming[key]});
+      }
+      const retainedFields = matches ? sharedPlayerFields(fields,offered,message.inventoryVersion,true) : undefined;
+      cached = matches ? { fields, scope, history:retainedHistory(savedActions) ? savedActions : savedActions.slice(), archive:captureArchive(playState), version: message.inventoryVersion, inventory: playState.inventory,
+        held:committed } : null;
       const includesInventory = Boolean(message.returnInventory || !matches);
-      return { id: message.id, ok: true, playState: { ...playState,
+      return { id: message.id, ok: true, retainedFields, playState: { ...omitPlayerFields(playState,retainedFields),
         ...(includesInventory ? {} : {inventory: []}),
         ...(sameActions ? {actionHistory:[]} : reusedActions ? {actionHistory:savedActions.slice(reusedActions)} : {}),
-        ...(same ? {ownedWorldAdditions: {...savedWorld, creations: {}, creationEvents: {}}} : {}) },
-        ...(same ? {retainedCreations: true} : {}),
+        ownedWorldAdditions:omitWorldProofs(savedWorld,shared) },
+        ...(shared.length ? {retainedProofs: shared} : {}),
         ...(sameActions ? {sameActions:true} : reusedActions ? {reusedActions} : {}),
         inventoryPins: pins, inventoryVersion: cached?.version ?? null, includesInventory };
     } finally { saving = false; }

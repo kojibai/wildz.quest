@@ -1,4 +1,4 @@
-import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
+import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "./immutable-proof-data";
 import { takeOpeningTable } from "../../lib/storage/wildz-owner-pages";
 import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
 import { sameOrigin, carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
@@ -33,7 +33,7 @@ import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-
 import { appendWildsActivity, normalizeWildsActivityHistory, retainedHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
-import { retainedProofIndex, retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
+import { retainedProofIndex, retainReceivedWildsWorldProofs, WILDS_WORLD_TRANSFER_PROOF_MAPS } from "./wilds-received-proof-immutability";
 import {
   evolvePortableCard,
   canonicalPortableCardJson,
@@ -584,16 +584,48 @@ export function serializePlayState(state: PlayState) {
 // and resolves the actual owner-bound inventory before consuming this state.
 // No card embedded in a movement record can enter the restore.
 export function parseWildsCheckpoint(serialized: string) {
-  const { schema, keyId, actorId, vaultRoot, playState } = JSON.parse(serialized) as
-    Omit<import("./wildz-runtime-checkpoint").WildzRuntimeCheckpoint, "schema"> & { schema: unknown };
+  const { schema, keyId, actorId, vaultRoot, playState, carry } = JSON.parse(serialized) as
+    Omit<import("./wildz-runtime-checkpoint").WildzRuntimeCheckpoint, "schema"> & { schema: unknown; carry?:{world:string[];fields:string[];tail:boolean;pulse:number} };
   if (!playState || typeof playState !== "object") return null;
   return {
-    schema, keyId, actorId, vaultRoot,
+    schema, keyId, actorId, vaultRoot, carryPulse:carry?.pulse,
     restore(inventory: AdmittedWildsInventory) {
       return restorePlayStateSource(playSaveEnvelope({ ...playState, inventory: [] }), actorId, inventory);
     },
     steps(inventory: AdmittedWildsInventory,
-      held?: Required<Pick<WildsOwnedWorldAdditions, "creations" | "creationEvents">>) {
+      held?: Required<Pick<WildsOwnedWorldAdditions, "creations" | "creationEvents">>,
+      base?: {world:Partial<WildsOwnedWorldAdditions>; fields:import("./wilds-held-archive").PlayerFields;history?:PlayState["actionHistory"]}) {
+      if (base) {
+        if (!carry || !Array.isArray(carry.world) || !Array.isArray(carry.fields) || typeof carry.tail!=="boolean")
+          throw Error("wildz_movement_base_invalid");
+        for (const [keys,target,source] of [[carry.world,playState.ownedWorldAdditions,base.world],
+          [carry.fields,playState,base.fields]] as const) {
+          for (const name of keys) {
+            if (typeof name!=="string" || !Object.hasOwn(source,name) || Object.hasOwn(target,name))
+              throw Error("wildz_movement_base_conflict");
+            Object.assign(target,{[name]:(source as Record<string,unknown>)[name]});
+          }
+        }
+        if (carry.tail) {
+          const history = base.history;
+          if (!history || !Array.isArray(playState.actionHistory)) throw Error("wildz_movement_history_missing");
+          // Only the established owner supplies history. No checkpoint
+          // count or index can truncate the stronger durable ledger.
+          const tail = normalizeWildsActivityHistory(playState.actionHistory);
+          if (!tail.length) playState.actionHistory = history;
+          else if (tail.length===1 && tail[0].id===history.at(-1)?.id) {
+            playState.actionHistory = tail[0].uPulse>history.at(-1)!.uPulse
+              ? appendWildsActivity(history,tail[0]) : history;
+          } else {
+            const merged = new Map(history.map(entry=>[entry.id,entry]));
+            for (const entry of tail) {
+              const prior = merged.get(entry.id);
+              if (!prior || entry.uPulse>prior.uPulse) merged.set(entry.id,entry);
+            }
+            playState.actionHistory = normalizeWildsActivityHistory([...merged.values()]);
+          }
+        }
+      }
       // Restore the owner's exact rows before normal source, materials and
       // terrain verification. A compact movement cannot supply replacements.
       if (held) {
@@ -619,28 +651,37 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     && Array.from(state.inventory).every(isAdmittedWildsCard) ? state.inventory : undefined;
   // The atlas reader validates raw rows and retains its own immutable result.
   // Routing the original rows there avoids a full JSON copy on cold reopen.
-  const progress = takeOpeningTable(state.livingProgress);
+  const progress = takeOpeningTable(state.livingProgress) || normalizedTables.has(state.livingProgress);
+  const travel = normalizedTables.has(state.pendingTravelGrowthEvents);
   const adventure = takeOpeningTable(state.adventureConditions);
   const hearttree = takeOpeningTable(state.hearttreeConditions);
   // The received reader already retained these immutable rows. Keep a
   // private copy of each mutable index and run the normal world projector
   // below, without serializing the complete carried worker histories again.
   const owned = state.ownedWorldAdditions;
-  const creations = owned?.creations && retainedProofIndex(owned.creations);
-  const events = owned?.creationEvents && retainedProofIndex(owned.creationEvents);
-  const reuseWorld = creations && events && Object.keys(creations).length > 0;
+  const retained: Partial<WildsOwnedWorldAdditions> = {};
+  let serializedWorld = owned;
+  for (const name of WILDS_WORLD_TRANSFER_PROOF_MAPS) {
+    const rows = owned?.[name];
+    if (!rows || !Object.keys(rows).length) continue;
+    const snapshot = retainedProofIndex(rows,name);
+    if (!snapshot) continue;
+    if (serializedWorld === owned) serializedWorld = {...owned};
+    serializedWorld[name] = {};
+    Object.assign(retained, {[name]: snapshot});
+  }
+  const reuseWorld = serializedWorld !== owned;
   const quarantine = state.quarantinedInventory;
   const keepQuarantine = Array.isArray(quarantine) && quarantine.length && quarantine.every(card=>isDeeplyFrozenPlainProofData(card));
-  const burrows = owned?.burrows;
-  const keepBurrows = burrows && Object.keys(burrows).length && Object.values(burrows).every(row=>isDeeplyFrozenPlainProofData(row));
+
   const history = state.actionHistory;
   const reuseHistory = Array.isArray(history) && history.length && (retainedHistory(history) || history.every(retainedActivity));
   const serialized = serializePlayState({ ...state,
     ...(reuseHistory ? {actionHistory:[]} : {}),
     ...(keepQuarantine ? {quarantinedInventory:[]} : {}),
-    ownedWorldAdditions: reuseWorld || keepBurrows ? { ...owned, ...(reuseWorld ? {creations: {}, creationEvents: {}} : {}),
-      ...(keepBurrows ? {burrows:{}} : {}) } : owned,
+    ownedWorldAdditions: serializedWorld,
     inventory: admitted || sourceCards ? [] : state.inventory,
+    ...(travel ? {pendingTravelGrowthEvents:[]} : {}),
     livingProgress: progress ? {} : state.livingProgress,
     adventureConditions: adventure ? {} : state.adventureConditions,
     hearttreeConditions: hearttree ? {} : state.hearttreeConditions,
@@ -648,27 +689,32 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // Worker pages were JSON-decoded directly into private rows. Keep that
   // copy, then run the same migration, condition checks and receipt replay.
   let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
-  if (reuseHistory || progress || adventure || hearttree || reuseWorld || keepBurrows || keepQuarantine) {
+  if (reuseHistory || travel || progress || adventure || hearttree || reuseWorld || keepQuarantine) {
     source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
-    if (reuseWorld) {
-      source.state.ownedWorldAdditions.creations = { ...creations };
-      source.state.ownedWorldAdditions.creationEvents = { ...events };
-    }
+    if (reuseWorld) Object.assign(source.state.ownedWorldAdditions,retained);
     if (keepQuarantine) source.state.quarantinedInventory = quarantine.slice();
-    if (keepBurrows) source.state.ownedWorldAdditions.burrows = {...burrows};
     if (reuseHistory) source.state.actionHistory = history;
+    if (travel) source.state.pendingTravelGrowthEvents = state.pendingTravelGrowthEvents;
     if (progress) source.state.livingProgress = state.livingProgress;
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
   }
-  return restorePlayStateSource(
+  const result = restorePlayStateSource(
     source,
     ownerReceizId,
     admitted ?? undefined,
     sourceCards,
     state.explorationAtlas
   );
+  // These are new maps from the normal projector. Only its own immutable
+  // output can avoid a later JSON round trip. Recheck ownership and event
+  // eligibility on every projection, including after inventory changes.
+  for (const value of [result.livingProgress, result.pendingTravelGrowthEvents, result.playerNourishment, result.journeyJournal]) {
+    if (value && pinPlainProofData(value)) normalizedTables.add(value);
+  }
+  return result;
 }
+const normalizedTables = new WeakSet<object>();
 
 function admitAndMergeInventory(assets: PortableCardAsset[]) {
   const merged = new Map<string, PortableCardAsset>();

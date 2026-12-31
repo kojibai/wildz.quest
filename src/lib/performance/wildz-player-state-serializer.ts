@@ -1,8 +1,9 @@
+import { playerFieldBase, sharedPlayerFields, omitPlayerFields, type PlayerFields } from "../../features/play/wilds-held-archive";
 import { retainedHistory, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
 import type { StagePlayerRun } from "./wildz-player-runs";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { inventoryChanges } from "./wildz-inventory-delta";
-import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
+import { worldProofBase, sharedWorldProofs, omitWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import type { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import type { WildzPlayerProjectionMessage } from "./wildz-player-state-projection";
 import type { ReceizKeyFile } from "@receiz/sdk";
@@ -45,8 +46,8 @@ export function createWildzPlayerStateSerializer(options: {
   let worker: ProjectionWorker | null = null;
   let unavailable = false;
   let resetRuns = false;
-  let previous: { id: string; owner: string; inventory: Parameters<typeof inventoryChanges>[0];
-    history?: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; held: ReturnType<typeof creationBase> } | undefined;
+  let previous: { fields:PlayerFields; id: string; owner: string; inventory: Parameters<typeof inventoryChanges>[0];
+    history?: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; held: ReturnType<typeof worldProofBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   const pending = new Map<string, { stage?: StagePlayerRun; resolve(value: string | null): void; reject(cause: Error): void }>();
 
@@ -131,9 +132,10 @@ export function createWildzPlayerStateSerializer(options: {
             ? inventoryChanges(base.inventory, inventory) : undefined;
           const reuseInventory = delta && delta.length === base?.inventory.length && !delta.changes.length && !delta.moves?.length;
           const world = input.playState?.ownedWorldAdditions;
-          const held = creationBase(world);
-          const reuseCreations = held && base?.held && unchangedRows(base.held.creations, held.creations)
-            && unchangedRows(base.held.creationEvents, held.creationEvents);
+          const held = worldProofBase(world);
+          const fields = playerFieldBase(input.playState,true);
+          const fieldReuse = sharedPlayerFields(base?.fields,fields,base?.id);
+          const reuse = sharedWorldProofs(base?.held,held);
           const atlas = input.playState?.explorationAtlas;
           let atlasBaseId: string | undefined;
           let territory = atlas;
@@ -148,10 +150,10 @@ export function createWildzPlayerStateSerializer(options: {
           const retained = retainedHistory(history);
           const actionCount = base?.history && retained ? sharedActivityCount(base.history,history) : 0;
           const playState = input.playState && {
-            ...input.playState,
+            ...omitPlayerFields(input.playState,fieldReuse),
             ...(actionCount ? {actionHistory:history.slice(actionCount)} : {}),
             inventory: delta ? [] : inventory,
-            ...(reuseCreations ? { ownedWorldAdditions: { ...world, creations: {}, creationEvents: {} } } : {}),
+            ownedWorldAdditions:omitWorldProofs(world,reuse),
             explorationAtlas: territory
           };
           activeWorker.postMessage({
@@ -159,10 +161,12 @@ export function createWildzPlayerStateSerializer(options: {
             ...(keyFile ? { keyFile } : {}),
             ...(stage ? {incremental:true, resetRuns} : {}),
             input: playState ? { ...input, playState } : input,
+            offeredFields: Object.keys(fields) as (keyof PlayerFields)[],
+            ...(fieldReuse ? {fieldReuse} : {}),
             ...(reuseInventory ? { reuseInventory: true } : {}),
             ...(delta ? { inventoryBaseId: base!.id } : {}),
             ...(delta && !reuseInventory ? { inventoryDelta: delta } : {}),
-            ...(reuseCreations ? { creationBaseId: base!.id } : {}),
+            ...(reuse.length ? { creationBaseId: base!.id, reuseProofs:reuse } : {}),
             ...(actionCount ? {actionCount,actionBase:base!.id} : {}),
             ...(atlasBaseId ? { atlasBaseId } : {})
           });
@@ -170,7 +174,7 @@ export function createWildzPlayerStateSerializer(options: {
           lastAtlas = isNormalizedWildsExplorationAtlas(atlas) ? { id, owner: input.playerId, value: atlas } : undefined;
           // Never reuse a slot that was mutable at dispatch, even if
           // the caller later admits that same object after an edit.
-          previous = inventory ? { id, owner: input.playerId, history: retained ? history : undefined,
+          previous = inventory ? { fields, id, owner: input.playerId, history: retained ? history : undefined,
             inventory: inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
         } catch {
           pending.delete(id);

@@ -2,35 +2,69 @@ import type { PlayState } from "./game-state";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
-export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
-  "constructionMaterialContributions", "constructionWorkContributions", "materialLots", "creations", "creationEvents"] as const;
+import { WILDS_WORLD_TRANSFER_PROOF_MAPS } from "./wilds-held-archive";
+export { WILDS_WORLD_TRANSFER_PROOF_MAPS };
 const retainedProofs = new WeakSet<object>();
 
 /** Copy only the mutable index. Retained rows are already deeply frozen plain
  * data. A caller-owned or malformed row needs the ordinary comparison path. */
-export function retainedProofIndex<T extends object>(table: T): T | undefined {
+export function retainedProofIndex<T extends object>(table: T, name?:WorldProofKey): T | undefined {
   const prototype = Object.getPrototypeOf(table);
   if (prototype !== Object.prototype && prototype !== null) return;
   for (const key of Reflect.ownKeys(table)) {
     const field = Object.getOwnPropertyDescriptor(table, key);
-    if (typeof key !== "string" || !field?.enumerable || !("value" in field) || !retainedProofs.has(field.value)) return;
+    if (typeof key !== "string" || !field?.enumerable || !("value" in field)) return;
+    if (!retainedProofs.has(field.value) && !(typeof field.value==="string" &&
+        (name==="consumedMaterialLots" || name==="reservedMaterialLots" || name==="storedMaterialLots"))) return;
   }
   return Object.freeze({...table});
 }
 
-// Capture mutable indexes. Only retained, immutable rows can be reused.
-export function creationBase(world: PlayState["ownedWorldAdditions"]) {
-  const creations = world?.creations && retainedProofIndex(world.creations);
-  const creationEvents = world?.creationEvents && retainedProofIndex(world.creationEvents);
-  if (creations && creationEvents && Object.keys(creations).length && Object.keys(creationEvents).length) {
-    return { creations, creationEvents };
+type World = PlayState["ownedWorldAdditions"];
+export type WorldProofKey = typeof WILDS_WORLD_TRANSFER_PROOF_MAPS[number];
+type WorldProofBase = Partial<Pick<World,WorldProofKey>>;
+
+// Both worker protocols snapshot the caller's mutable maps at dispatch.
+// Only exact retained rows in the same order can omit a table in transit.
+export function worldProofBase(world: WorldProofBase, keys: readonly WorldProofKey[] = WILDS_WORLD_TRANSFER_PROOF_MAPS) {
+  const held: WorldProofBase = {};
+  for (const key of keys) {
+    if (!WILDS_WORLD_TRANSFER_PROOF_MAPS.includes(key)) throw Error("wildz_world_proof_key_invalid");
+    const table = world?.[key];
+    const index = table && retainedProofIndex(table,key);
+    if (index && Object.keys(index).length) Object.assign(held,{[key]:index});
   }
+  return held;
 }
-export function unchangedRows(held: object, current?: object) {
-  if (!current) return false;
-  const rows = retainedProofIndex(current);
-  return !!rows && Object.keys(held).length === Object.keys(rows).length
-    && Object.entries(held).every(([key, row]) => Object.getOwnPropertyDescriptor(rows, key)?.value === row);
+
+export function sharedWorldProofs(prior: WorldProofBase | undefined, current: WorldProofBase) {
+  if (!prior) return [];
+  return WILDS_WORLD_TRANSFER_PROOF_MAPS.filter(key=>{
+    const a = prior[key], b = current[key];
+    if (!a || !b) return false;
+    const keys = Object.keys(a), other = Object.keys(b);
+    return keys.length === other.length && keys.every((id,i)=>id===other[i] && a[id]===b[id]);
+  });
+}
+
+export function omitWorldProofs(world:World, keys:WorldProofKey[]) {
+  if (!keys.length) return world;
+  const out = {...world};
+  for (const key of keys) out[key] = {};
+  return out;
+}
+
+export function restoreWorldProofs(world:World, held:WorldProofBase, keys:WorldProofKey[]) {
+  if (!Array.isArray(keys) || !keys.length) throw Error("wildz_world_proof_base_invalid");
+  const out = {...world};
+  for (const key of keys) {
+    const empty = out[key];
+    if (!WILDS_WORLD_TRANSFER_PROOF_MAPS.includes(key) || !held[key] || !empty ||
+        Object.getPrototypeOf(empty)!==Object.prototype || Reflect.ownKeys(empty).length)
+      throw Error("wildz_world_proof_base_invalid");
+    Object.assign(out,{[key]:{...held[key]}});
+  }
+  return out;
 }
 
 type Rows = [string, unknown][];

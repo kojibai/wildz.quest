@@ -1,5 +1,6 @@
+import { playerFieldBase, sharedPlayerFields, omitPlayerFields, restorePlayerFields, type PlayerFields } from "../../features/play/wilds-held-archive";
 import { retainedActivity, retainedHistory, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
-import { creationBase, unchangedRows } from "../../features/play/wilds-received-proof-immutability";
+import { worldProofBase, sharedWorldProofs, omitWorldProofs, restoreWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
 import type { PlayState } from "../../features/play/game-state";
@@ -30,9 +31,10 @@ export function createWildzDurablePlayStateSaver(options: {
   let worker: DurableSaveWorker | null = null, unavailable = false;
   let lastInventory: PlayState["inventory"] | null = null, lastScope: string | null = null, lastVersion: string | null = null;
   let lastHistory: PlayState["actionHistory"] = [];
-  let lastCreations: ReturnType<typeof creationBase>;
-  let pending: { actions?:PlayState["actionHistory"]; held: ReturnType<typeof creationBase>; id: string; input: WildzDurableSaveInput; fallback(): Promise<PlayState>; resolve(value: PlayState): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> } | null = null;
-  const resetInventory = () => { lastHistory = []; lastInventory = null; lastScope = null; lastVersion = null; lastCreations = undefined; };
+  let lastFields:PlayerFields|undefined;
+  let lastProofs: ReturnType<typeof worldProofBase> | undefined;
+  let pending: { fields:PlayerFields; actions?:PlayState["actionHistory"]; held: ReturnType<typeof worldProofBase>; id: string; input: WildzDurableSaveInput; fallback(): Promise<PlayState>; resolve(value: PlayState): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> } | null = null;
+  const resetInventory = () => { lastHistory = []; lastInventory = null; lastScope = null; lastVersion = null; lastProofs = undefined; lastFields = undefined; };
   const close = () => {
     worker?.terminate(); worker = null; resetInventory();
     if (pending) { clearTimeout(pending.timer); pending.reject(Error("wildz_durable_save_outcome_unknown")); pending = null; }
@@ -78,11 +80,9 @@ export function createWildzDurablePlayStateSaver(options: {
             inventory = retainAdmittedWildsInventory(inventory);
           }
           let world = reply.playState.ownedWorldAdditions;
-          if (reply.retainedCreations) {
-            if (!request.held || reply.inventoryVersion !== request.id || !world?.creations || !world.creationEvents ||
-                Object.keys(world.creations).length || Object.keys(world.creationEvents).length)
-              throw Error("wildz_durable_save_creation_reply_invalid");
-            world = { ...world, creations: { ...request.held.creations }, creationEvents: { ...request.held.creationEvents } };
+          if (reply.retainedProofs) {
+            if (!exactInventory || reply.inventoryVersion !== request.id) throw Error("wildz_durable_save_creation_reply_invalid");
+            world = restoreWorldProofs(world,request.held,reply.retainedProofs);
           }
           let history = reply.playState.actionHistory;
           if (reply.reusedActions) {
@@ -96,12 +96,15 @@ export function createWildzDurablePlayStateSaver(options: {
               throw Error("wildz_durable_save_history_reply_invalid");
             history = request.actions;
           }
+          const state = restorePlayerFields(reply.playState,reply.retainedFields,
+            exactInventory && reply.inventoryVersion===request.id ? request.id : undefined,request.fields);
           if (exactInventory && reply.inventoryVersion === request.id) {
+            lastFields = playerFieldBase(state);
             lastHistory = retainedHistory(history) ? history : Array.isArray(history) ? history.slice() : [];
-            lastCreations = reply.retainedCreations ? request.held : undefined;
+            lastProofs = worldProofBase(request.held, reply.retainedProofs ?? []);
             lastInventory = inventory.slice(); lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
           } else resetInventory();
-          request.resolve({ ...reply.playState, actionHistory:history, ownedWorldAdditions: world, inventory });
+          request.resolve({ ...state, actionHistory:history, ownedWorldAdditions: world, inventory });
         } catch (cause) { resetInventory(); request.reject(cause instanceof Error ? cause : Error("wildz_durable_save_reply_invalid")); }
       };
       return created;
@@ -120,10 +123,11 @@ export function createWildzDurablePlayStateSaver(options: {
       return new Promise<PlayState>((resolve, reject) => {
         const timer = setTimeout(() => { if (pending?.id === id) { unavailable = true; close(); } }, Math.max(100, Math.min(60_000, options.timeoutMs ?? 30_000)));
         const world = input.playState.ownedWorldAdditions;
-        const held = creationBase(world);
-        const reuseCreations = sameScope && held && lastCreations &&
-          unchangedRows(lastCreations.creations, held.creations) && unchangedRows(lastCreations.creationEvents, held.creationEvents);
-        pending = { id, input, held, fallback, resolve, reject, timer };
+        const held = worldProofBase(world);
+        const reuse = sharedWorldProofs(sameScope ? lastProofs : undefined,held);
+        const fields = playerFieldBase(input.playState);
+        const fieldReuse = sharedPlayerFields(sameScope ? lastFields : undefined,fields,lastVersion);
+        pending = { id, input, fields, held, fallback, resolve, reject, timer };
         try {
           const history = input.playState.actionHistory;
           const normalized = retainedHistory(history);
@@ -131,16 +135,17 @@ export function createWildzDurablePlayStateSaver(options: {
           if (keepActions) pending.actions = normalized ? history : history.slice();
           const prefix = sameScope && lastVersion && Array.isArray(history)
             ? sharedActivityCount(lastHistory, history) : 0;
-          const body = { ...input, playState: { ...input.playState,
+          const body = { ...input, playState: { ...omitPlayerFields(input.playState,fieldReuse),
             ...(prefix ? {actionHistory:history.slice(prefix)} : {}),
             ...(reuseInventory || inventoryDelta ? { inventory: [] } : {}),
-            ...(reuseCreations ? {ownedWorldAdditions: {...world, creations: {}, creationEvents: {}}} : {}) } };
+            ownedWorldAdditions:omitWorldProofs(world,reuse) } };
           postWildzSave(body, (snapshot, components) => {
-            const message = { id, input: snapshot, inventoryVersion: id,
+            const message = { id, input: snapshot, inventoryVersion: id, fieldReuse,
+              offeredFields: Object.keys(fields) as (keyof PlayerFields)[],
               ...(keepActions ? {retainActions:true} : {}),
               ...(prefix ? {actionBase:lastVersion!,actionCount:prefix} : {}), ...(reuseInventory ? { reuseInventory: true } : {}),
               ...(inventoryDelta ? { inventoryDelta } : {}), ...(reuseInventory || inventoryDelta ? { baseInventoryVersion: lastVersion! } : {}),
-              ...(held ? {retainCreations: true} : {}), ...(reuseCreations ? {creationBaseId:lastVersion!} : {}),
+              retainProofs: Object.keys(held) as (keyof typeof held)[], ...(reuse.length ? {creationBaseId:lastVersion!,reuseProofs:reuse} : {}),
               returnInventory: !admitted };
             if (components) activeWorker.postMessage({ ...message, components }, [components.port]);
             else activeWorker.postMessage(message);

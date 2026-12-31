@@ -473,3 +473,26 @@ test("large movement reads preserve every condition and never publish an interru
   assert.equal(result.value, playState);
   assert.equal(f.values.size, 1);
 });
+
+test("travel checkpoints carry the changed journal tail and never truncate the held owner on reopen",async()=>{
+  const {normalizeWildsActivityHistory,appendWildsActivity} = await import("../src/features/play/wallet/wilds-activity-history");
+  const f=fixture(), store=f.store();
+  const history=normalizeWildsActivityHistory(Array.from({length:1000},(_,i)=>({
+    kind:"activity",id:"held-"+i,title:"History",detail:"initial",uPulse:i,authority:"local"
+  })));
+  const base={...createOwnerBoundInitialPlayState(scope.actorId),actionHistory:history};
+  const owner={...scope,restoreEpoch:3,durableOwner:true,playState:base};
+  await store.retainDurableAtlas(owner);
+  const moved={...base,player:{x:1,z:2},actionHistory:appendWildsActivity(history,{...history.at(-1)!,uPulse:1100,detail:"travel"})};
+  const packet=store.prepare({...owner,playState:moved});
+  assert.equal(packet.checkpoint.playState.actionHistory.length,1);
+  await packet.commit(JSON.stringify(packet.checkpoint));
+  const reopened=await f.store().read(owner);
+  assert.deepEqual(reopened.actionHistory,moved.actionHistory);
+  const later=appendWildsActivity(moved.actionHistory,{...history.at(-1)!,id:"later",uPulse:1200});
+  const newer=await f.store().read({...owner,playState:{...base,actionHistory:later}});
+  assert.deepEqual(newer.actionHistory,later);
+  assert.deepEqual(newer.player,base.player);
+  const swapped=store.prepare({...owner,restoreEpoch:4,playState:moved});
+  assert.equal(swapped.checkpoint.playState.actionHistory.length,1000);
+});

@@ -706,6 +706,8 @@ test('retained creations survive compact travel, cold recovery and edited rows w
   assert.equal(wildsConstructionTerrainSourceTrigger(rebuilt), wildsConstructionTerrainSourceTrigger(merged));
   const pads = projectOpeningConstructionTerrain(merged);
   assert.equal(readOpeningConstructionTerrain(rebuilt), pads);
+  assert.equal(projectOpeningConstructionTerrain(rebuilt), pads);
+  assert.notEqual(projectOpeningConstructionTerrain(structuredClone(rebuilt)), pads);
   assert.equal(readOpeningConstructionTerrain({ ...rebuilt, consumedMaterialLots: {} }), undefined);
   assert.equal(readOpeningConstructionTerrain(structuredClone(rebuilt)), undefined);
   assert.notEqual(wildsConstructionTerrainSourceTrigger({ ...rebuilt, consumedMaterialLots: {} }), wildsConstructionTerrainSourceTrigger(merged));
@@ -766,6 +768,11 @@ test('durable walking saves transfer held building histories once, return no dup
     const saved = await pending;
     assert.equal(Object.keys(packet.input.playState.ownedWorldAdditions.creations ?? {}).length,i ? 0 : 1);
     assert.deepEqual(reply.playState.ownedWorldAdditions.creationEvents,{});
+    if (i) {
+      assert.ok(packet.reuseProofs?.includes("materialLots"));
+      assert.deepEqual(packet.input.playState.ownedWorldAdditions.materialLots,{});
+    }
+    assert.deepEqual(saved.ownedWorldAdditions.materialLots,owned.materialLots);
     assert.equal(saved.ownedWorldAdditions.creations![f.command.instanceId],owned.creations![f.command.instanceId]);
     assert.deepEqual(saved.ownedWorldAdditions.creationEvents,owned.creationEvents);
   }

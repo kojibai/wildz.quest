@@ -291,3 +291,46 @@ test("map, progress, materials and receipt tables keep exact unchanged bodies ac
   await save();
   assert.deepEqual(await open().read("ownerStates","scope"),current);
 });
+
+test("movement keeps archived directories stable and a concurrent edit replaces only its own page", async t => {
+  const original = globalThis.IDBKeyRange;
+  let ranges = 0;
+  globalThis.IDBKeyRange = {bound: (lower:string,upper:string)=>{
+    ranges++;
+    return {includes:(k:IDBValidKey)=>typeof k==="string" && k>=lower && k<=upper};
+  }} as unknown as typeof IDBKeyRange;
+  t.after(()=>{globalThis.IDBKeyRange=original;});
+  const fake = createFakeIndexedDb();
+  const open = () => createWildzContinuityDatabase({factory:fake.factory,name:"paged-owner"});
+  const db = open(), key = "private-owner";
+  const inventory: Readonly<{id:number;evidence:string}>[] = Array.from({length:270},(_,id)=>Object.freeze({id,evidence:"held"}));
+  const record = {schema:"receiz.wildz.owner_state.v1",playState:{inventory,player:{x:0}}};
+  const put = (value:unknown)=>db.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",value,key));
+  await put(record);
+  const keys = ()=>fake.dump("ownerBodies").map(([k])=>k);
+  const first = keys();
+  assert.equal(first.length,273);
+  assert.ok(JSON.stringify(fake.dump("ownerStates")).length<1000);
+  record.playState.player.x++;
+  await put(record);
+  assert.deepEqual(keys(),first);
+  assert.deepEqual(await open().read("ownerStates",key),record);
+  assert.ok(ranges>0);
+  inventory[140] = Object.freeze({id:140,evidence:"edited"});
+  await put(record);
+  assert.equal(keys().filter(id=>!first.includes(id)).length,2);
+  const other = open();
+  const reordered = {...record,playState:{...record.playState,inventory:[...inventory].reverse()}};
+  await assert.rejects(db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.put("ownerStates",reordered,key);
+    throw Error("rollback");
+  }),/rollback/);
+  assert.deepEqual(await other.read("ownerStates",key),record);
+  await other.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",reordered,key));
+  await db.transaction(["ownerStates"],"readwrite",async tx=>{
+    assert.deepEqual(await tx.ownerForSave!(key),reordered);
+    assert.deepEqual(await tx.getAll("ownerStates"),[reordered]);
+    await tx.delete("ownerStates",key);
+  });
+  assert.deepEqual(keys(),[]);
+});

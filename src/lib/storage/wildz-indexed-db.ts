@@ -26,9 +26,9 @@ export interface WildzContinuityDatabase {
 }
 
 export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
-// Read both v4 inline owners and v5 archives until the next atomic save.
-// Older writers cannot interpret the new table references.
-const DATABASE_VERSION = 6;
+// Read v4 inline owners and v5/v6 archives until the next atomic save.
+// Older writers cannot resolve paged row directories.
+const DATABASE_VERSION = 7;
 const OWNER_BODIES = "ownerBodies";
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];
@@ -212,6 +212,18 @@ export function createWildzContinuityDatabase(options: {
         const bodies = owner ? transaction.objectStore(OWNER_BODIES) : null;
         const split = bodies ? ownerStorage(raw,{
           read: id => requestResult(bodies.get(id)),
+          readGroup: typeof IDBKeyRange==="undefined" || typeof bodies.getAllKeys!=="function" ? undefined : async ids=>{
+            const range = IDBKeyRange.bound(ids[0]!,ids.at(-1)!);
+            const [keys,values] = await Promise.all([
+              requestResult(bodies.getAllKeys(range,ids.length)),
+              requestResult(bodies.getAll(range,ids.length))
+            ]);
+            // A migrated store may have extra keys in this range. Resolve
+            // individually in that case, including any missing references.
+            if (keys.length!==ids.length || keys.some((k,i)=>k!==ids[i]))
+              return Promise.all(ids.map(id=>requestResult(bodies.get(id))));
+            return values;
+          },
           write: async (id,value) => { await requestResult(bodies.put(value,id)); },
           drop: async id => { await requestResult(bodies.delete(id)); }
         }, memory) : null;

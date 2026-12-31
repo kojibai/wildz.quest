@@ -1,8 +1,8 @@
 import { restoreActivityTail } from "../../features/play/wallet/wilds-activity-history";
-import { captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
+import { pinTransferredPlayerFields, playerFieldBase, restorePlayerFields, type PlayerFields, type PlayerFieldReuse, captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
 import { admitWorkerCards } from "./wildz-worker-inventory";
-import { creationBase, retainReceivedWildsWorldProofs } from "../../features/play/wilds-received-proof-immutability";
+import { worldProofBase, retainReceivedWildsWorldProofs, restoreWorldProofs, type WorldProofKey } from "../../features/play/wilds-received-proof-immutability";
 import { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import { mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas, type WildsExplorationAtlas } from "../../features/play/wilds-exploration-atlas";
 import type { WildzPlayerStateProjectionInput } from "./wildz-player-state-serializer";
@@ -11,6 +11,8 @@ export type WildzPlayerProjectionMessage = {
   id: string;
   keyFile?: import("@receiz/sdk").ReceizKeyFile;
   input: WildzPlayerStateProjectionInput;
+  fieldReuse?: PlayerFieldReuse;
+  offeredFields?:(keyof PlayerFields)[];
   actionBase?: string;
   actionCount?: number;
   reuseInventory?: boolean;
@@ -19,13 +21,14 @@ export type WildzPlayerProjectionMessage = {
   resetRuns?: boolean;
   inventoryBaseId?: string;
   creationBaseId?: string;
+  reuseProofs?: WorldProofKey[];
   inventoryDelta?: InventoryDelta;
 };
 
 /** Worker-local references reduce copying. The emitted player vault stays complete. */
 export function createWildzPlayerProjection() {
-  let previous: { id: string; owner: string; inventory: WildzPlayerStateProjectionInput["playState"]["inventory"];
-    history: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; archive: HeldArchive; held: ReturnType<typeof creationBase> } | undefined;
+  let previous: { fields:PlayerFields; id: string; owner: string; inventory: WildzPlayerStateProjectionInput["playState"]["inventory"];
+    history: WildzPlayerStateProjectionInput["playState"]["actionHistory"]; archive: HeldArchive; held: ReturnType<typeof worldProofBase> } | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   return (message: WildzPlayerProjectionMessage) => {
     const { input } = message;
@@ -41,15 +44,10 @@ export function createWildzPlayerProjection() {
       admitWorkerCards(inventory, "wildz_player_projection_card_invalid");
     }
     let world = input.playState.ownedWorldAdditions;
-    if (message.creationBaseId !== undefined) {
-      if (!base?.held || message.creationBaseId !== base.id
-        || !world?.creations || !world.creationEvents || Object.keys(world.creations).length || Object.keys(world.creationEvents).length)
+    if (message.creationBaseId !== undefined || message.reuseProofs !== undefined) {
+      if (!base || base.id !== message.creationBaseId || !message.reuseProofs)
         throw Error("wildz_player_projection_creation_missing");
-      world = { ...world, creations: { ...base.held.creations }, creationEvents: { ...base.held.creationEvents } };
-    } else if (world) {
-      // Only the worker's private copy. Freezing saves a JSON round trip
-      // through normalizeWildsRuntimePlayState, never proof validation.
-      retainReceivedWildsWorldProofs({ creations: world.creations, creationEvents: world.creationEvents });
+      world = restoreWorldProofs(world,base.held,message.reuseProofs);
     }
     let territory = input.playState.explorationAtlas;
     if (message.atlasBaseId) {
@@ -67,7 +65,9 @@ export function createWildzPlayerProjection() {
         count > base.history.length || !Array.isArray(actionHistory)) throw Error("wildz_player_projection_history_missing");
       actionHistory = restoreActivityTail(base.history,count,actionHistory);
     }
-    const playState = reuseArchive({...input.playState,actionHistory,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
+    const state = restorePlayerFields(input.playState,message.fieldReuse,base?.id,base?.fields);
+    const playState = reuseArchive({...state,actionHistory,inventory,ownedWorldAdditions:world,explorationAtlas:atlas},base?.archive);
+    retainReceivedWildsWorldProofs(playState.ownedWorldAdditions);
     pinReceivedQuarantine(playState);
     const player = createWildsPlayerVault({...input,playState});
     if ((playState.quarantinedInventory?.length ?? 0) !== (player.playState.quarantinedInventory?.length ?? 0))
@@ -75,7 +75,11 @@ export function createWildzPlayerProjection() {
     // Cache only after normalization/verification succeeds.
     // Normalization can migrate or merge cards. Delta slots refer to
     // the input sequence, never to the resulting display order.
-    previous = { id: message.id, owner: input.playerId, history:player.playState.actionHistory, inventory: inventory.slice(), archive: captureArchive(player.playState), held: creationBase(world) };
+    // Preserve the dispatched tables, not a filtered projection. They
+    // remain inputs to the normal vault projector for each later request.
+    pinTransferredPlayerFields(playState,message.offeredFields ?? []);
+    const fields = playerFieldBase(playState,true);
+    previous = { fields, id: message.id, owner: input.playerId, history:player.playState.actionHistory, inventory: inventory.slice(), archive: captureArchive(player.playState), held: worldProofBase(playState.ownedWorldAdditions) };
     lastAtlas = { id: message.id, owner: input.playerId, value: atlas };
     return player;
   };

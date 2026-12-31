@@ -253,7 +253,8 @@ test("the sync worker receives only a normalized action tail and rejects a stale
   };
   const serializer = createWildzPlayerStateSerializer({ createWorker:()=>worker });
   const playerId = "tail_sync", exportedAt = "2026-11-17T12:00:00.000Z";
-  const state = createOwnerBoundInitialPlayState(playerId,exportedAt);
+  const {normalizeWildsRuntimePlayState} = await import("../src/features/play/game-state");
+  const state = normalizeWildsRuntimePlayState(createOwnerBoundInitialPlayState(playerId,exportedAt),playerId);
   const entries = normalizeWildsActivityHistory(Array.from({length:1000},(_,i)=>({
     id:"activity:"+i,kind:"activity",title:"Travel",detail:"carried",uPulse:i,authority:"local"
   })));
@@ -264,6 +265,8 @@ test("the sync worker receives only a normalized action tail and rejects a stale
     assert.deepEqual(JSON.parse(result!).player.playState.actionHistory,JSON.parse(JSON.stringify(history)));
   }
   assert.deepEqual(messages.map(m=>m.input.playState.actionHistory.length),[1000,0,1]);
+  assert.equal(Object.hasOwn(messages[1]!.input.playState,"livingProgress"),false);
+  assert.ok(messages[1]!.fieldReuse?.fields.includes("pendingTravelGrowthEvents"));
   const last = messages.at(-1)!;
   assert.throws(()=>encode({...last,actionBase:"stale",inventoryBaseId:last.id,atlasBaseId:last.id,
     ...(last.creationBaseId ? {creationBaseId:last.id} : {})}),/history_missing/);

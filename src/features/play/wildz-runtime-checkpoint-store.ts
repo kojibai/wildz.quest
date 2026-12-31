@@ -1,7 +1,9 @@
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { yieldOpeningPaint } from "./schedule-after-paint";
 import type { WildzContinuityDatabase } from "@/lib/storage/wildz-indexed-db";
-import { creationBase, unchangedRows } from "./wilds-received-proof-immutability";
+import { playerFieldBase, sharedPlayerFields, omitPlayerFields } from "./wilds-held-archive";
+import { sharedActivityCount, retainedHistory } from "./wallet/wilds-activity-history";
+import { worldProofBase, sharedWorldProofs } from "./wilds-received-proof-immutability";
 import type { PlayState } from "./game-state";
 import {
   mergeWildsExplorationAtlases, normalizeWildsExplorationAtlas,
@@ -9,14 +11,19 @@ import {
 } from "./wilds-exploration-atlas";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "./wilds-play-state-source";
 import {
-  WILDZ_RUNTIME_MOVEMENT_SCHEMA, WILDZ_HELD_CREATION_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, wildzRuntimeReadSteps, readWildzRuntimeCheckpoint,
+  WILDZ_RUNTIME_MOVEMENT_SCHEMA, WILDZ_HELD_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, wildzRuntimeReadSteps, readWildzRuntimeCheckpoint,
   wildzRuntimeCheckpointKey, writePreparedWildzRuntimeCheckpoint
 } from "./wildz-runtime-checkpoint";
 
 type Scope = { keyId: string; actorId: string };
 type Input = Scope & { playState: PlayState; restoreEpoch?: number; durableOwner?: boolean };
+// Only established by an actual owner read or completed owner commit.
+function durableBase(state:PlayState) {
+  return { world:worldProofBase(state.ownedWorldAdditions), fields:playerFieldBase(state,true),
+    history:retainedHistory(state.actionHistory) ? state.actionHistory : undefined };
+}
 type Base = {
-  held?: ReturnType<typeof creationBase>;
+  held?: ReturnType<typeof durableBase>;
   id: string;
   atlas: WildsExplorationAtlas;
   epoch: number;
@@ -114,7 +121,7 @@ export function createWildzRuntimeCheckpointStore(options: {
     });
   }
 
-  function* restoreSerialized(serialized: string, input: Input, movement: boolean, held?: ReturnType<typeof creationBase>) {
+  function* restoreSerialized(serialized: string, input: Input, movement: boolean, held?: ReturnType<typeof durableBase>) {
     const key = keyFor(input);
     let invalid = false;
     const state = yield* wildzRuntimeReadSteps({
@@ -153,7 +160,7 @@ export function createWildzRuntimeCheckpointStore(options: {
   async function retainDurableAtlas(input: Input) {
     const key = keyFor(input), epoch = input.restoreEpoch;
     if (epoch === undefined) return;
-    const held = creationBase(input.playState.ownedWorldAdditions);
+    const held = durableBase(input.playState);
     const known = bases.get(key);
     if (known?.epoch === epoch) {
       known.held = held;
@@ -199,16 +206,24 @@ export function createWildzRuntimeCheckpointStore(options: {
     const { checkpoint } = prepareWildzRuntimeCheckpoint(input);
     const { explorationAtlas: atlas, ...scalarState } = checkpoint.playState;
     const world = scalarState.ownedWorldAdditions;
-    const reuse = base?.held && unchangedRows(base.held.creations, world.creations)
-      && unchangedRows(base.held.creationEvents, world.creationEvents);
-    // v2 and standalone v1 still include the complete world. An older reader
-    // must discard the compact movement instead of interpreting missing data
-    // as a deletion. Never omit a changed, unretained or newly built row.
+    const held = base?.held;
+    const keys = held ? sharedWorldProofs(held.world,worldProofBase(world)) : [];
+    const fields = held && sharedPlayerFields(held.fields,playerFieldBase(scalarState,true),base?.id);
+    const history = scalarState.actionHistory;
+    const prefix = held?.history?.length && retainedHistory(history) ? sharedActivityCount(held.history,history) : 0;
+    // Only append or coalesce a trip. A deletion or interior edit still
+    // carries the entire changed journal. v1/v2/v3 readers remain intact.
+    const tail = !!(prefix && held?.history && (prefix===held.history.length ||
+      (prefix===held.history.length-1 && history[prefix]?.id===held.history[prefix]?.id)));
+    const compact = keys.length || fields || tail;
+    const changes = omitPlayerFields(scalarState,fields);
+    const additions = {...world};
+    for (const name of keys) delete additions[name];
     const packet = base ? { ...checkpoint,
-      schema: reuse ? WILDZ_HELD_CREATION_MOVEMENT_SCHEMA : WILDZ_RUNTIME_MOVEMENT_SCHEMA,
-      playState: reuse ? { ...scalarState, ownedWorldAdditions: {
-        ...world, creations: undefined, creationEvents: undefined
-      } } : scalarState
+      schema: compact ? WILDZ_HELD_MOVEMENT_SCHEMA : WILDZ_RUNTIME_MOVEMENT_SCHEMA,
+      ...(compact ? {carry:{world:keys, fields:fields?.fields ?? [], tail, pulse:wildsPlayerLedgerPulse(input.playState)}} : {}),
+      playState: compact ? { ...changes, ownedWorldAdditions:additions,
+        ...(tail ? {actionHistory:history.slice(prefix)} : {}) } : scalarState
     } : checkpoint;
     let exitKey: string | undefined;
 
@@ -310,7 +325,7 @@ export function createWildzRuntimeCheckpointStore(options: {
       const atlas = matchingBase(saved.record, saved.id, input);
       if (!atlas) return legacy;
       const base: Base = { id: saved.id, atlas, epoch: input.restoreEpoch, lastMovement: saved.head?.id,
-        held: creationBase(input.playState.ownedWorldAdditions) };
+        held: durableBase(input.playState) };
       let state = legacy;
       async function recover(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
         let started = performance.now();
