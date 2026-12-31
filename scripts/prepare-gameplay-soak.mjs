@@ -36,6 +36,7 @@ const edge = process.argv.includes("--edge") ? await prepareEdge() : null;
 const dense = process.argv.includes("--dense") ? (await import("./benchmark-construction-plans.mjs")).denseAdditions : null;
 const transcript = process.argv.includes("--transcript");
 const gathering = process.argv.includes("--gather");
+const large = process.argv.includes("--large") && process.argv.includes("--startup") && !gathering;
 const startup = gathering || process.argv.includes("--startup");
 for (const [mode, formId, player] of seat ? [
   ["seat-" + seat, "voltray-1", { x: 6176 + (seat - 1) % 4 * 3, z: -34860 + Math.floor((seat - 1) / 4) * 3 }]
@@ -45,7 +46,7 @@ for (const [mode, formId, player] of seat ? [
   ["qastone", "titanseal-1", { x: 6180, z: -34864 }],
   ["qahay", "voltray-1", { x: 6236, z: -34866 }]
 ] : startup ? [
-  ["startup", "voltray-1", { x: 6176, z: -34860 }]
+  [large ? "startup-5000" : "startup", "voltray-1", { x: 6176, z: -34860 }]
 ] : dense ? [
   ["dense", "voltray-1", { x: 6176, z: -34860 }]
 ] : edge ? [
@@ -56,7 +57,7 @@ for (const [mode, formId, player] of seat ? [
   ["flight", "voltray-1", { x: 6176, z: -34860 }],
   ["swim", "ledgerfox-1", { x: 4996, z: 4932 }]
 ]) {
-  const inventory = Array.from({ length: startup ? 1000 : 256 }, (_, i) => sealCollectedCard({
+  const inventory = Array.from({ length: large ? 5000 : startup ? 1000 : 256 }, (_, i) => sealCollectedCard({
     formId, ownerReceizId: owner, encounterId: (seat ? "seat:" + seat + ":" : "pressure:") + i, capturedAt: exportedAt
   }));
   inventory[0] = admitLegacyCard(inventory[0], exportedAt);

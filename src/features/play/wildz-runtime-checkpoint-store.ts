@@ -1,3 +1,4 @@
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { yieldOpeningPaint } from "./schedule-after-paint";
 import type { WildzContinuityDatabase } from "@/lib/storage/wildz-indexed-db";
 import type { PlayState } from "./game-state";
@@ -7,7 +8,7 @@ import {
 } from "./wilds-exploration-atlas";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "./wilds-play-state-source";
 import {
-  WILDZ_RUNTIME_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, prepareWildzRuntimeRead, readWildzRuntimeCheckpoint,
+  WILDZ_RUNTIME_MOVEMENT_SCHEMA, prepareWildzRuntimeCheckpoint, wildzRuntimeReadSteps, readWildzRuntimeCheckpoint,
   wildzRuntimeCheckpointKey, writePreparedWildzRuntimeCheckpoint
 } from "./wildz-runtime-checkpoint";
 
@@ -111,10 +112,10 @@ export function createWildzRuntimeCheckpointStore(options: {
     });
   }
 
-  function prepareSerialized(serialized: string, input: Input, movement: boolean) {
+  function* restoreSerialized(serialized: string, input: Input, movement: boolean) {
     const key = keyFor(input);
     let invalid = false;
-    const consume = prepareWildzRuntimeRead({
+    const state = yield* wildzRuntimeReadSteps({
       getItem(readKey) {
         if (readKey === key) return serialized;
         try { return options.getStorage().getItem(readKey); } catch { return null; }
@@ -122,10 +123,7 @@ export function createWildzRuntimeCheckpointStore(options: {
       setItem() {},
       removeItem(removedKey) { if (removedKey === key) invalid = true; }
     }, input, movement);
-    return () => {
-      const state = consume();
-      return invalid ? null : state;
-    };
+    return invalid ? null : state;
   }
 
   async function readLegacy(input: Input, record: LegacyRecord | null) {
@@ -133,7 +131,10 @@ export function createWildzRuntimeCheckpointStore(options: {
     let local = input.playState;
     try { local = readWildzRuntimeCheckpoint(options.getStorage(), input); } catch { /* Try IDB. */ }
     if (record?.schema !== fallbackSchema || typeof record.serialized !== "string") return local;
-    const fallback = prepareSerialized(record.serialized, input, false)();
+    const steps = restoreSerialized(record.serialized, input, false);
+    let result = steps.next();
+    while (!result.done) result = steps.next();
+    const fallback = result.value;
     if (!fallback) {
       await options.database.transaction(["meta"], "readwrite", async tx => {
         const latest = await tx.get<typeof record>("meta", key);
@@ -291,24 +292,31 @@ export function createWildzRuntimeCheckpointStore(options: {
       if (!atlas) return legacy;
       const base: Base = { id: saved.id, atlas, epoch: input.restoreEpoch, lastMovement: saved.head?.id };
       let state = legacy;
-      function prepareRecovery(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
+      async function recover(serialized: string, delta: WildsExplorationAtlas | null, prefer: boolean) {
+        let started = performance.now();
         const held = delta ? { ...state, explorationAtlas: mergeWildsExplorationAtlases(state.explorationAtlas, delta) } : state;
-        const consume = prepareSerialized(serialized, { ...input, playState: held }, true);
-        return () => {
-          const restored = consume();
-          if (!restored) return false;
-          state = prefer ? selectMovement(state, restored) : selectMovement(restored, state);
-          return true;
-        };
+        const steps = restoreSerialized(serialized, { ...input, playState: held }, true);
+        let parsed = false;
+        let result = steps.next();
+        while (!result.done) {
+          // A large JSON parse may already have exhausted the frame. For
+          // later batches yield to input without paying one vsync per page.
+          if (performance.now() - started >= 4) {
+            if (!parsed) await yieldOpeningPaint();
+            else await yieldWildzForeground();
+            if (generation(key) !== fence) return false;
+            started = performance.now();
+          }
+          parsed = true;
+          result = steps.next();
+        }
+        if (!result.value) return false;
+        state = prefer ? selectMovement(state, result.value) : selectMovement(result.value, state);
+        return true;
       }
       if (saved.move && saved.head) {
-        const started = performance.now();
-        const apply = prepareRecovery(saved.move, saved.delta, true);
-        if (performance.now() - started >= 4) {
-          await yieldOpeningPaint();
-          if (generation(key) !== fence) return input.playState;
-        }
-        apply();
+        await recover(saved.move, saved.delta, true);
+        if (generation(key) !== fence) return input.playState;
       }
       bases.set(key, base);
       const recovered = new Set<string>();
@@ -317,7 +325,8 @@ export function createWildzRuntimeCheckpointStore(options: {
           const raw = options.getStorage().getItem(exitKey);
           if (raw) {
             const exit: Exit = JSON.parse(raw);
-            if (prepareRecovery(exit.serialized, exit.delta, exit.after === (saved.head?.id ?? null))()) recovered.add(exitKey);
+            if (await recover(exit.serialized, exit.delta, exit.after === (saved.head?.id ?? null))) recovered.add(exitKey);
+            if (generation(key) !== fence) return input.playState;
           }
         } catch { /* A malformed exit cannot erase an atomic IDB movement. */ }
       }

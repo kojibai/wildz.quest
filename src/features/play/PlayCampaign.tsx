@@ -146,7 +146,7 @@ import {
   type WildsInput
 } from "@/features/play/game-state";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
-import { yieldOpeningPaint } from "./schedule-after-paint";
+import { nextWarmupPaint, yieldOpeningPaint } from "./schedule-after-paint";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { warmMarketHeader } from "../market/wildz-market-header";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
@@ -2820,13 +2820,15 @@ function MountedCampaign({
   useEffect(() => {
     if (!enabled || marketOnly || !worldVisible || !worldDrawn) return;
     let current = true;
-    void wildzGameplayBackground.run(async () => {
-      if (current && !document.hidden) {
-        // Warm code only after the first world frame. Each panel still reads
-        // the latest props on open and can retry a failed background import.
-        await Promise.all([crewPanel.load(), journeyPanel.load(), sagaPanel.load(), commandCenterPanel.load(), stewardPanel.load()]);
+    void (async () => {
+      for (const panel of [crewPanel, journeyPanel, sagaPanel, commandCenterPanel, stewardPanel]) {
+        await nextWarmupPaint();
+        if (!current || document.hidden) return;
+        await wildzGameplayBackground.run(async () => {
+          if (current && !document.hidden) await panel.load();
+        }, { timeoutMs: 2_500 }).catch(() => { /* Panels retry their own modules on open. */ });
       }
-    }, { timeoutMs: 2_500 }).catch(() => { /* Panels retry their own modules on open. */ });
+    })();
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, worldDrawn]);
   const presentJoystickMovement = useRef<(() => void) | null>(null);

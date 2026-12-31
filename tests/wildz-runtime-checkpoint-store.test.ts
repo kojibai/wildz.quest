@@ -440,3 +440,36 @@ test("a release during the paint after movement parsing discards the in-flight p
   }
   assert.deepEqual((await f.store().read(owner)).player, { x: 2, z: 3 });
 });
+
+test("large movement reads preserve every condition and never publish an interrupted projection", async () => {
+  const { sealCollectedCard } = await import("../src/features/play/portable-card");
+  const { admitLocallySealedWildsInventory } = await import("../src/features/play/admitted-inventory");
+  const { wildzRuntimeReadSteps, writeWildzRuntimeCheckpoint, readWildzRuntimeCheckpoint } = await import("../src/features/play/wildz-runtime-checkpoint");
+  const f = fixture();
+  const inventory = admitLocallySealedWildsInventory(Array.from({ length: 513 }, (_, i) => sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: scope.actorId, encounterId: "movement-" + i, capturedAt: "2026-08-11T12:00:00.000Z"
+  })));
+  const playState = { ...createOwnerBoundInitialPlayState(scope.actorId), inventory, selectedAssetId: inventory[0]!.id };
+  const input = { ...scope, playState };
+  writeWildzRuntimeCheckpoint(f.storage, { ...scope, playState: { ...playState, player: { x: 11, z: 7 } } });
+  const sync = readWildzRuntimeCheckpoint(f.storage, input);
+  assert.equal(Object.keys(sync.adventureConditions).length, inventory.length);
+  assert.deepEqual(sync.player, { x: 11, z: 7 });
+  const steps = wildzRuntimeReadSteps(f.storage, input, false);
+  let pauses = 0, result = steps.next();
+  while (!result.done) {
+    assert.equal(result.value, undefined);
+    pauses++;
+    result = steps.next();
+  }
+  assert.ok(pauses >= 3);
+  assert.deepEqual(result.value, sync);
+  const interrupted = wildzRuntimeReadSteps(f.storage, input, false);
+  assert.equal(interrupted.next().done, false);
+  assert.equal(interrupted.next().done, false);
+  inventory.reverse();
+  result = interrupted.next();
+  while (!result.done) result = interrupted.next();
+  assert.equal(result.value, playState);
+  assert.equal(f.values.size, 1);
+});

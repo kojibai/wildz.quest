@@ -206,14 +206,14 @@ function observeTravel() {
 
 // Read-only wallet navigation. Count the retained inventory through
 // the actual ledger UI, then require a fresh HUD draw after closing.
-async function exerciseLedger(page, touch) {
+async function exerciseLedger(page, touch, cards) {
   const begin = await page.evaluate(() => performance.now());
   await page.locator(".wilds-wallet-instrument").tap();
   await page.getByRole("tab", {name: "Ledger"}).tap();
   const ledger = page.locator("#wilds-wallet-panel-ledger");
   const creatures = ledger.getByRole("button", {name:/^Creatures/});
   await creatures.tap();
-  assert.equal(await creatures.locator("b").innerText(), "1000");
+  assert.equal(await creatures.locator("b").innerText(), String(cards));
   await ledger.getByRole("button", {name:"Older", exact:true}).tap();
   await ledger.getByRole("button", {name:"Newer", exact:true}).tap();
   await ledger.getByRole("button", {name:/^Gameplay/}).tap();
@@ -270,7 +270,7 @@ function observeMemory() {
   requestAnimationFrame(tick);
 }
 
-async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger, direction = 1, memory = false) {
+async function sample(context, origin, mode, screenshot, fixedHold, cellular, travel, ledger, direction = 1, memory = false, cpuRate = 1, cards = 1000) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -295,6 +295,7 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
       uploadThroughput: 1_000_000, connectionType: "cellular4g"
     });
   }
+  if (cpuRate !== 1) await session.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
   await page.goto(origin, { waitUntil: "commit" });
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), mode === "offline");
   await page.waitForFunction(() => window.opening?.t.world);
@@ -333,15 +334,18 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
   }
   await touch("touchEnd");
   await page.waitForTimeout(650);
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(expected => {
     const { t } = window.opening;
     const scripts = performance.getEntriesByType("resource").filter(e => e.name.includes(".js") && e.startTime < t.world);
     const canvas = document.querySelector(".wilds-canvas-wrap canvas");
     return { ...window.opening, travel:window.travel, after: document.querySelector(".wildz-minimap").getAttribute("aria-label").split(". ")[1],
-      hasThousand: /\/\s*1000\b/.test(document.body.innerText), worker: !!navigator.serviceWorker.controller,
+      hasThousand: new RegExp("/\\s*" + expected + "\\b").test(document.body.innerText), worker: !!navigator.serviceWorker.controller,
       buffer: [canvas.width, canvas.height], heap: performance.memory.usedJSHeapSize,
       js: scripts.reduce((sum, e) => sum + e.decodedBodySize, 0) };
-  });
+  }, cards);
+  result.cards = cards;
+  result.cpuRate = cpuRate;
+  if (cpuRate !== 1) await session.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   if (travel) {
     const {draws, moves, end} = result.travel;
     const frames = draws.filter(([at]) => at <= end);
@@ -379,8 +383,9 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
   if (mode === "new") {
     await page.getByRole("button", { name: /Open profile for/ }).first().tap();
     const start = Date.now();
-    await page.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles("tmp/gameplay-soak-startup.png");
-    await page.waitForFunction(() => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith("@keeper"));
+    await page.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles(
+      cards === 5000 ? "tmp/gameplay-soak-startup-5000.png" : "tmp/gameplay-soak-startup.png");
+    await page.waitForFunction(() => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith("@keeper"), undefined, {timeout:90000});
     result.importMs = Date.now() - start;
     await page.waitForTimeout(2000);
   }
@@ -389,7 +394,7 @@ async function sample(context, origin, mode, screenshot, fixedHold, cellular, tr
     new Promise((_, reject) => setTimeout(() => reject(Error("No active worker")), 20000))
   ]));
   if (ledger && mode === "offline") {
-    result.ledger = await exerciseLedger(page, touch);
+    result.ledger = await exerciseLedger(page, touch, cards);
     const {intervals, resumeMs} = result.ledger;
     console.log("ledger", {worst: Math.max(...intervals.map(([gap]) => gap)), resumeMs});
   }
@@ -403,11 +408,12 @@ async function main() {
   const { createReceizLocalDiagnostics } = await import("@receiz/sdk/testing");
   const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline", "--interleave", "--reverse", "--memory"].includes(option)));
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor", "--no-head", "--fixed-hold", "--cellular", "--travel", "--ledger", "--repeat-offline", "--interleave", "--reverse", "--memory", "--large", "--cpu2"].includes(option)));
   const visitor = options.includes("--visitor");
   const noHead = options.includes("--no-head");
   const reopen = options.includes("--repeat-offline");
-  if (options.includes("--memory")) assert.ok(options.includes("--travel"),"Use --memory with --travel");
+  if (options.includes("--memory")) assert.ok(options.includes("--travel") || options.includes("--fixed-hold"),
+    "Use --memory with --travel or --fixed-hold");
   if (reopen) {
     assert.ok(options.includes("--fixed-hold") && !noHead && !visitor && !options.includes("--travel") && !options.includes("--ledger"),
       "Use --repeat-offline with --fixed-hold on a restored launch run");
@@ -466,7 +472,8 @@ async function main() {
         }
         const context = profiles.get(index);
         const direction = reopen && mode === "offline" && step % 2 === 0 ? -1 : 1;
-        const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction, options.includes("--memory"));
+        const result = await sample(context, origin, mode, i === 0 && step <= 2 && directory + "/" + name + "-" + mode + ".jpg", options.includes("--fixed-hold"), options.includes("--cellular"), options.includes("--travel"), options.includes("--ledger"), direction, options.includes("--memory"),
+          options.includes("--cpu2") ? 2 : 1, options.includes("--large") ? 5000 : 1000);
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         // Aggregate after the page closes. No diagnostics code in the game loop.
         const diagnostics = createReceizLocalDiagnostics();

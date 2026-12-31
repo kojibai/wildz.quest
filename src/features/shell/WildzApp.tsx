@@ -16,7 +16,7 @@ import { observeWildsKaiUPulse } from "../play/wilds-kai-runtime";
 import {createWildzCreationLibrary} from "@/lib/receiz/wildz-creation-library";
 import {featuredChanged,readFeaturedPrints} from "../profile/featured-prints";
 import {defaultContinuityDatabase} from "@/lib/receiz/wildz-active-identity";
-import { scheduleAfterPaint, yieldOpeningPaint } from "../play/schedule-after-paint";
+import { nextWarmupPaint, scheduleAfterPaint, yieldOpeningPaint } from "../play/schedule-after-paint";
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { audioSilenceChanged } from "../play/wildz-soundtrack";
@@ -364,6 +364,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     void (async () => {
       for (const load of [cleanupWildzPendingVaultRestores, loadWildzProfileSheet, loadWildzVaultSheet,
         () => import("../../lib/receiz/local-seal/browser").then(runtime => runtime.prewarmWildzLocalSealer())]) {
+        await nextWarmupPaint();
+        if (!active) return;
         await wildzGameplayBackground.run(async () => {
           if (active) await load();
         }, { timeoutMs: 2_500 }).catch(() => undefined);
@@ -991,9 +993,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   useEffect(() => {
     let active = true;
     const initialize = async () => {
-      // Start the bundled renderer in parallel with local restore. The loader
-      // already yields between renderer and campaign evaluation.
-      void campaign.load().then(async () => {
+      // The eager Fiber import evaluates in a microtask. Give the existing
+      // session read a turn first, then overlap renderer registration with
+      // owner delivery. A mounted campaign can still load immediately.
+      void yieldOpeningPaint().then(async () => {
+        if (!active) return;
+        await campaign.load();
         // Split the shared region genesis from both module evaluation and
         // the player-specific terrain. Reuse the campaign's existing memo.
         await yieldOpeningPaint();

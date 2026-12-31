@@ -273,52 +273,63 @@ type CheckpointInput = {
 };
 
 export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: CheckpointInput, movement = false) {
-  return prepareWildzRuntimeRead(storage, input, movement)();
+  const steps = wildzRuntimeReadSteps(storage, input, movement);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
 }
 
 // Keep parsed bytes private. A large IDB read can release the main thread
 // between parsing and projection without changing the synchronous reader.
-export function prepareWildzRuntimeRead(storage: RuntimeStorage, input: CheckpointInput, movement: boolean) {
+export function* wildzRuntimeReadSteps(storage: RuntimeStorage, input: CheckpointInput, movement: boolean): Generator<void, PlayState> {
   const key = wildzRuntimeCheckpointKey(input.keyId, input.actorId);
   const serialized = storage.getItem(key);
-  const held = () => input.playState;
   const invalid = () => {
     storage.removeItem(key);
     return input.playState;
   };
-  if (!serialized) return held;
+  if (!serialized) return input.playState;
   let checkpoint: ReturnType<typeof parseWildsCheckpoint>;
   try {
     checkpoint = parseWildsCheckpoint(serialized);
-  } catch { return invalid; }
+  } catch { return invalid(); }
   if (!checkpoint || checkpoint.schema !== (movement ? WILDZ_RUNTIME_MOVEMENT_SCHEMA : RUNTIME_SCHEMA)
     || checkpoint.keyId !== input.keyId || checkpoint.actorId !== input.actorId
-    || typeof checkpoint.vaultRoot !== "string") return invalid;
-  return () => {
-    try {
-      const inventory = checkpoint.vaultRoot === vaultRoot(input.playState.inventory)
-        ? input.playState.inventory
-        : pendingInventoryFor(storage, {
-            keyId: input.keyId,
-            actorId: input.actorId,
-            vaultRoot: checkpoint.vaultRoot,
-            baseInventory: input.playState.inventory
-          }) ?? input.playState.inventory;
-      const admittedInventory = createAdmittedWildsInventory(inventory, input.actorId);
+    || typeof checkpoint.vaultRoot !== "string") return invalid();
+  yield;
+  try {
+    const inventory = checkpoint.vaultRoot === vaultRoot(input.playState.inventory)
+      ? input.playState.inventory
+      : pendingInventoryFor(storage, {
+          keyId: input.keyId,
+          actorId: input.actorId,
+          vaultRoot: checkpoint.vaultRoot,
+          baseInventory: input.playState.inventory
+        }) ?? input.playState.inventory;
+    let admittedInventory = createAdmittedWildsInventory(inventory, input.actorId);
+    if (!admittedInventory) return invalid();
+    // A mutable list can change between batches even though each admitted
+    // card is immutable. Keep the original handle check and pin the order.
+    const captured = inventory.length >= 256 && !Object.isFrozen(inventory)
+      ? retainAdmittedWildsInventory(inventory.slice()) : inventory;
+    if (captured !== inventory) {
+      admittedInventory = createAdmittedWildsInventory(captured, input.actorId);
       if (!admittedInventory) return invalid();
-      let restored = checkpoint.restore(admittedInventory);
-      if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
-      restored = retainClosedWildsCapture(restored, input.playState);
-      const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));
-      return {
-        ...retainWildsExploration(restored, input.playState),
-        inventory,
-        adventureConditions: reuseWildsTraversalConditionReferences(
-          restored.adventureConditions,
-          input.playState.adventureConditions,
-          traversalAssetIds
-        )
-      };
-    } catch { return invalid(); }
-  };
+    }
+    let restored = yield* checkpoint.steps(admittedInventory);
+    if (captured !== inventory && (captured.length !== inventory.length ||
+      captured.some((card, i) => inventory[i] !== card))) return input.playState;
+    if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
+    restored = retainClosedWildsCapture(restored, input.playState);
+    const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));
+    return {
+      ...retainWildsExploration(restored, input.playState),
+      inventory,
+      adventureConditions: reuseWildsTraversalConditionReferences(
+        restored.adventureConditions,
+        input.playState.adventureConditions,
+        traversalAssetIds
+      )
+    };
+  } catch { return invalid(); }
 }

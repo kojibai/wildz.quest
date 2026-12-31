@@ -61,14 +61,19 @@ export async function readOpeningOwner(scope: string, fallback: () => Promise<un
       worker.onmessage = ({ data }) => {
         try {
           if (!started) started = performance.now();
+          // Overlap one worker delivery with the current page. Hold credit
+          // near the end of a slice so a large page cannot build a backlog.
+          const ahead = data?.kind === "inventory" && performance.now() - started < 7;
+          paint ??= yieldOpeningPaint();
+          if (ahead) more();
           const result = receive(data);
           clearTimeout(timer);
           if (result) return resolve(result.value);
           timer = setTimeout(fail, 2000);
           // Limit outstanding work even if a fast worker fills the entire
           // browser queue before the next animation callback.
-          paint ??= yieldOpeningPaint();
-          if (performance.now() - started < 12) more();
+          if (ahead) return;
+          if (performance.now() - started < 11) more();
           else {
             started = 0;
             void paint.then(more).catch(fail);

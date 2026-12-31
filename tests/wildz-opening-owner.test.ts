@@ -169,3 +169,36 @@ test("the opening reader keeps complete growth across pages and preserves absent
     if (value === full) assert.equal(takeOpeningTable(result.playState.livingProgress), true);
   }
 });
+
+test("opening a page hashes each complete UTF-8 card independently, including large cards", async t => {
+  const texts = ["Éclair 🌿", "木".repeat(16000), "x".repeat(40000), "end"].map(name => JSON.stringify({ name }));
+  const rows = parsePinnedProofPage(texts);
+  const native = crypto.subtle.digest.bind(crypto.subtle);
+  const observed: Promise<ArrayBuffer>[] = [];
+  t.mock.method(crypto.subtle, "digest", (algorithm: AlgorithmIdentifier, input: BufferSource) => {
+    const result = native(algorithm, input);
+    observed.push(result);
+    return result;
+  });
+  prepareOpeningCards(rows);
+  assert.equal(observed.length, texts.length);
+  assert.deepEqual(await Promise.all(observed), await Promise.all(texts.map(text => native("SHA-256", new TextEncoder().encode(text)))));
+});
+
+test("one page of read-ahead preserves order and stops at the terminal frame", async () => {
+  const frames = pages(source);
+  let sent = 0, stopped = 0;
+  const worker = {
+    terminate() { stopped++; }, onmessage: null, onerror: null, onmessageerror: null,
+    postMessage(request: string) {
+      assert.equal(request, sent ? "next" : "scope");
+      const data = frames[sent++];
+      assert.ok(data);
+      queueMicrotask(() => (this as unknown as Worker).onmessage!(new MessageEvent("message", {data})));
+    }
+  };
+  const result = await readOpeningOwner("scope", async () => assert.fail(), prepareOpeningCards, () => worker);
+  assert.deepEqual(result, source);
+  assert.equal(sent, frames.length);
+  assert.equal(stopped, 1);
+});

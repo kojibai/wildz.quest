@@ -589,8 +589,11 @@ export function parseWildsCheckpoint(serialized: string) {
   return {
     schema, keyId, actorId, vaultRoot,
     restore(inventory: AdmittedWildsInventory) {
+      return restorePlayStateSource(playSaveEnvelope({ ...playState, inventory: [] }), actorId, inventory);
+    },
+    steps(inventory: AdmittedWildsInventory) {
       const envelope = playSaveEnvelope({ ...playState, inventory: [] });
-      return restorePlayStateSource(envelope, actorId, inventory);
+      return restorePlayStateSteps(envelope, actorId, inventory);
     }
   };
 }
@@ -795,13 +798,22 @@ export function restorePlayState(
   return restorePlayStateSource(typeof value === "string" ? value : null, ownerReceizId, admittedInventory);
 }
 
-function restorePlayStateSource(
+// Normal gameplay, imports and legacy readers remain synchronous. Only the
+// opening reader schedules pauses, while it still owns the private snapshot.
+function restorePlayStateSource(...args: Parameters<typeof restorePlayStateSteps>): PlayState {
+  const steps = restorePlayStateSteps(...args);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+function* restorePlayStateSteps(
   value: string | null | ReturnType<typeof playSaveEnvelope>,
   ownerReceizId?: string,
   admittedInventory?: AdmittedWildsInventory,
   admittedSourceCards?: PortableCardAsset[],
   sourceAtlas?: WildsExplorationAtlas
-): PlayState {
+): Generator<void, PlayState> {
   let recovery: PlayState | undefined;
   const recover = () => recovery ?? (recovery = fallbackPlayState(ownerReceizId));
   if (!value) return recover();
@@ -906,7 +918,10 @@ function restorePlayStateSource(
       }
       return emptyAdventureCondition(asset.id);
     }
+    let projected = 0;
     for (const asset of migratedInventory) {
+      if (projected && projected % 256 === 0) yield;
+      projected++;
       if (asset.id === "__proto__") {
         for (const table of [adventureConditions, hearttreeConditions]) {
           Object.defineProperty(table, asset.id, { writable: true, configurable: true, enumerable: true });
@@ -916,6 +931,7 @@ function restorePlayStateSource(
       adventureConditions[asset.id] = condition;
       if (!Object.hasOwn(hearttreeConditions, asset.id) || !hearttreeConditions[asset.id]) hearttreeConditions[asset.id] = adventureConditionToHearttree(condition);
     }
+    if (projected >= 256) yield;
     for (const receipt of restoredHearttreeReceipts) {
       for (const [assetId, consequence] of Object.entries(receipt.consequences.cards)) {
         if (!Object.hasOwn(adventureConditions, assetId)) continue;

@@ -73,3 +73,11 @@ export function yieldOpeningPaint(runtime: PaintRuntime & {performance?: Pick<Pe
     }, 32);
   });
 }
+
+// Share paint slots across the shell and campaign. Reserve only the start
+// of an optional warmup. A slow import must never block another surface.
+let warmupSlot = Promise.resolve();
+export function nextWarmupPaint() {
+  warmupSlot = warmupSlot.then(() => yieldOpeningPaint(undefined, "entry"));
+  return warmupSlot;
+}

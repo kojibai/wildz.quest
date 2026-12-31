@@ -43,6 +43,7 @@ function isKey(value: unknown): value is CryptoKey {
 const hex = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
 async function digest(value: string) {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(value)));
+  if ("toHex" in hash && typeof hash.toHex === "function") return hash.toHex() as string;
   let result = "";
   for (let i = 0; i < hash.length; i++) result += hex[hash[i]];
   return result;
