@@ -148,6 +148,7 @@ import {
 } from "@/features/play/wilds-night-visibility";
 import { projectCardKaiAppearance } from "@/features/play/card-kai-appearance";
 import { nextWildsExplorerFacing } from "./wilds-explorer-flight-pose";
+import { trainerFooting } from "./wilds-trainer-contact";
 import { trainerRecognizes, type WildsTrainerProjection } from "@/features/play/wilds-saga-trainers";
 import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
 import { WildsReadabilityProvider, useWildsReadability, useWildsCompanionAnchor } from "@/features/play/WildsReadabilityContext";
@@ -1425,15 +1426,12 @@ function TrainerExplorer({ trainer, memories, localPlayer, onSelect, siteRuntime
     return { style: value % 2 ? "female" as const : "male" as const, idle: (value % 360) * Math.PI / 180 };
   }, [trainer.id]);
   const [worldX, , worldZ] = trainer.position;
-  const position = useMemo(() => {
-    const mountainElevation = arenaFloorY(siteSpace.spaceId, worldX, worldZ,
-      wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, worldX, worldZ, Number.NaN));
-    return writeWildsTerrainActorPosition(
-      new THREE.Vector3(), worldX, worldZ, localPlayer.x, localPlayer.z, 0,
-      Number.isFinite(mountainElevation) ? mountainElevation : undefined, terrainElevation
-    );
-  }, [siteRuntime, siteSpace.spaceId, worldX, worldZ, localPlayer.x, localPlayer.z, terrainElevation]);
-  const footing = position.y + terrainElevation;
+  const footing = useMemo(() => trainerFooting(worldX, worldZ,
+    wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, worldX, worldZ, Number.NaN)),
+    [siteRuntime, siteSpace.spaceId, worldX, worldZ]);
+  const position = useMemo(() => writeWildsTerrainActorPosition(
+    new THREE.Vector3(), worldX, worldZ, localPlayer.x, localPlayer.z, 0, footing, terrainElevation
+  ), [footing, worldX, worldZ, localPlayer.x, localPlayer.z, terrainElevation]);
   // A familiar trainer recognizes the explorer from farther away. Do the
   // sight check only when a body moves or the nearby solids change.
   const attention = useMemo(() => {

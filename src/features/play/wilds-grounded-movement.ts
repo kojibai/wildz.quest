@@ -589,6 +589,9 @@ export function resolveWildsGroundMovement(
       // ignored. Rocks and trees that reach the path still block and slide.
       if (options.groundElevationAt && standingOnTerrain && (obstacle.kind === "tree" || obstacle.kind === "rock")
         && Math.min(footY, targetTerrain.elevation) > wildsObstacleVerticalBounds(obstacle).maximum + .001) return false;
+      if (obstacle.id.startsWith("wildz.resident:")) {
+        return wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY, options.groundBodyHeight);
+      }
       return !obstacle.id.startsWith("wildz.component:") || (
         wildsObstacleVerticalBounds(obstacle).maximum > (collisionSupport?.deckY ?? footY) + .001
         && wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY, options.groundBodyHeight)

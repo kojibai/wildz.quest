@@ -50,9 +50,7 @@ function trainerSeed(saga: WildsSagaProjection, definitionId: string, locationId
   return Number.parseInt(digest.slice("sha256:".length, "sha256:".length + 8), 16) >>> 0;
 }
 
-function scatteredTrainerPosition(saga: WildsSagaProjection, seed: number, index: number): readonly [number, number, number] {
-  const dayDigest = sha256PortableBasis(canonicalPortableCardJson({ dayId: saga.dayId, frameworkVersion: saga.frameworkVersion }));
-  const dayOffset = Number.parseInt(dayDigest.slice("sha256:".length, "sha256:".length + 4), 16) % WILDS_NAMED_REGIONS.length;
+function scatteredTrainerPosition(dayOffset: number, seed: number, index: number): readonly [number, number, number] {
   const region = WILDS_NAMED_REGIONS[(dayOffset + index * 2) % WILDS_NAMED_REGIONS.length]!;
   const xJitter = ((seed & 0xffff) / 0xffff - 0.5) * 36;
   const zJitter = (((seed >>> 16) & 0xffff) / 0xffff - 0.5) * 36;
@@ -73,6 +71,8 @@ export function projectSagaTrainers(input: {
   battleMemories: readonly WildsTrainerBattleMemory[];
 }): WildsTrainerProjection[] {
   const playerLevel = Math.max(1, Math.min(100, Math.floor(Number.isFinite(input.playerLevel) ? input.playerLevel : 1)));
+  const dayDigest = sha256PortableBasis(canonicalPortableCardJson({ dayId: input.saga.dayId, frameworkVersion: input.saga.frameworkVersion }));
+  const dayOffset = Number.parseInt(dayDigest.slice("sha256:".length, "sha256:".length + 4), 16) % WILDS_NAMED_REGIONS.length;
   return input.saga.chapter.trainers.map((definition, index) => {
     const rematchIndex = input.battleMemories.filter((memory) => memory.trainerId === definition.id && Number.isFinite(Date.parse(memory.settledAt))).length;
     const seed = trainerSeed(input.saga, definition.id, definition.locationId, rematchIndex);
@@ -81,7 +81,7 @@ export function projectSagaTrainers(input: {
       kind: "npc",
       name: definition.name,
       locationId: definition.locationId,
-      position: scatteredTrainerPosition(input.saga, seed, index),
+      position: scatteredTrainerPosition(dayOffset, seed, index),
       tier: definition.tier,
       affinity: definition.affinity,
       seed,

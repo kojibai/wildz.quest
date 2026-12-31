@@ -1,3 +1,4 @@
+import { sweptBodyBox } from "./wilds-body-sweep";
 import { caveDirections } from "./wilds-cave-exterior";
 import { caveBoundaries, CAVE_WALL_RELIEF } from "./wilds-cave-boundaries";
 import { surfaceHeight, isCaveGround } from "./wilds-cave-floor";
@@ -9,6 +10,9 @@ import { wildsDiscoverySiteDiagnostics, wildsMountainFieldValue, type WildsDisco
 
 const OUTER = "wildz.space.outer.v1";
 const CELL = 16;
+// A centre query also covers a shoulder over the next cell boundary.
+// Longer sweeps use the range query rather than scanning the neighborhood.
+const CONTACT_MARGIN = 1;
 export const WILDS_SITE_PORTAL_INTERACTION_RADIUS = 3.2;
 export const WILDS_SITE_PORTAL_CUE_RADIUS = 14;
 const EMPTY = Object.freeze([]) as readonly never[];
@@ -66,9 +70,9 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
   const mountains: Index<WildsMountainField> = new Map();
   const discoveries = new Map<number, Map<number, readonly WildsDiscoverySiteProjection[]>>();
   const thresholds = new Map<string,Point3>();
-  for(const portal of physical.portals)if(portal.threshold)thresholds.set(portal.siteKey,portal.threshold);
+  const byKey = new Map(physical.sites.map(site => [site.key, site]));
   const interiorSites = new Map<string, WildsDiscoverySiteProjection>();
-  physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v)); physical.ceilings.forEach((v) => add(ceilings, v, WILDS_PLAYER_BODY_RADIUS)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
+  physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v, CONTACT_MARGIN)); physical.ceilings.forEach((v) => add(ceilings, v, WILDS_PLAYER_BODY_RADIUS)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
   physical.climbingLandmarks?.forEach(landmark => add(mountains, landmark.ridge));
   physical.sites.forEach((site) => {
     const minX = Math.floor((site.entrance.x - 14) / CELL), maxX = Math.floor((site.entrance.x + 14) / CELL);
@@ -77,8 +81,12 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
       let column = discoveries.get(x); if (!column) { column = new Map(); discoveries.set(x, column); }
       for (let z = minZ; z <= maxZ; z += 1) { const bucket = column.get(z); if (bucket) (bucket as WildsDiscoverySiteProjection[]).push(site); else column.set(z, [site]); }
     }
-    for (const portal of physical.portals) if (portal.siteKey === site.key) interiorSites.set(portal.toSpaceId, site);
   });
+  for (const portal of physical.portals) {
+    if (portal.threshold) thresholds.set(portal.siteKey, portal.threshold);
+    const site = byKey.get(portal.siteKey);
+    if (site) interiorSites.set(portal.toSpaceId, site);
+  }
   indexBuilds += 1; return { surfaces, solids, ceilings, encounters, waters, mountains, discoveries, thresholds, interiorSites };
 }
 export function prepareWildsSiteRuntime(physical: WildsDiscoveryPhysicalNeighborhood): WildsSiteRuntimeProjection {
@@ -142,11 +150,38 @@ export function caveHasFooting(runtime:WildsSiteRuntimeProjection, space:string,
 }
 function contains(value: Readonly<{ center: Point3; halfExtents: Point3 }>, x: number, y: number, z: number, margin = 0) { return Math.abs(x - value.center.x) <= value.halfExtents.x + margin && Math.abs(y - value.center.y) <= value.halfExtents.y && Math.abs(z - value.center.z) <= value.halfExtents.z + margin; }
 function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number,
-  sx = x, sy = y, sz = z) {
+  sx = x, sy = y, sz = z, height = WILDS_PLAYER_BODY_HEIGHT) {
   let caveGap=Infinity;
-  const solids=at(solidIndex(runtime,spaceId),spaceId,x,z);
+  const span = Math.max(Math.abs(x - sx), Math.abs(z - sz));
+  const solids = span + radius <= CONTACT_MARGIN
+    ? at(solidIndex(runtime, spaceId), spaceId, x, z)
+    : nearbyWildsSiteSolids(runtime, spaceId, (sx + x) / 2, (sz + z) / 2, span / 2 + radius);
   for (const solid of solids) {
-    if (solid.kind === "mountain-envelope" || !contains(solid, x, y + .78, z, radius)) continue;
+    if (solid.kind === "mountain-envelope") continue;
+    const { center: c, halfExtents: h } = solid;
+    // Floors and steps have their own climbing and support rules. A rail,
+    // post, resident or counter instead occupies its full visible height.
+    if (solid.kind === "fixture"
+      ? y >= c.y + h.y - .00001 || y + height <= c.y - h.y + .00001
+      : Math.abs(y + .78 - c.y) > h.y) continue;
+    const dx = Math.abs(x - c.x) - h.x, dz = Math.abs(z - c.z) - h.z;
+    if (dx > radius || dz > radius) {
+      if (span === 0 || dx > radius + span || dz > radius + span) continue;
+      // Permit leaving a previous contact. A clear start must sweep the
+      // segment even when both endpoints clear a thin post or corner.
+      if (Math.abs(sx - c.x) <= h.x + radius && Math.abs(sz - c.z) <= h.z + radius) continue;
+      if (sweptBodyBox(radius, sx, sz, x, z, c.x, c.z, h.x, h.z)) return true;
+      continue;
+    }
+    if (solid.kind === "fixture") {
+      // A pre-update save can be inside a newly admitted object. Allow
+      // recovery only along an axis that increases face clearance.
+      const px = sx - c.x, pz = sz - c.z;
+      if (Math.abs(px) <= h.x + radius && Math.abs(pz) <= h.z + radius &&
+          ((dx > Math.abs(px) - h.x + .000001 && px * (x - sx) >= 0) ||
+           (dz > Math.abs(pz) - h.z + .000001 && pz * (z - sz) >= 0))) continue;
+      return true;
+    }
     if (spaceId!==OUTER && solid.id.startsWith("cave-wall:")) {
       const c=solid.center,h=solid.halfExtents;
       caveGap=Math.min(caveGap,Math.max(Math.abs(x-c.x)-h.x,Math.abs(z-c.z)-h.z));
@@ -518,7 +553,7 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
     const crossing = crossingFloorAt(runtime, spaceId, x, z);
     const collisionY = airborne ? targetY : crossing?.center.y ?? footY;
     if ((interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
-      || isBlocked(runtime, spaceId, x, collisionY, z, radius, sx, sy, sz)) return true;
+      || isBlocked(runtime, spaceId, x, collisionY, z, radius, sx, sy, sz, groundBodyHeight)) return true;
     if (interior && surface && isCaveGround(surface) && radius > 0) {
       // A chamber ends at its exposed rim. Test the leading shoulder only
       // near that rim so joined galleries and excavations stay open and

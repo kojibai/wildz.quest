@@ -142,9 +142,10 @@ const campaign = createPrewarmedPanel(async () => {
     await yieldOpeningPaint();
     start = performance.now();
   }
-  await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
+  // Give the existing pixel worker the scene registration window too.
   const { prepareWildsPlantTextures } = await import(/* webpackMode: "eager" */ "../play/wilds-natural-material");
   prepareWildsPlantTextures();
+  await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
   // The campaign registers several more milliseconds of modules. Keep
   // that optional work out of the same turn as a slow scene import.
   if (performance.now() - start >= 6) await yieldOpeningPaint();

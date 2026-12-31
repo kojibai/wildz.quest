@@ -143,6 +143,7 @@ import {
   type PlayState,
   type WildsInput
 } from "@/features/play/game-state";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { yieldOpeningPaint } from "./schedule-after-paint";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { warmMarketHeader } from "../market/wildz-market-header";
@@ -205,7 +206,8 @@ import { resolveWildsContextAction } from "@/features/play/wilds-context-action"
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "@/features/play/wilds-creature-mandate";
 import { admitWildsGroveAction, previewWildsGroveAction, type WildsGroveActionKind } from "@/features/play/wilds-regenerative-grove";
 import { admitWildsEmissionOutcome } from "@/features/play/wilds-world-emission";
-import { wildsWorldSourceEmission } from "@/features/play/wilds-world-genesis";
+import { createTrainerCover, trainerStations } from "./wilds-trainer-contact";
+import { wildsWorldSourceEmission, wildsWorldSourceGenesis } from "@/features/play/wilds-world-genesis";
 import { createWildsGroveResourceLot } from "@/features/play/wilds-resource-lot";
 import type { WildsGroveExperienceAction } from "@/features/play/WildsRegenerativeGroveExperience";
 import { landmarkAtPosition, WILDS_FLAGSHIP_LANDMARKS, type WildsLandmarkId } from "@/features/play/wilds-landmarks";
@@ -598,25 +600,29 @@ const FieldCue = memo(function FieldCue({ cards, message }: {
 // admitted position. The live campaign still selects the current region,
 // applies construction and owns all movement and collision state.
 export function PlayCampaign(props: Parameters<typeof MountedCampaign>[0]) {
-  const [mount, setMount] = useState(() => {
-    if (!props.enabled || props.marketOnly || typeof window === "undefined") return true;
+  const [preparation, setPreparation] = useState<"ready" | "paint" | "task">(() => {
+    if (!props.enabled || props.marketOnly || typeof window === "undefined") return "ready";
+    const started = performance.now();
+    // The local world hook otherwise builds all 25 genesis regions in
+    // the same React component as the HUD. The shared source memo owns
+    // this immutable result. Never construct a second player projection.
+    if (!props.initialWorld) wildsWorldSourceGenesis();
     const player = (props.initialState ?? initialPlayState).player;
     const region = wildsDiscoverySiteRegionForPosition(player);
     appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z, player.origin));
-    return false;
+    return performance.now() - started >= 5 ? "paint" : "task";
   });
-  // A warm terrain cache can mean checkpoint restoration just populated
-  // it in this very frame. Separate the whole opening projection from HUD
-  // mount even when the final terrain lookup itself is inexpensive.
+  // Only a fast, already warm projection can resume between paints. Always
+  // leave the current task and keep the full paint for a newly built region.
   useEffect(() => {
-    if (mount) return;
+    if (preparation === "ready") return;
     let active = true;
-    void yieldOpeningPaint().then(() => {
-      if (active) startTransition(() => setMount(true));
+    void (preparation === "paint" ? yieldOpeningPaint() : yieldWildzForeground()).then(() => {
+      if (active) startTransition(() => setPreparation("ready"));
     });
     return () => { active = false; };
-  }, [mount]);
-  return mount ? <MountedCampaign {...props} /> : null;
+  }, [preparation]);
+  return preparation === "ready" ? <MountedCampaign {...props} /> : null;
 }
 
 function MountedCampaign({
@@ -2174,7 +2180,7 @@ function MountedCampaign({
   const constructionComponents = worldGeometry?.constructionComponents;
   const constructionMaterialContributions = worldGeometry?.constructionMaterialContributions;
   const constructionWorkContributions = worldGeometry?.constructionWorkContributions;
-  const livingPhysicalObstacles = useMemo(
+  const livingScenery = useMemo(
     () => sites && bosses && structures && constructionComponents && constructionMaterialContributions && constructionWorkContributions
       ? projectWildsRenderedLivingObstacles({ sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.player.origin) : [],
     [sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.player.origin]
@@ -2216,6 +2222,25 @@ function MountedCampaign({
     [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads,state.player.origin]
   );
   const siteRuntime = useMemo(() => prepareWildsSiteRuntime(sitePhysical), [sitePhysical]);
+  const kaiMoment = useMemo(() => resolveWildsRuntimeKaiMoment({
+    uPulse: kaiUPulse || localUPulse,
+    mode: hasLiveKai ? livingWorld.mode : "local",
+    cursor: livingWorld.snapshot?.cursor ?? null
+  }), [kaiUPulse, localUPulse, hasLiveKai, livingWorld.mode, livingWorld.snapshot?.cursor]);
+  const saga = useMemo(() => projectWildsSaga({
+    moment: kaiMoment,
+    framework: wildsSagaFramework(),
+    memories: livingWorld.snapshot?.story.memories ?? []
+  }), [kaiMoment, livingWorld.snapshot?.story.memories]);
+  const sagaPlayer = livingWorld.snapshot?.players[ownerReceizId] ?? null;
+  const sagaTrainers = useMemo(() => projectResidentTrainers(
+    saga, sagaPlayer?.trainerLevel ?? state.level, livingWorld.snapshot?.trainers
+  ), [saga, sagaPlayer?.trainerLevel, state.level, livingWorld.snapshot?.trainers]);
+  const stations = useMemo(() => trainerStations(sagaTrainers, state.siteSpace.spaceId, terrainOrigin),
+    [sagaTrainers, state.siteSpace.spaceId, terrainOrigin]);
+  const trainerCover = useMemo(createTrainerCover, []);
+  const livingPhysicalObstacles = useMemo(() => trainerCover(siteRuntime, livingScenery, stations),
+    [trainerCover, siteRuntime, livingScenery, stations]);
   const vision=useMemo(()=>{
     if(!missionOpen)return null;
     let entry;
@@ -2365,9 +2390,9 @@ function MountedCampaign({
     return projectActiveCreationContext({ active: creationOpen,
       context: creationContext ? { ...creationContext, spaceId: state.siteSpace.spaceId } : null,
       world: currentCreationWorldSource,
-      physical: { projections: creationPhysical.projections, obstacles: livingPhysicalObstacles, sites: sitePhysical }
+      physical: { projections: creationPhysical.projections, obstacles: livingScenery, sites: sitePhysical }
     });
-  }, [creationOpen, creationContext, state.siteSpace.spaceId, creationWorldSnapshot, currentCreationWorldSource, creationPhysical.projections, livingPhysicalObstacles, sitePhysical]);
+  }, [creationOpen, creationContext, state.siteSpace.spaceId, creationWorldSnapshot, currentCreationWorldSource, creationPhysical.projections, livingScenery, sitePhysical]);
   const validateWorldCreation = useCallback<NonNullable<CreationSessionProps['validatePlacement']>>((plan, definition) =>
     localCreation.controller.validatePlacement(plan, liveCreationContext ?? undefined, definition), [localCreation.controller, liveCreationContext]);
   const restoreLocalWorld = livingWorld.restoreLocalSource;
@@ -2482,11 +2507,6 @@ function MountedCampaign({
     if (isWildsTemporalContinuityError(error)) void refreshLivingWorld();
     showWorldFeedback(friendlyWildsGameplayError(error, fallback), true);
   }, [refreshLivingWorld, showWorldFeedback]);
-  const kaiMoment = useMemo(() => resolveWildsRuntimeKaiMoment({
-    uPulse: kaiUPulse || localUPulse,
-    mode: hasLiveKai ? livingWorld.mode : "local",
-    cursor: livingWorld.snapshot?.cursor ?? null
-  }), [kaiUPulse, localUPulse, hasLiveKai, livingWorld.mode, livingWorld.snapshot?.cursor]);
   const livePlayerEnergy=useMemo(()=>projectPlayerBreathState({energy:state.energy,playerBreaths:state.playerBreaths},kaiMoment.uPulse),[state.energy,state.playerBreaths,kaiMoment.uPulse]);
   const presentationState=useMemo(()=>({...state,...livePlayerEnergy}),[state,livePlayerEnergy]);
   const [,refreshName]=useState(0);
@@ -2671,12 +2691,6 @@ function MountedCampaign({
     }
   });
   useEffect(() => { setRoamingDialogOpen(roamingBattle.dialogProps.open); }, [roamingBattle.dialogProps.open]);
-  const saga = useMemo(() => projectWildsSaga({
-    moment: kaiMoment,
-    framework: wildsSagaFramework(),
-    memories: livingWorld.snapshot?.story.memories ?? []
-  }), [kaiMoment, livingWorld.snapshot?.story.memories]);
-  const sagaPlayer = livingWorld.snapshot?.players[ownerReceizId] ?? null;
   const explorerWorldRevision = livingWorld.snapshot?.revision;
   useEffect(() => {
     if (explorerWorldRevision === undefined || !sagaPlayer) return;
@@ -2703,9 +2717,6 @@ function MountedCampaign({
     const sagaPrimaryProgress = sagaPrimaryNodes.reduce((total, node) => total + node.progress, 0);
     return { sagaMissions, sagaProgressPercent: sagaPrimaryTarget ? Math.round(sagaPrimaryProgress / sagaPrimaryTarget * 100) : 0 };
   }, [saga, sagaPlayer?.contributions, ownerReceizId]);
-  const sagaTrainers = useMemo(() => projectResidentTrainers(
-    saga, sagaPlayer?.trainerLevel ?? state.level, livingWorld.snapshot?.trainers
-  ), [saga, sagaPlayer?.trainerLevel, state.level, livingWorld.snapshot?.trainers]);
   const openTrainerEncounter = (trainer: WildsTrainerProjection, origin: "world" | "mission") => {
     const trainerActionAllowed = origin === "mission"
       ? modalOwner === "none" && worldOverlayState.panelKey === "mission"
@@ -2738,8 +2749,8 @@ function MountedCampaign({
     return applyCommittedArenaSettlement(current, settlement);
   }), []);
   const underRoof = useMemo(() => aerialMode === "ground" &&
-    roomAmbience(state.siteSpace, activeShowcase, livingPhysicalObstacles, creationNavigation, playerStructureSupport),
-    [aerialMode, state.siteSpace, activeShowcase, livingPhysicalObstacles, creationNavigation, playerStructureSupport]);
+    roomAmbience(state.siteSpace, activeShowcase, livingScenery, creationNavigation, playerStructureSupport),
+    [aerialMode, state.siteSpace, activeShowcase, livingScenery, creationNavigation, playerStructureSupport]);
   const audioScene = useMemo(() => {
     const biome = projectWildsBiome(
       Math.floor(state.player.x / 12),
@@ -3225,10 +3236,10 @@ function MountedCampaign({
       context: { worldId: "wilds:global:v3", spaceId, pose: { position: wildsBuildGroundPoint({ x, z, y: elevation,...(origin?{origin}:{}) }, spaceId, elevation), yaw },
         budget: atlasBuildBudget, techniques: [], quality: qualityProfile.tier === "low" ? "low" : "high" },
       world: readAtlasWorldSource,
-      physical: { projections: creationPhysical.projections, obstacles: livingPhysicalObstacles, sites: atlasSitePhysical }
+      physical: { projections: creationPhysical.projections, obstacles: livingScenery, sites: atlasSitePhysical }
     });
   }, [atlasPlanningActive, atlasBuildSite, atlasSitePhysical, constructionTerrainPads, atlasBuildBudget, qualityProfile.tier,
-    readAtlasWorldSource, creationWorldSnapshot, creationPhysical.projections, livingPhysicalObstacles]);
+    readAtlasWorldSource, creationWorldSnapshot, creationPhysical.projections, livingScenery]);
   if (activeAtlasContext) atlasCreationContextRef.current = { ownerId: ownerReceizId, context: activeAtlasContext };
   else if (!atlasBuildOpen || atlasCreationContextRef.current?.ownerId !== ownerReceizId) atlasCreationContextRef.current = null;
   const atlasContext = atlasCreationContextRef.current?.context;
@@ -5858,7 +5869,7 @@ function MountedCampaign({
               onSelectPlayer={(player) => {
                 if (canUseWorldStage()) multiplayer.selectPlayer(player);
               }}
-              trainers={sagaTrainers}
+              trainers={stations}
               onSelectTrainer={(trainer) => openTrainerEncounter(trainer, "world")}
               onSearchPoint={(point) => {
                 if (creationPlacing) {

@@ -4,7 +4,7 @@ import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import {frameShape} from "./wilds-addressed-terrain";
 import {worldDistance,gridCacheKey,gridPoint,worldGridKey,type WorldPoint} from "./wilds-world-frame";
 import { WILDS_FLAGSHIP_LANDMARKS } from './wilds-landmarks';
-import { WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, withinWildsMajorRoute } from './wilds-terrain-authority';
+import { wildsTileInReach, WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, withinWildsMajorRoute } from './wilds-terrain-authority';
 import { biomeForWorldTile,wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { PLAYER_BREATH_CAPACITY_MICRO } from './player-breath-energy';
 import { wildsAnimalFoodSource, type WildsAnimalFoodReceipt } from './wilds-animal-ecology';
@@ -183,12 +183,15 @@ export function projectWildsNourishmentPlants(input: {
   const radius = Math.min(input.radius, 96), result: (WildsNourishmentPlant & ReturnType<typeof wildsNourishmentSourceAt> & { distance: number; canGather: boolean })[] = [];
   const minX = Math.floor((input.player.x - radius) / WILDS_TERRAIN_TILE_SIZE), maxX = Math.floor((input.player.x + radius) / WILDS_TERRAIN_TILE_SIZE);
   const minZ = Math.floor((input.player.z - radius) / WILDS_TERRAIN_TILE_SIZE), maxZ = Math.floor((input.player.z + radius) / WILDS_TERRAIN_TILE_SIZE);
-  for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) for (const plant of wildsNourishmentPlantsForTile(x, z,input.player.origin)) {
-    const distance = worldDistance(input.player,plant.position);
-    if (distance > radius) continue;
-    const crop = visibleCrop(plant, input.sourceStates?.[plant.sourceId], input.kaiUPulse);
-    const verticalReach = input.player.y === undefined || (Number.isFinite(input.player.y) && Math.abs(input.player.y - plant.position.y) <= WILDS_NOURISHMENT_VERTICAL_REACH);
-    result.push({ ...plant, ...crop, distance, canGather: crop.remaining > 0 && distance <= WILDS_NOURISHMENT_GATHER_REACH && verticalReach });
+  for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
+    if (!wildsTileInReach(x, z, input.player, radius)) continue;
+    for (const plant of wildsNourishmentPlantsForTile(x, z,input.player.origin)) {
+      const distance = worldDistance(input.player,plant.position);
+      if (distance > radius) continue;
+      const crop = visibleCrop(plant, input.sourceStates?.[plant.sourceId], input.kaiUPulse);
+      const verticalReach = input.player.y === undefined || (Number.isFinite(input.player.y) && Math.abs(input.player.y - plant.position.y) <= WILDS_NOURISHMENT_VERTICAL_REACH);
+      result.push({ ...plant, ...crop, distance, canGather: crop.remaining > 0 && distance <= WILDS_NOURISHMENT_GATHER_REACH && verticalReach });
+    }
   }
   return result.sort((a, b) => a.distance - b.distance || a.sourceId.localeCompare(b.sourceId));
 }

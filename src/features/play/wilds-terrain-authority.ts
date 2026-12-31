@@ -4,6 +4,15 @@ import { WILDS_AUTHORED_OVERLOOKS, WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } fro
 
 export const WILDS_TERRAIN_VERSION = "wildz.terrain.v1" as const;
 export const WILDS_TERRAIN_TILE_SIZE = 12;
+
+/** Broad phase only. All generated anchors are inside their own tile.
+ * Callers include their full travel envelope and still check actual distance. */
+export function wildsTileInReach(x:number, z:number, player:{x:number;z:number}, reach:number) {
+  const size = WILDS_TERRAIN_TILE_SIZE;
+  const dx = Math.max(0, x * size - player.x, player.x - (x + 1) * size);
+  const dz = Math.max(0, z * size - player.z, player.z - (z + 1) * size);
+  return dx * dx + dz * dz <= reach * reach;
+}
 export const WILDS_SHORE = -1.1;
 export const WILDS_TERRAIN_WATER_SURFACE_ELEVATION = -1.06;
 export const WILDS_LANDMARK_LEVEL_APRON = 4.25;

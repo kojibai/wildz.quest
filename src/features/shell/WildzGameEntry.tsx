@@ -42,7 +42,12 @@ async function loadShell() {
 
 // Use the same server-rendered opening and keep the shell in the initial
 // offline bundle. Module evaluation can yield without a second download.
-const Shell = lazy(loadShell);
+// On a restored document the first paint can precede hydration. Begin
+// module preparation at that paint and let React join the same promise.
+// Only the mounted app selects the active session and reads held state.
+const preparing = typeof window === "undefined" ? undefined : loadShell();
+void preparing?.catch(() => undefined);
+const Shell = lazy(() => preparing ?? loadShell());
 
 // Next already resolves the client entry lazily. Export a concrete component
 // so React never receives a lazy component as the result of another lazy load.

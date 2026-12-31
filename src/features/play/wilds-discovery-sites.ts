@@ -142,7 +142,7 @@ export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   regionZ: number;
   sites: readonly WildsDiscoverySiteProjection[];
   surfaces: readonly WildsSiteSurface[];
-  solids: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3; kind?: "mountain-envelope" }>[];
+  solids: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3; kind?: "mountain-envelope" | "fixture" }>[];
   mountainFields: readonly WildsMountainField[];
   ceilings: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3 }>[];
   portals: readonly Readonly<{ id: string; siteKey: string; position: Point3; fromSpaceId: "wildz.space.outer.v1"; toSpaceId: string;

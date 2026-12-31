@@ -1,3 +1,4 @@
+import { DEALER_OFFSET, OUTFITTER_OFFSET } from "./wilds-building-showcases";
 import { useFrame } from "@react-three/fiber";
 import { WildsExplorer } from "./WildsExplorer";
 import { guideWildsHand, type WildsHandActionState } from "./wilds-player-actions";
@@ -139,8 +140,8 @@ export function WildsFieldGameProps({game}: {game: FieldGameScene}) {
     {gate && <TrailArch point={gate} color={finish ? "#ffdc73" : "#7dffcd"}/>}
     {next && <TrailArch point={next} color={color} ahead/>}
     {table && staff && <>
-      <CounterResident name={staff.dealer} x={table.x} y={staff.floor} z={table.z-.64} dealing hand={hand}/>
-      <CounterResident name={staff.shop.name} x={staff.shop.x} y={staff.floor} z={staff.shop.z-.66}/>
+      <CounterResident name={staff.dealer} x={table.x} y={staff.floor} z={table.z-DEALER_OFFSET} dealing hand={hand}/>
+      <CounterResident name={staff.shop.name} x={staff.shop.x} y={staff.floor} z={staff.shop.z-OUTFITTER_OFFSET}/>
     </>}
     {table && <group position={[table.x,table.y+.018,table.z]}>
       <mesh rotation={[-Math.PI/2,0,0]}><planeGeometry args={[1.12,game.guestCards && hand ? .9 : .6]}/><meshStandardMaterial color="#134338"/></mesh>

@@ -1,6 +1,10 @@
 import type { WildsDiscoveryPhysicalNeighborhood, WildsSiteSurface } from './wilds-discovery-sites';
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 
+// Local offsets are shared by the rendered rigs and the physical stations.
+// Leave room for the back wall and for hands reaching over the counter.
+export const DEALER_OFFSET = .64;
+export const OUTFITTER_OFFSET = .66;
 const OUTER = 'wildz.space.outer.v1';
 type Point = Readonly<{ x: number; y: number; z: number }>;
 type Solid = WildsDiscoveryPhysicalNeighborhood['solids'][number];
@@ -36,9 +40,10 @@ function buildShowcase(config: {
   const parts: WildsBuildingShowcasePart[] = [], surfaces: WildsSiteSurface[] = [], solids: Solid[] = [];
   const ledges: WildsClimbLedge[] = [];
   const world = (px: number, py: number, pz: number) => pt(q(px + x), q(py + floor), q(pz + z));
-  const box = (label: string, px: number, py: number, pz: number, sx: number, sy: number, sz: number, color: Color, solid = false, gable = false) => {
+  const box = (label: string, px: number, py: number, pz: number, sx: number, sy: number, sz: number, color: Color, solid: boolean | 'fixture' = false, gable = false) => {
     parts.push(Object.freeze({ position: pt(px, py, pz), size: pt(sx, sy, sz), color, ...(gable ? { gable: true as const } : {}) }));
-    if (solid) solids.push(Object.freeze({ id: `${id}:crossing:${label}`, siteKey: id, spaceId: OUTER, center: world(px, py, pz), halfExtents: pt(sx / 2, sy / 2, sz / 2) }));
+    if (solid) solids.push(Object.freeze({ id: `${id}:crossing:${label}`, siteKey: id, spaceId: OUTER, center: world(px, py, pz), halfExtents: pt(sx / 2, sy / 2, sz / 2),
+      ...(solid === 'fixture' ? { kind: 'fixture' as const } : {}) }));
   };
   const slab = (label: string, px: number, py: number, pz: number, sx: number, sz: number, thickness: number, color: Color = 'foundation') => {
     box(label, px, py - thickness / 2, pz, sx, thickness, sz, color, true);
@@ -66,14 +71,14 @@ function buildShowcase(config: {
   box('gable', 0, wall + .16 + roof / 2, 0, width + .8, roof, depth + .8, 'roof', false, true);
   if (manor) {
     for (const side of [-1, 1]) {
-      box('tower', side * (hx - 1.38), wall + .72, -hz + 1.56, 2.65, 1.45, 2.9, 'wall');
+      box(`tower-${side}`, side * (hx - 1.38), wall + .72, -hz + 1.56, 2.65, 1.45, 2.9, 'wall', 'fixture');
       box('tower-roof', side * (hx - 1.38), wall + 2.13, -hz + 1.56, 3.02, 1.42, 3.25, 'roof', false, true);
       box('tower-window', side * (hx - 1.38), wall + .80, -hz + 3.03, .76, .82, .055, 'window');
     }
   }
   for (const side of [-1, 1]) {
     for (const column of [door / 2 + .09, hx - .23]) {
-      box('post', side * column, wall / 2, hz + .14, .20, wall + .15, .27, 'trim');
+      box(`post-${side}-${column}`, side * column, wall / 2, hz + .14, .20, wall + .15, .27, 'trim', 'fixture');
     }
     for (const distance of manor ? [.34, .72] : [.52]) {
       const wx = side * (door / 2 + bay * distance);
@@ -84,14 +89,22 @@ function buildShowcase(config: {
     }
     box('lantern', side * (door / 2 + .37), 2.2, hz + .24, .16, .25, .16, 'lamp');
   }
-  box('rear-counter', -hx * .41, .40, -hz + 1.36, Math.min(3.1, width * .4), .8, .70, 'trim', true);
-  box('far-counter', hx * .53, .36, -hz + 1.58, Math.min(2.6, width * .31), .72, .69, 'trim', true);
+  box('rear-counter', -hx * .41, .40, -hz + 1.36, Math.min(3.1, width * .4), .8, .70, 'trim', 'fixture');
+  box('far-counter', hx * .53, .36, -hz + 1.58, Math.min(2.6, width * .31), .72, .69, 'trim', 'fixture');
+  // Staff are already drawn by WildsFieldGameProps. Index their standing
+  // volume without adding a second mesh or another frame subscription.
+  const resident = (role: string, px: number, pz: number) => {
+    solids.push(Object.freeze({ id: `${id}:crossing:${role}`, siteKey: id, spaceId: OUTER, kind: 'fixture',
+      center: world(px, .775, pz), halfExtents: pt(.29, .775, .27) }));
+  };
+  resident('dealer', -hx * .41, -hz + 1.36 - DEALER_OFFSET);
+  resident('outfitter', hx * .53, -hz + 1.58 - OUTFITTER_OFFSET);
   const terraceX = hx + 1.2;
   slab('side-terrace', terraceX, 1.52, -.3, 2.4, 3.65, 2.7);
   slab('terrace-foot', terraceX, 0, 2.1825, 2.4, 1.315, 1.68);
   ledges.push(Object.freeze({ id: `${id}:terrace-lip`, spaceId: OUTER, ...world(terraceX, 1.52, 1.525), heading: 0, halfWidth: 1.2 }));
-  for (const along of [-1.47, -.62, .24, 1.1]) box('terrace-spindle', terraceX + 1.06, 1.92, along, .13, .8, .13, 'trim');
-  box('terrace-rail', terraceX + 1.06, 2.29, -.19, .18, .13, 3.3, 'trim');
+  for (const along of [-1.47, -.62, .24, 1.1]) box(`terrace-spindle-${along}`, terraceX + 1.06, 1.92, along, .13, .8, .13, 'trim', 'fixture');
+  box('terrace-rail', terraceX + 1.06, 2.29, -.19, .18, .13, 3.3, 'trim', 'fixture');
   // A close sign identifies the architecture and leaves the front walkway clear.
   box('blade-sign', -door / 2 - .66, 2.49, hz + .36, .52, .34, .082, 'trim');
   return Object.freeze({ id, name, description, buildPrompt, origin, entrance: world(0, 0, hz + .58), palette: Object.freeze(palette),

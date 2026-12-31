@@ -8,7 +8,7 @@ import { verifyWildsStewardTool } from './wilds-steward-construction';
 import { projectWildsConstructionProgress, verifyWildsConstructionComponent, verifyWildsMaterialContribution, verifyWildsWorkContribution } from './wilds-construction-component';
 import type { WildsWorldProjection } from './wilds-world-state';
 import { type WildsWildAnimal, wildsWildAnimalById, wildsWildAnimalsForTile, projectWildsWildAnimalPosition, createWildsAnimalFoodReceipt, WILDS_MAX_ANIMAL_HABITAT_RADIUS } from './wilds-animal-ecology';
-import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
+import { wildsTileInReach, WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { resolveWorldCreationLivestockShelter, type WildsCreationShelterWorld } from './creation/world-source';
 import { validConstructionId } from './wilds-construction-project';
 
@@ -184,7 +184,8 @@ function animalsInRange(input: AnimalView, readMotion: typeof projectWildsWildAn
   // A projected position rounds both axes to six decimal places.
   const anchorReach = radius + WILDS_MAX_ANIMAL_HABITAT_RADIUS + .000001;
   for (let z = minZ; z <= maxZ; z++)
-    for (let x = minX; x <= maxX; x++)
+    for (let x = minX; x <= maxX; x++) {
+      if (!wildsTileInReach(x, z, input.player, anchorReach)) continue;
       for (const animal of wildsWildAnimalsForTile(x, z,input.player.origin)) {
         if (Math.hypot(playerX - animal.anchor.x, playerZ - animal.anchor.z) > anchorReach) continue;
         const motion = readMotion(animal, input.kaiUPulse), source = input.sourceStates?.[animal.animalId];
@@ -194,6 +195,7 @@ function animalsInRange(input: AnimalView, readMotion: typeof projectWildsWildAn
         result.push({ ...animal, ...motion, head: wildsAnimalHead(animal.animalId, source), status: source?.status ?? 'wild' as const,
           distance, canInteract: !source && distance <= WILDS_ANIMAL_INTERACTION_REACH && vertical });
       }
+    }
   return result.sort((a, b) => a.distance - b.distance || a.animalId.localeCompare(b.animalId));
 }
 export function projectWildsOwnedLivestock(state: WildsLivestockState | undefined, world: WildsHusbandryWorld, kaiUPulse: number) {
