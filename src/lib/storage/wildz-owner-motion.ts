@@ -9,7 +9,7 @@ const plain = (v:unknown):v is Fields => !!v && typeof v==="object" && Object.ge
 const invalid = () => Error("wildz_owner_storage_incomplete");
 export const motion = "wildz.owner.motion.v1";
 const moving = ["player", "playerBreaths", "siteSpace", "energy", "lastEvent"] as const;
-type Frame = {value:Fields; rows:unknown[]; pages:string[]; start:number; prefix:string[]};
+type Frame = {value:Fields; rows:unknown[]; pages:string[]; start:number; prefix:string[]; initial:unknown[]};
 export type OwnerFrame = {id:string; frame:Frame};
 
 // Keep object keys in the frame, in their original order. Changing the
@@ -86,11 +86,17 @@ export function packMotion(scope:string, record:Fields, rows:[string,string,stri
         || !exactHeldRow(base.rows,fixed) || !exactHeldRow(base.pages,pages) || !exactHeldRow(base.value,value)) anchor=undefined;
   }
   if (!anchor) {
-    const copy=structuredClone({value,rows:fixed,pages,start,prefix:tail.slice(0,-1)});
+    const copy=structuredClone({value,rows:fixed,pages,start,prefix:tail.slice(0,-1),initial:values});
     if (!pinPlainProofData(copy)) return;
     anchor={id:scope+"\0"+crypto.randomUUID(),frame:copy};
   }
-  return {anchor,packed:{layout:motion,scope,frame:anchor.id.slice(scope.length+1),values,order,
+  // The immutable frame already carries the initial values. Store only
+  // differing slots, always against this frame, never a previous delta.
+  const changed:number[]=[], live:unknown[]=[];
+  values.forEach((v,i)=>{
+    if (!exactHeldRow(anchor.frame.initial[i],v)) { changed.push(i); live.push(v); }
+  });
+  return {anchor,packed:{layout:motion,scope,frame:anchor.id.slice(scope.length+1),values:live,changed,order,
     count:tail.length,tail:tail.slice(anchor.frame.prefix.length)}};
 }
 
@@ -103,8 +109,21 @@ export async function unpackMotion(raw:Fields,bodies:OwnerRows,scope?:string,kno
   if (!plain(frame) || !Array.isArray(frame.prefix) || frame.prefix.length+raw.tail.length!==raw.count || !plain(frame.value) || !plain(frame.value.playState) ||
       !Array.isArray(frame.rows) || !Array.isArray(frame.pages) || !Number.isSafeInteger(frame.start) ||
       (frame.start as number)<0) throw invalid();
-  const value=structuredClone(frame.value);
-  transfer(value,raw.values,true);
+  const value=known?.id===id ? structuredClone(frame.value) : frame.value;
+  let values=raw.values;
+  // v8 held every live slot inline. Read it verbatim until the next save.
+  if (Object.hasOwn(frame,"initial") || Object.hasOwn(raw,"changed")) {
+    if (!Array.isArray(frame.initial) || !Array.isArray(raw.changed) || raw.changed.length!==values.length) throw invalid();
+    const expanded=frame.initial.slice();
+    let last=-1;
+    for (const [j,index] of raw.changed.entries()) {
+      if (!Number.isSafeInteger(index) || index<=last || index>=expanded.length || !Object.hasOwn(values,j)) throw invalid();
+      expanded[index]=values[j];
+      last=index;
+    }
+    values=expanded;
+  }
+  transfer(value,values,true);
   if (raw.order.length) value.playState=reorder(value.playState as Fields,raw.order);
   const rows=frame.prefix.concat(raw.tail).map((suffix,i)=>{
     if (typeof suffix!=="string" || !suffix || suffix.includes("\0")) throw invalid();

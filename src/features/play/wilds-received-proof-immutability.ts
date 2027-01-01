@@ -42,6 +42,7 @@ export function sharedWorldProofs(prior: WorldProofBase | undefined, current: Wo
   return WILDS_WORLD_TRANSFER_PROOF_MAPS.filter(key=>{
     const a = prior[key], b = current[key];
     if (!a || !b) return false;
+    if (a===b) return true;
     const keys = Object.keys(a), other = Object.keys(b);
     return keys.length === other.length && keys.every((id,i)=>id===other[i] && a[id]===b[id]);
   });

@@ -301,6 +301,7 @@ export function mergeWildsRemotePlayerPlayState(input: { local: PlayState; resto
   const merged = mergeWildsPlayerPlayStates({ ...input, preferLocalState });
   if (!preferLocalState) return merged;
   const localCards = new Map(input.local.inventory.map(card => [card.id, card]));
+  let editing=false;
   for (const card of merged.inventory) {
     const condition = input.local.adventureConditions[card.id];
     // Local work/recovery can advance between sealed card revisions. Keep that
@@ -308,6 +309,11 @@ export function mergeWildsRemotePlayerPlayState(input: { local: PlayState; resto
     // An advanced card head or an admitted death still supplies its condition.
     if (!condition || localCards.get(card.id)?.proof.digest !== card.proof.digest
       || (merged.adventureConditions[card.id]?.life === "dead" && condition.life !== "dead")) continue;
+    if (!editing) {
+      merged.adventureConditions={...merged.adventureConditions};
+      merged.hearttreeConditions={...merged.hearttreeConditions};
+      editing=true;
+    }
     merged.adventureConditions[card.id] = condition;
     merged.hearttreeConditions[card.id] = adventureConditionToHearttree(condition);
   }

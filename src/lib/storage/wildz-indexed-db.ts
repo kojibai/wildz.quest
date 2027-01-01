@@ -26,9 +26,9 @@ export interface WildzContinuityDatabase {
 }
 
 export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
-// Read v4 inline owners and v5–v7 archives until the next atomic save.
+// Read v4 inline owners and v5–v8 archives until the next atomic save.
 // Older writers cannot resolve split movement headers.
-const DATABASE_VERSION = 8;
+const DATABASE_VERSION = 9;
 const OWNER_BODIES = "ownerBodies";
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];

@@ -382,3 +382,44 @@ test("movement writes only the live journal entry and exact scalar changes acros
   });
   assert.equal(bodies().size,0);
 });
+
+test("row updates preserve unrelated creature and material bodies across coalescing, rollback and owner changes",async()=>{
+  const {normalizeWildsActivityHistory,appendWildsActivity}=await import("../src/features/play/wallet/wilds-activity-history");
+  const fake=createFakeIndexedDb(), open=()=>createWildzContinuityDatabase({factory:fake.factory,name:"row-movement"});
+  const db=open(), key="owner";
+  const rows=Object.fromEntries(Array.from({length:140},(_,i)=>["item"+i,Object.freeze({value:i})]));
+  const lots=Object.fromEntries(Array.from({length:140},(_,i)=>["lot"+i,Object.freeze({amount:i})]));
+  const activity=normalizeWildsActivityHistory([{kind:"activity",id:"trip",title:"Travel",detail:"step",uPulse:1,authority:"local"}]);
+  const record={schema:"receiz.wildz.owner_state.v1",playState:{inventory:[],actionHistory:activity,
+    player:{x:0},adventureConditions:rows,ownedWorldAdditions:{materialLots:lots}}};
+  const save=async (k=key,abort=false)=>db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.ownerForSave!(k);
+    await tx.put("ownerStates",record,k);
+    if (abort) throw Error("rollback");
+  });
+  const bodies=()=>new Map(fake.dump("ownerBodies"));
+  await save();
+  const initial=bodies();
+  const moved=structuredClone(record);
+  record.playState.player.x=2;
+  record.playState.actionHistory=appendWildsActivity(activity,{...activity[0]!,uPulse:2});
+  await save(key,true).then(()=>assert.fail(),e=>assert.match(e.message,/rollback/));
+  assert.deepEqual(await open().read("ownerStates",key),moved);
+  await save();
+  assert.deepEqual(await open().read("ownerStates",key),record);
+  const retained=[...initial].filter(([,v])=>v && typeof v==="object" && ("amount" in v || "value" in v && typeof v.value==="number"));
+  assert.equal(retained.length,280);
+  rows.item77=Object.freeze({value:800});
+  lots.lot6=Object.freeze({amount:900});
+  await save();
+  const next=bodies();
+  assert.equal(retained.filter(([k])=>next.has(k)).length,278);
+  assert.deepEqual(await open().read("ownerStates",key),record);
+  await save("other");
+  assert.deepEqual(await open().read("ownerStates","other"),record);
+  await db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.delete("ownerStates",key);
+    await tx.delete("ownerStates","other");
+  });
+  assert.equal(bodies().size,0);
+});

@@ -78,7 +78,13 @@ export function exactHeldRow(prior: unknown, row: unknown) {
 
 // A worker may reuse only a private snapshot it already received for the
 // same owner and request version. These references grant no admission.
-const playerFields = ["livingProgress","pendingTravelGrowthEvents","quarantinedInventory","playerNourishment","journeyJournal","explorationAtlas"] as const;
+// These projections may be shared only after the owning normalizer has
+// produced an immutable result. None of the entries grants admission.
+export const projectedPlayerFields = ["companionProgress","capturedHotspotIds","discoveredCardIds",
+  "pendingSyncAssetIds","fusionCooldowns","ascensionCatalysts","bondCooldowns","civicEvents",
+  "adventureConditions","hearttreeConditions","playerLivestock","ecologyEvents","raidEvents",
+  "hearttreeReceipts"] as const;
+const playerFields = [...projectedPlayerFields,"livingProgress","pendingTravelGrowthEvents","quarantinedInventory","playerNourishment","journeyJournal","explorationAtlas"] as const;
 type PlayerField = typeof playerFields[number];
 export type PlayerFields = Partial<Pick<PlayState,PlayerField>>;
 export type PlayerFieldReuse = { base:string; fields:PlayerField[] };

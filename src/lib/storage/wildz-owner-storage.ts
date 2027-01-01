@@ -7,7 +7,13 @@ import type { WildzContinuityTransaction, WildzStoreName } from "./wildz-indexed
 // Physical IndexedDB layout only. Cold reads always return the original
 // complete object to the existing owner reader, never an index as evidence.
 type Fields = Record<string,unknown>;
-type Section = "actionHistory" | "inventory" | "quarantinedInventory" | "creations" | "creationEvents" | "burrows";
+// Split immutable maps by source row. Scalar maps and mutable application
+// objects keep the existing table format. Earlier table values still read.
+const worldRows = ["constructionCommandReceipts","constructionSites","structures","constructionProjects",
+  "constructionChunks","constructionComponents","constructionMaterialContributions","constructionWorkContributions",
+  "constructionRecoverySources","materialLots","harvestedSources","buildingClearances"] as const;
+const playerRows = ["livingProgress","adventureConditions","hearttreeConditions","companionProgress"] as const;
+type Section = typeof worldRows[number] | typeof playerRows[number] | "actionHistory" | "inventory" | "quarantinedInventory" | "creations" | "creationEvents" | "burrows";
 // These are physical storage locations inside the already held record.
 // Never expose a location as a proof, a revision, or an admission.
 const areas = {
@@ -26,10 +32,14 @@ function area(value:Fields, state:Fields, name:Area) {
   return name==="ownerTables" ? value : name==="playerTables" ? state : state.ownedWorldAdditions as Fields;
 }
 type Directory = Map<string,Entry[]>;
-type Head = {layout:typeof layout; scope:string; value:Fields; rows:Entry[]; directory?:Directory; frame?:string};
+type Group = { name:Section; entries:Entry[] };
+type MovementIndex = {
+  rows:Entry[]; inline:Entry[]; tail:string[]; groups:Group[]; tables:Entry[]; active:number;
+};
+type Head = { index?:MovementIndex;layout:typeof layout; scope:string; value:Fields; rows:Entry[]; directory?:Directory; frame?:string};
 const paged = "wildz.owner.rows.v2";
 const layout = "wildz.owner.rows.v1";
-const sections:Section[] = ["actionHistory","inventory","quarantinedInventory","creations","creationEvents","burrows"];
+const sections:Section[] = ["actionHistory","inventory","quarantinedInventory","creations","creationEvents","burrows",...worldRows,...playerRows];
 const plain = (v:unknown):v is Fields => !!v && typeof v==="object" && Object.getPrototypeOf(v)===Object.prototype;
 const invalid = () => Error("wildz_owner_storage_incomplete");
 
@@ -39,7 +49,7 @@ export type OwnerRows = {
   write(id:string,value:unknown):Promise<void>;
   drop(id:string):Promise<void>;
 };
-export type OwnerRowMemory = { scope:string; rows:Map<string,WeakRef<object>>; tables?: Tables; history?: unknown[]; directory?: Directory; frame?:OwnerFrame };
+export type OwnerRowMemory = { scope:string; rows:Map<string,WeakRef<object>>; tables?: Tables; history?: unknown[]; directory?: Directory; frame?:OwnerFrame; index?:MovementIndex };
 
 // A directory is only an ordered list of physical row locations. It is
 // immutable at one owner-scoped address until its transaction replaces it.
@@ -49,6 +59,12 @@ async function header(value:unknown, bodies:OwnerRows, scope?:string, memory?:Ow
   if (plain(value) && value.layout===motion) {
     const restored=await unpackMotion(value,bodies,scope,memory?.frame);
     frame=restored.id;
+    // Immutable page addresses and the complete ordered tail must both
+    // match. A stale writer or another tab takes the ordinary read path.
+    const index=memory?.index;
+    if (index && frame===memory?.frame?.id && exactHeldRow(index.tail,value.tail)) {
+      return {layout,scope:scope!,frame,value:restored.value,rows:index.rows,directory:known,index};
+    }
     value={layout:paged,scope:value.scope,value:restored.value,rows:restored.rows,pages:restored.pages};
   }
   if (plain(value) && value.layout===paged) {
@@ -99,7 +115,7 @@ function validateHeader(value:unknown,scope?:string) {
 }
 
 function table(state:Fields,name:Section) {
-  return name==="inventory" || name==="quarantinedInventory" || name==="actionHistory" ? state : state.ownedWorldAdditions as Fields;
+  return (playerRows as readonly string[]).includes(name) || name==="inventory" || name==="quarantinedInventory" || name==="actionHistory" ? state : state.ownedWorldAdditions as Fields;
 }
 
 // The current action changes during travel. Isolate it from completed
@@ -136,10 +152,75 @@ function pages(history:unknown[]) {
   return result;
 }
 
+// Keep only immutable locations for the latest committed generation.
+// Card bodies stay weakly held. Never retain a second copy of the Vault.
+function movementIndex(rows:Entry[],inline:Entry[],tail:string[]):MovementIndex|undefined {
+  const groups:Group[]=[], tables:Entry[]=[];
+  let active=-1;
+  for (const [i,entry] of rows.entries()) {
+    const name=entry[0];
+    if (name==="actionHistory") { active=i; continue; }
+    if (name==="playerTables" || name==="worldTables" || name==="ownerTables") {
+      tables.push(entry);
+      continue;
+    }
+    if (groups.at(-1)?.name!==name) groups.push({name,entries:[]});
+    groups.at(-1)!.entries.push(entry);
+  }
+  if (active<0 || !tail.length) return;
+  return {rows,inline,tail:Object.freeze(tail) as string[],groups,tables,active};
+}
+
+function readGroups(index:MovementIndex,memory:OwnerRowMemory) {
+  const result=new Map<Section,Fields|object[]>();
+  for (const {name,entries} of index.groups) {
+    const list=name==="inventory" || name==="quarantinedInventory";
+    const group:Fields|object[]=list ? [] : {};
+    for (const [,k,id] of entries) {
+      const row=memory.rows.get(id)?.deref();
+      if (!row) return;
+      if (Array.isArray(group)) group.push(row);
+      else Object.defineProperty(group,k,{value:row,writable:true,enumerable:true,configurable:true});
+    }
+    result.set(name,group);
+  }
+  return result;
+}
+
+// Compare the supplied maps to the exact rows retained by this writer.
+// Any edit, omission, insertion or reorder selects the normal row writer.
+function unchangedGroups(record:Fields,state:Fields,index:MovementIndex,memory:OwnerRowMemory) {
+  for (const {name,entries} of index.groups) {
+    const container=table(state,name);
+    const field=container?.[name];
+    if (!plain(field) && !Array.isArray(field)) return false;
+    const list=name==="inventory" || name==="quarantinedInventory";
+    if (Array.isArray(field)!==list) return false;
+    const keys=Object.keys(field);
+    if (keys.length!==entries.length || (Array.isArray(field) && field.length!==keys.length)) return false;
+    for (let i=0;i<entries.length;i++) {
+      const [,k,id]=entries[i]!;
+      if (keys[i]!==k) return false;
+      const old=memory.rows.get(id)?.deref(), row=(field as Fields)[k];
+      if (!old || (old!==row && (list || !exactHeldRow(old,row)))) return false;
+    }
+    container[name]=list ? [] : {};
+  }
+  for (const [name,k,id] of index.tables) {
+    const source=area(record,state,name as Area);
+    const slot=memory.tables?.get(id);
+    if (!slot || !source || !exactHeldRow(slot.body,source[k])) return false;
+    source[k]=null;
+  }
+  return true;
+}
+
 // Only the durable writer can ask for the immutable objects it previously
 // committed. The cache is private to this database instance. Addresses are
 // never reassigned to a replacement, including after concurrent writes.
 export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, memory:OwnerRowMemory) {
+  const nextIndexes=new Map<string,MovementIndex>();
+  const replaced=new Map<string,{old:string; id:string; row:object}>();
   const nextFrames = new Map<string,OwnerFrame>();
   const nextHistory = new Map<string,unknown[]>();
   const nextDirectories = new Map<string,Directory>();
@@ -156,6 +237,17 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
     if (!h) return raw;
     const state = h.value.playState as Fields;
     const known = held && memory.scope===scope ? memory.rows : undefined;
+    // Layout metadata grants no admission. A collected reference falls
+    // through to the original body reader without publishing partial state.
+    if (known && h.index && memory.history) {
+      const groups = readGroups(h.index,memory);
+      if (groups) {
+        for (const [name,body] of groups) table(state,name)[name]=body;
+        for (const [areaName,k,id] of h.index.tables) area(h.value,state,areaName as Area)[k]=memory.tables!.get(id)!.body;
+        state.actionHistory=memory.history;
+        return h.value;
+      }
+    }
     const loaded = new Map<string,object>();
     const missing = new Set<string>();
     for (const [,,id] of h.rows) {
@@ -171,22 +263,27 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
       const grouped = bodies.readGroup && missing.size>=16 && !loaded.size;
       const order = grouped ? [...missing,...(h.directory?.keys() ?? []),...(h.frame ? [h.frame] : [])].sort() : [...missing];
       let pending:string[] = [];
+      const reads:Promise<void>[]=[];
       const drain = async () => {
         const ids = pending;
+        pending=[];
         const values = grouped && ids.length>1 ? await bodies.readGroup!(ids) : await Promise.all(ids.map(id=>bodies.read(id)));
         if (values.length!==ids.length) throw invalid();
         for (const [i,value] of values.entries()) {
           if (!plain(value)) throw invalid();
           loaded.set(ids[i]!,value);
         }
-        pending = [];
       };
+      // Keep small ordered ranges in flight together. Every address is
+      // checked in the same transaction before any record is exposed.
       for (const id of order) {
         if (missing.has(id)) pending.push(id);
-        else if (pending.length) await drain();
-        if (pending.length===16) await drain();
+        else if (pending.length) reads.push(drain());
+        if (pending.length===16) reads.push(drain());
+        if (reads.length>=(grouped ? 4 : 1)) await Promise.all(reads.splice(0));
       }
-      if (pending.length) await drain();
+      if (pending.length) reads.push(drain());
+      if (reads.length) await Promise.all(reads);
     }
     for (const [name,key,id] of h.rows) {
       if (name==="playerTables" || name==="worldTables" || name==="ownerTables") {
@@ -217,8 +314,51 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
     if (!heads.has(key)) await remember(key,await tx.get("ownerStates",key),true);
     return heads.get(key);
   }
+  async function writeMovement(key:string,owner:Fields,before:Head) {
+    const index=before.index!, base=memory.frame;
+    if (!base || !memory.history || !plain(owner.playState) || owner.schema!=="receiz.wildz.owner_state.v1") return false;
+    const state={...owner.playState}, history=state.actionHistory;
+    if (!Array.isArray(history) || !retainedHistory(history) ||
+        activityPrefixKey(history)!==activityPrefixKey(memory.history) || history.length!==memory.history.length) return false;
+    if (plain(state.ownedWorldAdditions)) state.ownedWorldAdditions={...state.ownedWorldAdditions};
+    const record={...owner,playState:state};
+    if (!unchangedGroups(record,state,index,memory)) return false;
+    state.actionHistory=[];
+    const page=pages(history)?.at(-1);
+    if (!page || !isDeeplyFrozenPlainProofData(page)) return false;
+    const [,k,old]=index.rows[index.active]!;
+    const same=page===memory.rows.get(old)?.deref();
+    const id=same ? old : key+"\0"+crypto.randomUUID();
+    const inline=index.inline.slice();
+    const slot=inline.findIndex(([name,field])=>name==="actionHistory" && field===k);
+    if (slot<0) return false;
+    const entry:Entry=["actionHistory",k,id];
+    inline[slot]=entry;
+    const split=packMotion(key,record,inline,base.frame.pages,base);
+    if (!split || split.anchor!==base) return false;
+    if (!same) {
+      await bodies.write(id,page);
+      await bodies.drop(old);
+      replaced.set(key,{old,id,row:page});
+    }
+    await tx.put("ownerStates",split.packed,key);
+    const rows=index.rows.slice();
+    rows[index.active]=entry;
+    const next={...index,rows,inline,tail:Object.freeze(split.packed.tail) as string[]};
+    heads.set(key,{...before,index:next,rows,value:record});
+    nextIndexes.set(key,next);
+    nextHistory.set(key,history);
+    nextFrames.set(key,base);
+    nextDirectories.set(key,memory.directory!);
+    nextTables.set(key,memory.tables!);
+    pending.set(key,memory.rows);
+    return true;
+  }
   async function store(key:string,value:unknown) {
     const before = await prior(key);
+    if (before?.index && !pending.has(key) && plain(value) && await writeMovement(key,value,before)) return;
+    nextIndexes.delete(key);
+    replaced.delete(key);
     nextFrames.delete(key);
     const stale = new Set(before?.rows.map(([, ,id])=>id));
     const next = new Map<string,WeakRef<object>>();
@@ -239,9 +379,18 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
         const row = memory.rows.get(id)?.deref();
         if (row) held.set(row,id);
       }
+      const oldRows = new Map<string,string>();
+      if (memory.scope===key) for (const [name,k,id] of before?.rows ?? []) {
+        if ((playerRows as readonly string[]).includes(name) || (worldRows as readonly string[]).includes(name))
+          oldRows.set(name+"."+k,id);
+      }
       for (const name of sections) {
         const container = table(state,name);
         const field = container?.[name];
+        if ((name==="inventory" || name==="quarantinedInventory" || name==="actionHistory") && !Array.isArray(field)) continue;
+        if (name!=="inventory" && name!=="quarantinedInventory" && name!=="actionHistory" && !plain(field)) continue;
+        if (((worldRows as readonly string[]).includes(name) || (playerRows as readonly string[]).includes(name)) &&
+            (!plain(field) || !Object.values(field).every(row=>plain(row) && isDeeplyFrozenPlainProofData(row)))) continue;
         const data = name==="actionHistory" && Array.isArray(field) ? pages(field) : field;
         if (!plain(data) && !Array.isArray(data)) continue;
         const entries = Object.entries(data);
@@ -249,10 +398,15 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
             entries.some(([k],i)=>k!==String(i)))) || entries.some(([,v])=>!plain(v))) continue;
         container[name] = Array.isArray(data) ? [] : {};
         for (const [k,row] of entries) {
-          const existing = held.get(row);
+          let existing = held.get(row);
+          if (!existing && oldRows.size) {
+            const priorId=oldRows.get(name+"."+k);
+            const previous=priorId && memory.rows.get(priorId)?.deref();
+            if (previous && exactHeldRow(previous,row)) existing=priorId || undefined;
+          }
           const address = existing ?? key+"\0"+crypto.randomUUID();
           if (existing) {
-            if (stale.delete(existing)) next.set(address,memory.rows.get(address)!);
+            if (stale.delete(existing)) next.set(address,held.has(row) ? memory.rows.get(address)! : new WeakRef(row));
           } else {
             if (isDeeplyFrozenPlainProofData(row)) {
               held.set(row,address);
@@ -349,6 +503,10 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
           : undefined;
         if (split) {
           packed=split.packed;
+          if (nextHistory.has(key) && typeof WeakRef!=="undefined") {
+            const index=movementIndex(rows,inline,split.packed.tail);
+            if (index) nextIndexes.set(key,index);
+          }
           nextFrames.set(key,split.anchor);
           if (split.anchor.id!==before?.frame) writes.push(bodies.write(split.anchor.id,split.anchor.frame));
         }
@@ -394,6 +552,8 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
         for (const id of new Set(held?.rows.map(row=>row[2]))) await bodies.drop(id);
         for (const id of held?.directory?.keys() ?? []) await bodies.drop(id);
         if (held?.frame) await bodies.drop(held.frame);
+        nextIndexes.delete(key);
+        replaced.delete(key);
         nextFrames.delete(key);
         nextDirectories.delete(key);
         heads.set(key,null);
@@ -405,6 +565,13 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
     }
   };
   return {port, committed() {
-    for (const [scope,rows] of pending) { memory.scope=scope; memory.rows=rows; memory.tables=nextTables.get(scope); memory.history=nextHistory.get(scope); memory.directory=nextDirectories.get(scope); memory.frame=nextFrames.get(scope); }
+    for (const [scope,rows] of pending) {
+      const change=replaced.get(scope);
+      if (change) {
+        rows.delete(change.old);
+        rows.set(change.id,new WeakRef(change.row));
+      }
+      memory.index=nextIndexes.get(scope);
+      memory.scope=scope; memory.rows=rows; memory.tables=nextTables.get(scope); memory.history=nextHistory.get(scope); memory.directory=nextDirectories.get(scope); memory.frame=nextFrames.get(scope); }
   }};
 }

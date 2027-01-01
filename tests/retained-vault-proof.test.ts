@@ -219,7 +219,11 @@ test("101 cards after three births reopen from the compact signed record with bo
     assert.ok(isSegmentedWildzVault(signed));
     assert.equal((await requireWildzIdentityBindingFromEnvelope(signed)).keyId, keyFile.keyId);
     const { pngBasis } = splitWildzPngEnvelope(signed);
+    const { wildsCardVerificationDiagnostics } = await import("../src/features/play/portable-card");
+    const previous = wildsCardVerificationDiagnostics().executions;
     const { player, vaultDigest } = readVerifiedWildzPlayerVaultSections(pngBasis);
+    assert.equal(wildsCardVerificationDiagnostics().executions - previous, state.inventory.length,
+      "verify each external source once, without verifying its regenerated base again");
     const { extractVerifiedWildzCardsCooperatively } = await import("../src/lib/receiz/wildz-cross-platform-cards");
     const extracted = await extractVerifiedWildzCardsCooperatively({pngBasis,verifiedPortableSnapshot:null,restoredVaultFiles:[]});
     assert.equal(extracted.primaryPlayerVaultDigest, vaultDigest);

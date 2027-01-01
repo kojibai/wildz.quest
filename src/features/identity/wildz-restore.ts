@@ -531,9 +531,12 @@ export async function saveWildzRestoredPlayState(input: {
       throw Error("wildz_quarantined_card_invalid");
     const sourceKey = wildzCrewCustodySourceKey(input.session.keyId, input.session.actorId);
     const sources = normalizeWildzCrewCustodySources(await tx.get("meta", sourceKey));
-    const ids = new Set(stored.playState.inventory.map(card => card.id));
-    const retained = sources.map(source => ({ ...source, assetIds: source.assetIds.filter(id => ids.has(id)) })).filter(source => source.assetIds.length);
-    if (JSON.stringify(sources) !== JSON.stringify(retained)) await tx.put("meta", retained, sourceKey);
+    if (sources.length) {
+      const ids = new Set(stored.playState.inventory.map(card => card.id));
+      const retained = sources.map(source => ({ ...source, assetIds: source.assetIds.filter(id => ids.has(id)) })).filter(source => source.assetIds.length);
+      if (sources.length!==retained.length || retained.some((r,i)=>r.assetIds.length!==sources[i]!.assetIds.length))
+        await tx.put("meta", retained, sourceKey);
+    }
     await tx.put("ownerStates", stored, scope);
     return stored.playState;
   });

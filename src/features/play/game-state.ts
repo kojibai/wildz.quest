@@ -1,3 +1,4 @@
+import { projectedPlayerFields, reuseArchive, exactHeldRow } from "./wilds-held-archive";
 import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "./immutable-proof-data";
 import { takeOpeningTable } from "../../lib/storage/wildz-owner-pages";
 import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
@@ -676,21 +677,31 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
 
   const history = state.actionHistory;
   const reuseHistory = Array.isArray(history) && history.length && (retainedHistory(history) || history.every(retainedActivity));
-  const serialized = serializePlayState({ ...state,
+  const carried:Partial<PlayState> = {};
+  const omitted:Partial<PlayState> = {};
+  for (const field of projectedPlayerFields) {
+    const table=state[field];
+    if (table && normalizedTables.has(table)) {
+      Object.assign(carried,{[field]:table});
+      Object.assign(omitted,{[field]:undefined});
+    }
+  }
+  const serialized = serializePlayState({ ...state, ...omitted,
     ...(reuseHistory ? {actionHistory:[]} : {}),
     ...(keepQuarantine ? {quarantinedInventory:[]} : {}),
     ownedWorldAdditions: serializedWorld,
     inventory: admitted || sourceCards ? [] : state.inventory,
     ...(travel ? {pendingTravelGrowthEvents:[]} : {}),
     livingProgress: progress ? {} : state.livingProgress,
-    adventureConditions: adventure ? {} : state.adventureConditions,
-    hearttreeConditions: hearttree ? {} : state.hearttreeConditions,
+    adventureConditions: adventure || carried.adventureConditions ? {} : state.adventureConditions,
+    hearttreeConditions: hearttree || carried.hearttreeConditions ? {} : state.hearttreeConditions,
     explorationAtlas: initialPlayState.explorationAtlas });
   // Worker pages were JSON-decoded directly into private rows. Keep that
   // copy, then run the same migration, condition checks and receipt replay.
   let source: string | ReturnType<typeof playSaveEnvelope> = serialized;
-  if (reuseHistory || travel || progress || adventure || hearttree || reuseWorld || keepQuarantine) {
+  if (reuseHistory || travel || progress || adventure || hearttree || reuseWorld || keepQuarantine || Object.keys(carried).length) {
     source = JSON.parse(serialized) as ReturnType<typeof playSaveEnvelope>;
+    Object.assign(source.state,carried);
     if (reuseWorld) Object.assign(source.state.ownedWorldAdditions,retained);
     if (keepQuarantine) source.state.quarantinedInventory = quarantine.slice();
     if (reuseHistory) source.state.actionHistory = history;
@@ -709,7 +720,14 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // These are new maps from the normal projector. Only its own immutable
   // output can avoid a later JSON round trip. Recheck ownership and event
   // eligibility on every projection, including after inventory changes.
-  for (const value of [result.livingProgress, result.pendingTravelGrowthEvents, result.playerNourishment, result.journeyJournal]) {
+  // Only the private projection, never the caller's mutable source.
+  // Creation projection regenerates receipts. Retain the exact admitted
+  // input row only when every projected receipt property still matches.
+  if (retained.constructionCommandReceipts) {
+    result.ownedWorldAdditions=reuseArchive(result,{constructionCommandReceipts:retained.constructionCommandReceipts}).ownedWorldAdditions;
+  }
+  retainReceivedWildsWorldProofs(result.ownedWorldAdditions);
+  for (const value of [...projectedPlayerFields.map(k=>result[k]),result.livingProgress, result.pendingTravelGrowthEvents, result.playerNourishment, result.journeyJournal]) {
     if (value && pinPlainProofData(value)) normalizedTables.add(value);
   }
   return result;
@@ -748,7 +766,37 @@ function sameOwnedWorldActor(left: string, right: string) {
   return left.trim().toLowerCase() === right.trim().toLowerCase() || sameWildzPlayerCoordinate(left, right);
 }
 
-function normalizeOwnedWorldAdditions(value: unknown, ownerReceizId?: string): WildsOwnedWorldAdditions {
+// The normalizer only receives the private decoded world and retained
+// immutable rows. Keep a weak snapshot of its most recent complete input.
+// Exact field order, custody, additional namespaces and owner all matter.
+type ProjectedWorld={owner:string;input:object;source:object;result:WildsOwnedWorldAdditions};
+let lastProjectedWorld:WeakRef<ProjectedWorld>|undefined;
+function normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):WildsOwnedWorldAdditions {
+  const held=lastProjectedWorld?.deref();
+  // Never substitute another worker's independently cloned source. The
+  // first exact immutable row is only a lookup hint for the full comparison.
+  const world=value as WildsOwnedWorldAdditions|undefined;
+  const source=world && (Object.values(world.creations??{})[0] ?? Object.values(world.materialLots??{})[0]);
+  if (held && held.source===source && held.owner===ownerReceizId && exactHeldRow(held.input,value))
+    return copyWorldIndexes(held.result);
+  const result=projectOwnedWorld(value,ownerReceizId);
+  if (source && isDeeplyFrozenPlainProofData(source) && ownerReceizId && value && typeof value==="object" && typeof WeakRef!=="undefined") {
+    // Do not pin arbitrary caller data or modify an unrecognized world.
+    if (pinPlainProofData(value)) {
+      retainReceivedWildsWorldProofs(result);
+      const snapshot=copyWorldIndexes(result);
+      if (pinPlainProofData(snapshot)) lastProjectedWorld=new WeakRef({owner:ownerReceizId,input:value,result:snapshot,source});
+    }
+  }
+  return result;
+}
+
+function copyWorldIndexes(world:WildsOwnedWorldAdditions):WildsOwnedWorldAdditions {
+  return Object.fromEntries(Object.entries(world).map(([name,rows])=>[name,
+    Array.isArray(rows) ? rows.slice() : rows && typeof rows==="object" ? {...rows} : rows])) as WildsOwnedWorldAdditions;
+}
+
+function projectOwnedWorld(value: unknown, ownerReceizId?: string): WildsOwnedWorldAdditions {
   const input = value && typeof value === "object" && !Array.isArray(value)
     ? value as Partial<WildsOwnedWorldAdditions>
     : {};

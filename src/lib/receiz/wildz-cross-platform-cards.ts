@@ -225,12 +225,10 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
     rememberSchema(schemaOf(asset.proof));
   };
 
-  const admitBoundAppend = (asset: PortableCardAsset, basesById: Map<string, string>) => {
+  const admitBoundAppend = (asset: PortableCardAsset, basesById: Map<string, string>, derived?: PortableCardAsset) => {
     let base: PortableCardAsset;
     try {
-      const verified = verifyAnyWildsCard(asset);
-      if (!verified.ok) throw new Error(verified.errors[0]);
-      base = portableCardBaseProofAsset(asset);
+      base = derived ?? portableCardBaseProofAsset(asset);
     } catch {
       throw new Error("wildz_restore_card_proof_invalid");
     }
@@ -278,7 +276,8 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
 
   function* rememberPlayerAppend(
     candidate: WildsPlayerVaultPayload | null,
-    basesById: Map<string, string>
+    basesById: Map<string, string>,
+    bases?: WeakMap<PortableCardAsset, PortableCardAsset>
   ) {
     if (!candidate) return;
     try {
@@ -286,9 +285,9 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
       if (!verified.ok) throw new Error(verified.errors[0]);
       if (player && player !== candidate && canonicalPortableCardJson(player) !== canonicalPortableCardJson(candidate)) throw new Error("wildz_restore_player_digest_invalid");
       for (const asset of candidate.playState.inventory) {
-        const base = portableCardBaseProofAsset(asset);
+        const base = bases?.get(asset) ?? portableCardBaseProofAsset(asset);
         if (basesById.get(base.id) === base.proof.digest) {
-          admitBoundAppend(asset, basesById);
+          admitBoundAppend(asset, basesById, base);
         } else {
           admit(asset);
         }
@@ -355,14 +354,14 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
           if (!vaultDigest || append.base.vaultDigest !== vaultDigest) {
             throw new Error("wildz_restore_card_proof_invalid");
           }
-          yield* rememberPlayerAppend(append.player, basesById);
+          yield* rememberPlayerAppend(append.player, basesById, sections.bases);
           if (singlePlayer) primaryPlayerVaultDigest = vaultDigest;
           continue;
         }
         if (basesById.get(append.base.assetId) !== append.base.proofDigest) {
           throw new Error("wildz_restore_card_proof_invalid");
         }
-        admitBoundAppend(append.asset, basesById);
+        admitBoundAppend(append.asset, basesById, sections.bases?.get(append.asset));
       }
     } catch (error) {
       if (error instanceof Error && (

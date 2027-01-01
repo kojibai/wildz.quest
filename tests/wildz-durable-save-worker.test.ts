@@ -331,3 +331,24 @@ test("warm worker omits exact normalized player fields but never aliases a stale
   await edited;
   saver.close();
 });
+
+test("unchanged Vault replies omit all pins and reject an out-of-order acknowledgement",async()=>{
+  const {normalizeWildsRuntimePlayState}=await import("../src/features/play/game-state");
+  const state=normalizeWildsRuntimePlayState(initial(),session.actorId);
+  const fake=fakeWorker(), saver=createWildzDurablePlayStateSaver({createWorker:()=>fake.worker});
+  const commit=createWildzDurableSaveProcessor(createMemoryWildzContinuityDatabase());
+  const save=()=>saver.save({session,playState:state},async()=>assert.fail());
+  const first=save();
+  fake.reply(await commit(fake.messages[0]!));
+  await first;
+  const second=save(), message=fake.messages[1]!;
+  for (const key of ["adventureConditions","hearttreeConditions","companionProgress","capturedHotspotIds"]) {
+    assert.equal(Object.hasOwn(message.input.playState,key),false,key);
+  }
+  const reply=await commit(message);
+  assert.equal(reply.reusedInventoryVersion,fake.messages[0]!.id);
+  assert.deepEqual(reply.inventoryPins,[]);
+  fake.reply({...reply,reusedInventoryVersion:"other-generation"});
+  await assert.rejects(second,/inventory_invalid/);
+  saver.close();
+});

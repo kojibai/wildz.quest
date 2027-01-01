@@ -175,7 +175,7 @@ export function createWildzPlayerStateSerializer(options: {
           // Never reuse a slot that was mutable at dispatch, even if
           // the caller later admits that same object after an edit.
           previous = inventory ? { fields, id, owner: input.playerId, history: retained ? history : undefined,
-            inventory: inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
+            inventory: reuseInventory ? base!.inventory : inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
         } catch {
           pending.delete(id);
           previous = undefined;

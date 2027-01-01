@@ -4,7 +4,7 @@ import { decodeVaultSources, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_S
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
 import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, verifyPortableCardChunks, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
-import { isAdmittedWildsCard, verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "./admitted-inventory";
+import { admitLocallySealedWildsInventory, isAdmittedWildsCard, verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "./admitted-inventory";
 import { createRetainedProofJson, freezeProofValue, encodeProofJson } from "./retained-proof-json";
 import { pngCrc32 as crc32, extendPngCrc32 } from "../../lib/png-crc32";
 export { readPortableCardFromPng, verifyPortableCardPng } from "./portable-card-png-proof";
@@ -328,8 +328,8 @@ function createVaultBlockWriter() {
   };
 }
 
-// Expand transport only. No decoded object becomes admitted here.
-const expanded = new WeakMap<ReturnType<typeof parsePng>, { proof: PortableVaultPngProof; appends: WildzProofAppendV1[] }>();
+// Only the card reader admits decoded sources. Expanding a container never admits the player.
+const expanded = new WeakMap<ReturnType<typeof parsePng>, { proof: PortableVaultPngProof; appends: WildzProofAppendV1[]; bases: WeakMap<PortableCardAsset, PortableCardAsset> }>();
 function expandVault(chunks: ReturnType<typeof parsePng>) {
   const held = expanded.get(chunks);
   if (held) return held;
@@ -345,16 +345,22 @@ function expandVault(chunks: ReturnType<typeof parsePng>) {
   const { payloadDigest, ...basis } = player;
   if (!matchesPlayerVaultDigest(basis,payloadDigest)) throw Error("wilds_player_vault_invalid");
   const appends: WildzProofAppendV1[] = [];
+  const bases = new WeakMap<PortableCardAsset, PortableCardAsset>();
   const assets = inventory.map(asset => {
     if (!verifyAndAdmitWildsCard(asset)) throw Error("wilds_vault_cards_invalid");
     const base = portableCardBaseProofAsset(asset);
+    bases.set(asset, base);
     const append = wildzProofAppendFor(asset, base);
     if (append) appends.push(append);
     return base;
   });
   const { schema, imageDigest, vaultDigest } = header;
   appends.push({ schema: "receiz.wildz_proof_append.v1", kind: "player-vault", base: { vaultDigest }, player });
-  const result = { proof: { schema, imageDigest, vaultDigest, assets }, appends };
+  // Each base is the original admitted source or the deterministic local
+  // seal derived above. Raw PNG assets never take this path. The container
+  // digests, append bindings and retirement authority are checked separately.
+  admitLocallySealedWildsInventory(assets);
+  const result = { proof: { schema, imageDigest, vaultDigest, assets }, appends, bases };
   expanded.set(chunks, result);
   return result;
 }
@@ -519,7 +525,7 @@ export function readWildzRestoreSections(source: Uint8Array) {
   const card = chunks.some(chunk=>chunk.type === PROOF_CHUNK_TYPE) ? verifyPortableCardChunks(chunks) : null;
   const vault = verifyVaultSource(()=>chunks);
   const appends = readAppendChunks(chunks);
-  return {card,vault,appends};
+  return {card,vault,appends, bases: expanded.get(chunks)?.bases};
 }
 
 /** One CRC pass and one expansion for both parts of a signed player Vault. */

@@ -35,7 +35,7 @@ export type WildzDurableSaveMessage = {
   returnInventory?: boolean;
 };
 export type WildzDurableSaveReply =
-  | { id: string; ok: true; retainedFields?:PlayerFieldReuse; sameActions?:boolean; reusedActions?:number; retainedProofs?: WorldProofKey[]; playState: PlayState; inventoryPins: WildzInventoryPin[]; inventoryVersion: string | null; includesInventory: boolean }
+  | { id: string; ok: true; reusedInventoryVersion?:string; retainedFields?:PlayerFieldReuse; sameActions?:boolean; reusedActions?:number; retainedProofs?: WorldProofKey[]; playState: PlayState; inventoryPins: WildzInventoryPin[]; inventoryVersion: string | null; includesInventory: boolean }
   | { id: string; ok: false; error: string; fallbackSafe?: true };
 
 export const wildzInventoryPins = (inventory: PlayState["inventory"]) => inventory.map(card => ({ id: card.id, digest: card.proof.digest }));
@@ -91,7 +91,12 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         { database, ...input, playState: incoming },
         message.inventoryDelta ? cached?.inventory : undefined,archive
       );
-      const pins = wildzInventoryPins(playState.inventory), matches = wildzInventoryPinsMatch(pins, inventory);
+      // Only the same admitted cards, in the same order, committed against
+      // this exact previous version can use the short acknowledgement.
+      const reuse = message.reuseInventory && !message.returnInventory
+        && playState.inventory.length===inventory.length && inventory.every((card,i)=>card===playState.inventory[i]);
+      const pins = reuse ? [] : wildzInventoryPins(playState.inventory);
+      const matches = reuse || wildzInventoryPinsMatch(pins, inventory);
       // The transaction can select a stronger stored ledger or filter rows.
       // Echo references only if the actual commit kept every exact row.
       const savedWorld = playState.ownedWorldAdditions;
@@ -116,6 +121,7 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         ownedWorldAdditions:omitWorldProofs(savedWorld,shared) },
         ...(shared.length ? {retainedProofs: shared} : {}),
         ...(sameActions ? {sameActions:true} : reusedActions ? {reusedActions} : {}),
+        ...(reuse ? {reusedInventoryVersion:message.baseInventoryVersion} : {}),
         inventoryPins: pins, inventoryVersion: cached?.version ?? null, includesInventory };
     } finally { saving = false; }
   };
