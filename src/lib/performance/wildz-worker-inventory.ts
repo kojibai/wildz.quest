@@ -1,6 +1,7 @@
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
 import type { PortableCardAsset } from "../../features/play/portable-card";
-import { restoreWildzWorkerPredecessor } from "../../features/identity/wildz-inventory-memory";
+import type { PlayState } from "../../features/play/game-state";
+import { restoreWildzCarriedCards, restoreWildzWorkerPredecessor } from "../../features/identity/wildz-inventory-memory";
 import { createWildzContinuityDatabase, type WildzContinuityDatabase } from "../storage/wildz-indexed-db";
 
 let local: WildzContinuityDatabase | undefined;
@@ -9,9 +10,13 @@ let local: WildzContinuityDatabase | undefined;
 // reader can restore that admission, on a match of the complete ordered
 // bytes. A miss leaves the cards unadmitted for the ordinary verifier.
 export async function restoreWorkerInventory(owner: {keyId:string; actorId:string}, cards: PortableCardAsset[],
-  database?: WildzContinuityDatabase) {
-  if (!cards.length || cards.every(isAdmittedWildsCard) || (!database && !globalThis.indexedDB)) return;
-  await restoreWildzWorkerPredecessor(database ?? (local ??= createWildzContinuityDatabase()), owner, cards);
+  database?: WildzContinuityDatabase, carried?: Partial<Pick<PlayState,"ownedWorldAdditions" | "quarantinedInventory">>) {
+  if (!database && !globalThis.indexedDB) return;
+  const db = database ?? (local ??= createWildzContinuityDatabase());
+  await Promise.all([
+    cards.length && !cards.every(isAdmittedWildsCard) ? restoreWildzWorkerPredecessor(db, owner, cards) : undefined,
+    carried ? restoreWildzCarriedCards(db, owner, carried).catch(() => false) : undefined
+  ]);
 }
 
 export function admitWorkerCards(cards: PortableCardAsset[], error: string) {

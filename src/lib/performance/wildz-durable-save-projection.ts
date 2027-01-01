@@ -70,7 +70,7 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
         inventory = applyInventoryDelta(inventory, message.inventoryDelta, "wildz_durable_save_inventory_delta_invalid");
         inventory = retainAdmittedWildsInventory(inventory);
       } else if (!message.reuseInventory) {
-        await restoreWorkerInventory(input.session, inventory, database);
+        await restoreWorkerInventory(input.session, inventory, database, input.playState);
         admitWorkerCards(inventory, "wildz_durable_save_card_invalid");
         inventory = retainAdmittedWildsInventory(inventory);
       }

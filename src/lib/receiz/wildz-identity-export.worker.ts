@@ -31,7 +31,7 @@ workerScope.addEventListener("message", (event: MessageEvent<ExportWorkerRequest
       const cards = input.delta.cards;
       if (cards) {
         if (cards.changed.length === cards.order.length) {
-          await restoreWorkerInventory({keyId:input.keyFile.keyId, actorId:input.player.playerId},cards.changed);
+          await restoreWorkerInventory({keyId:input.keyFile.keyId, actorId:input.player.playerId},cards.changed,undefined,input.delta.playState);
         }
         admitWorkerCards(cards.changed, "wilds_vault_cards_invalid");
       }

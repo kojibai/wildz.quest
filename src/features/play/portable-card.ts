@@ -118,6 +118,11 @@ export function rememberAdmittedWildsCardVerification(asset: PortableCardAsset) 
   admittedCardVerificationCache.add(asset);
 }
 
+/** Verification of the exact object only. This does not establish ownership or playability. */
+export function hasVerifiedWildsCard(asset: PortableCardAsset) {
+  return admittedCardVerificationCache.has(asset) && isDeeplyFrozenPlainProofData(asset);
+}
+
 export function wildsCardVerificationDiagnostics() {
   return Object.freeze({
     executions: cardVerificationExecutions,

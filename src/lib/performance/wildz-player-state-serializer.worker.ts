@@ -34,7 +34,7 @@ workerScope.addEventListener("message", async (event: MessageEvent<WildzPlayerPr
       // staged write. The write itself can be waiting on such a signature.
       await enqueue(async () => {
         if (message.keyFile && !message.inventoryDelta && !message.reuseInventory) {
-          await restoreWorkerInventory({keyId:message.keyFile.keyId, actorId:message.input.playerId},message.input.playState.inventory);
+          await restoreWorkerInventory({keyId:message.keyFile.keyId, actorId:message.input.playerId},message.input.playState.inventory,undefined,message.input.playState);
         }
         const player = project(message);
         if (message.resetRuns) write.clear();

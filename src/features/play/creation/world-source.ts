@@ -1,3 +1,4 @@
+import { exactHeldRow } from "../wilds-held-archive";
 import { isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
 import type {WorldPoint} from "../wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./frame";
@@ -168,7 +169,12 @@ function checkCreationWorldEvent(source: WildsCreationSourceRecord, event: Wilds
   if(source.actions?.length){const action=source.actions.at(-1)!.record;return Boolean(event&&verifyWildsWorldEvent(event).ok&&event.kind==='creation.acted'&&event.actorId===action.actorId&&event.causeId===action.command.commandId&&constructionProofDigest((event.payload as {records?:Record<string,unknown>}).records?.[source.instance.instanceId])===constructionProofDigest(source));}
   if (!event || !verifyWildsWorldEvent(event).ok || event.kind !== (source.command.type === 'creation.construct' ? 'creation.constructed' : 'creation.evolved') || event.actorId !== source.instance.ownerId || event.causeId !== source.command.commandId || event.uPulse !== source.kaiUPulse) return false;
   const payload = event.payload as { record?: unknown; commandDigest?: unknown; constitutionalCommand?: { digest?: unknown; type?: unknown } };
-  return constructionProofDigest(payload.record) === constructionProofDigest(source) && payload.commandDigest === source.commandDigest && payload.constitutionalCommand?.digest === source.commandDigest && payload.constitutionalCommand.type === source.command.type;
+  // The event and command have both passed their own validators. Compare
+  // the complete record directly before encoding two copies of its crew.
+  // Historical key orders still use the original canonical comparison.
+  return payload.commandDigest === source.commandDigest && payload.constitutionalCommand?.digest === source.commandDigest
+    && payload.constitutionalCommand.type === source.command.type
+    && (exactHeldRow(source, payload.record) || constructionProofDigest(payload.record) === constructionProofDigest(source));
 }
 
 /** Exact ancestry, never a claimed revision count or an arbitrary same-ID replacement. */

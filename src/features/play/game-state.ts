@@ -653,7 +653,7 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   // The atlas reader validates raw rows and retains its own immutable result.
   // Routing the original rows there avoids a full JSON copy on cold reopen.
   const progress = takeOpeningTable(state.livingProgress) || normalizedTables.has(state.livingProgress);
-  const travel = normalizedTables.has(state.pendingTravelGrowthEvents);
+  const travel = normalizedTravel.has(state.pendingTravelGrowthEvents);
   const adventure = takeOpeningTable(state.adventureConditions);
   const hearttree = takeOpeningTable(state.hearttreeConditions);
   // The received reader already retained these immutable rows. Keep a
@@ -715,7 +715,8 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     ownerReceizId,
     admitted ?? undefined,
     sourceCards,
-    state.explorationAtlas
+    state.explorationAtlas,
+    true
   );
   // These are new maps from the normal projector. Only its own immutable
   // output can avoid a later JSON round trip. Recheck ownership and event
@@ -727,12 +728,19 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     result.ownedWorldAdditions=reuseArchive(result,{constructionCommandReceipts:retained.constructionCommandReceipts}).ownedWorldAdditions;
   }
   retainReceivedWildsWorldProofs(result.ownedWorldAdditions);
-  for (const value of [...projectedPlayerFields.map(k=>result[k]),result.livingProgress, result.pendingTravelGrowthEvents, result.playerNourishment, result.journeyJournal]) {
+  for (const value of [...projectedPlayerFields.map(k=>result[k]),result.livingProgress, result.playerNourishment, result.journeyJournal]) {
     if (value && pinPlainProofData(value)) normalizedTables.add(value);
   }
+  if (pinPlainProofData(result.pendingTravelGrowthEvents)) normalizedTravel.add(result.pendingTravelGrowthEvents);
   return result;
 }
 const normalizedTables = new WeakSet<object>();
+// Keep this brand separate from other projected lists. A list from a different
+// field must never skip travel event parsing, even if both lists are frozen.
+const normalizedTravel = new WeakSet<object>();
+// The condition is part of the immutable verified card. A later receipt
+// replaces the projected row below and never edits the card or this result.
+const sealedHearttree = new WeakMap<AdventureCardCondition, HearttreeCardCondition>();
 
 function admitAndMergeInventory(assets: PortableCardAsset[]) {
   const merged = new Map<string, PortableCardAsset>();
@@ -941,7 +949,8 @@ function* restorePlayStateSteps(
   ownerReceizId?: string,
   admittedInventory?: AdmittedWildsInventory,
   admittedSourceCards?: PortableCardAsset[],
-  sourceAtlas?: WildsExplorationAtlas
+  sourceAtlas?: WildsExplorationAtlas,
+  immutableProjection = false
 ): Generator<void, PlayState> {
   let recovery: PlayState | undefined;
   const recover = () => recovery ?? (recovery = fallbackPlayState(ownerReceizId));
@@ -1013,6 +1022,15 @@ function* restorePlayStateSteps(
       if (isLivingCardAsset(asset) && asset.manifest.history) {
         const sealed = currentCreatureHistoryProjection(asset).condition;
         if (sealed.assetId === asset.id) {
+          if (immutableProjection && isDeeplyFrozenPlainProofData(sealed)) {
+            let hearttree = sealedHearttree.get(sealed);
+            if (!hearttree) {
+              hearttree = adventureConditionToHearttree(sealed);
+              if (pinPlainProofData(hearttree)) sealedHearttree.set(sealed, hearttree);
+            }
+            hearttreeConditions[asset.id] = hearttree;
+            return sealed;
+          }
           hearttreeConditions[asset.id] = adventureConditionToHearttree(sealed);
           return {
             ...sealed,
@@ -1170,6 +1188,10 @@ function* restorePlayStateSteps(
           .filter((id) => pendingIds?.has(id))
         : migratedInventory.filter((asset) => asset.status === "sealed_local").map((asset) => asset.id),
       pendingTravelGrowthEvents: Array.isArray(saved.pendingTravelGrowthEvents)
+        && !migratedAssetIds && normalizedTravel.has(saved.pendingTravelGrowthEvents)
+        && saved.pendingTravelGrowthEvents.every(row => pendingIds?.has(row.assetId))
+        ? saved.pendingTravelGrowthEvents
+        : Array.isArray(saved.pendingTravelGrowthEvents)
         ? saved.pendingTravelGrowthEvents.flatMap((value) => {
             if (!value || typeof value !== "object") return [];
             const pending = value as { assetId?: unknown; event?: Partial<GrowthEvent> };

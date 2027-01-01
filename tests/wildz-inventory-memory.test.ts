@@ -296,3 +296,72 @@ test("sync and export workers reuse a matching held source and fall back only on
   await restoreWorkerInventory(session,changed,database);
   assert.throws(()=>admitWorkerCards(changed,"invalid"),/invalid/);
 });
+
+test("carried evidence reopens without card replay, stays outside the playable Vault and rejects changed bytes", async () => {
+  const { database, record, scope } = await fixture();
+  const { saveWildzRestoredPlayState } = await import("../src/features/identity/wildz-restore");
+  const { sealCollectedCard, wildsCardVerificationDiagnostics } = await import("../src/features/play/portable-card");
+  const { isAdmittedWildsCard } = await import("../src/features/play/admitted-inventory");
+  const { pinPlainProofData } = await import("../src/features/play/immutable-proof-data");
+  const held = ["one","two"].map(encounterId => sealCollectedCard({formId:"mintcub-1",encounterId,
+    ownerReceizId:session.actorId,capturedAt:session.createdAt!}));
+  held.forEach(card => pinPlainProofData(card));
+  const stored = await saveWildzRestoredPlayState({database,session,playState:{...record.playState,quarantinedInventory:held}});
+  const before = wildsCardVerificationDiagnostics();
+  const reopened = await loadWildzRestoredOwnerState({database,session});
+  assert.deepEqual(reopened?.playState.quarantinedInventory,held);
+  assert.deepEqual(reopened?.playState.inventory,stored.inventory);
+  assert.ok(reopened?.playState.quarantinedInventory?.every(card=>!isAdmittedWildsCard(card)));
+  assert.equal(wildsCardVerificationDiagnostics().executions,before.executions);
+  assert.equal(wildsCardVerificationDiagnostics().contentCacheHits,before.contentCacheHits);
+  const changed = await database.read<typeof record>("ownerStates",scope);
+  assert.ok(changed);
+  changed.playState.quarantinedInventory![0]!.manifest.name="forged";
+  await database.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",changed,scope));
+  const check = wildsCardVerificationDiagnostics();
+  const after = await loadWildzRestoredOwnerState({database,session});
+  assert.deepEqual(after?.playState.quarantinedInventory,[held[1]]);
+  assert.equal(wildsCardVerificationDiagnostics().executions,check.executions+1);
+  assert.equal(wildsCardVerificationDiagnostics().contentCacheHits,check.contentCacheHits);
+});
+
+test("normalized travel events reuse the frozen list only while every owner remains eligible", async () => {
+  const {normalizeWildsRuntimePlayState} = await import("../src/features/play/game-state");
+  const state = createOwnerBoundInitialPlayState(session.actorId, session.createdAt);
+  const assetId=state.inventory[0]!.id;
+  const first=normalizeWildsRuntimePlayState({...state,pendingTravelGrowthEvents:[{assetId,event:{
+    eventId:"active_travel:"+assetId+":3:4",kind:"active_travel",path:"bond",amount:1,occurredAt:session.createdAt!
+  }}]},session.actorId);
+  assert.equal(first.pendingTravelGrowthEvents.length,1);
+  const next=normalizeWildsRuntimePlayState(first,session.actorId);
+  assert.equal(next.pendingTravelGrowthEvents,first.pendingTravelGrowthEvents);
+  const removed=normalizeWildsRuntimePlayState({...next,inventory:[],discoveredCardIds:[]},session.actorId);
+  assert.deepEqual(removed.pendingTravelGrowthEvents,[]);
+});
+
+test("carried worker and burrow history requires its exact authenticated owner and never creates custody", async () => {
+  const {database,record}=await fixture();
+  const {restoreWildzCarriedCards, retainWildzCarriedCards} = await import("../src/features/identity/wildz-inventory-memory");
+  const {verifyAndAdmitWildsCard, isAdmittedWildsCard}=await import("../src/features/play/admitted-inventory");
+  const {hasVerifiedWildsCard}=await import("../src/features/play/portable-card");
+  const original=record.playState.inventory[0]!;
+  const rows={creations:{build:{history:[{command:{workerSources:[{card:original}]}}],command:{workerSources:[]}}},
+    burrows:{one:{creature:original}}};
+  const source={ownedWorldAdditions:rows as unknown as typeof record.playState.ownedWorldAdditions};
+  await assert.rejects(retainWildzCarriedCards(database,session,source),/unadmitted/);
+  assert.ok(verifyAndAdmitWildsCard(original));
+  await retainWildzCarriedCards(database,session,source);
+  const copy=structuredClone(source);
+  assert.equal(await restoreWildzCarriedCards(database,{...session,actorId:"elsewhere"},copy),false);
+  assert.ok(!hasVerifiedWildsCard(copy.ownedWorldAdditions.burrows!.one!.creature));
+  assert.equal(await restoreWildzCarriedCards(database,session,copy),true);
+  assert.ok(hasVerifiedWildsCard(copy.ownedWorldAdditions.burrows!.one!.creature));
+  assert.ok(!isAdmittedWildsCard(copy.ownedWorldAdditions.burrows!.one!.creature));
+  const key=wildzInventoryMemoryKey(session,"carried-cards");
+  const head=await database.read<Record<string,unknown>>("meta",key);
+  assert.ok(head);
+  await database.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...head,coordinates:[]},key));
+  const forged=structuredClone(source);
+  assert.equal(await restoreWildzCarriedCards(database,session,forged),false);
+  assert.ok(!hasVerifiedWildsCard(forged.ownedWorldAdditions.burrows!.one!.creature));
+});

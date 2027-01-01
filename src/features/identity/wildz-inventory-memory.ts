@@ -9,7 +9,8 @@ import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/a
 import { pinPlainProofData, isDeeplyFrozenPlainProofData, takeOpeningCardText } from "../play/immutable-proof-data";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
-import { portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
+import type { PlayState } from "../play/game-state";
+import { hasVerifiedWildsCard, rememberAdmittedWildsCardVerification, portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 
 const SCHEMA = "receiz.wildz.inventory_memory.v1";
@@ -76,7 +77,7 @@ export function prepareOpeningCards(rows: unknown[]) {
   }
 }
 
-async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false) {
+async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false, coordinates?: string[]) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
   // Hash the same JSON sequence as v1, without retaining a second roster.
@@ -91,6 +92,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
     batch.push(pending);
     if (batch.length >= 128 || count + batch.length === inventory.length || performance.now() - started >= 4) {
       const roots = await Promise.all(batch);
+      coordinates?.push(...roots);
       prefix = prefix.append((count ? "," : "") + JSON.stringify(roots).slice(1, -1));
       count += batch.length;
       batch.length = 0;
@@ -188,17 +190,74 @@ export async function retainWildzInventoryMemory(database: WildzContinuityDataba
   }
   const memory = await prepareWildzInventoryMemory(database, owner, cards, custody);
   await database.transaction(["meta"], "readwrite", tx => tx.put("meta", memory, key));
-  if (typeof WeakRef !== "undefined") {
-    const byKind = writes.get(database) ?? new Map<string, LastWrite>();
-    byKind.set(kind,{memory,cards:cards.map(card => new WeakRef(card))});
-    writes.set(database,byKind);
-  }
+  rememberWrite(database, memory, cards);
 }
 
 /** Prepare outside IndexedDB so a transfer and its authenticated custody checkpoint commit together. */
 export async function prepareWildzInventoryMemory(database: WildzContinuityDatabase, owner: Owner,
   inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] }) {
-  if (!Array.isArray(inventory) || !inventory.every(isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
+  return prepareMemory(database, owner, inventory, options);
+}
+
+// A carried card may be a historical revision, or in quarantine. Retain the
+// verifier result only. Never give it an inventory handle or a custody role.
+const carriedKind = "carried-cards";
+type CarriedState = Partial<Pick<PlayState, "ownedWorldAdditions" | "quarantinedInventory">>;
+function carriedCards(state: CarriedState) {
+  const result: PortableCardAsset[] = [];
+  const world = state.ownedWorldAdditions;
+  for (const source of Object.values(world?.creations ?? {})) {
+    for (const row of [...(Array.isArray(source?.history) ? source.history : []), source]) {
+      const workers = row?.command?.workerSources;
+      if (Array.isArray(workers)) for (const worker of workers) if (worker?.card) result.push(worker.card);
+    }
+  }
+  for (const row of Object.values(world?.burrows ?? {})) if (row?.creature) result.push(row.creature);
+  if (Array.isArray(state.quarantinedInventory)) for (const card of state.quarantinedInventory) result.push(card);
+  return result;
+}
+
+export async function retainWildzCarriedCards(database: WildzContinuityDatabase, owner: Owner, state: CarriedState) {
+  const cards = carriedCards(state);
+  if (!cards.length) return;
+  const last = writes.get(database)?.get(carriedKind);
+  if (last && last.memory.keyId === owner.keyId && last.memory.actorId === owner.actorId &&
+      last.cards.length === cards.length && last.cards.every((ref,i) => ref.deref() === cards[i])) return;
+  const memory = await prepareMemory(database, owner, cards, { kind: carriedKind });
+  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", memory, wildzInventoryMemoryKey(owner, carriedKind)));
+  rememberWrite(database, memory, cards);
+}
+
+function rememberWrite(database: WildzContinuityDatabase, memory: Memory, cards: readonly PortableCardAsset[]) {
+  if (typeof WeakRef === "undefined") return;
+  const byKind = writes.get(database) ?? new Map<string, LastWrite>();
+  byKind.set(memory.kind, {memory, cards:cards.map(card => new WeakRef(card))});
+  writes.set(database, byKind);
+}
+
+// Only on the private storage/worker clone. Authenticated coordinates cover
+// full card bytes, never just a claimed proof digest. A changed row cannot
+// authorize itself or invalidate an unchanged sibling. World placement,
+// custody, retirement and the quarantine filter still run normally.
+export async function restoreWildzCarriedCards(database: WildzContinuityDatabase, owner: Owner, state: CarriedState) {
+  const cards = carriedCards(state);
+  if (!cards.length || cards.every(hasVerifiedWildsCard)) return true;
+  const memory = await readWildzInventoryMemoryHead(database, owner, carriedKind);
+  if (!memory) return false;
+  const roots: string[] = [];
+  const complete = await inventoryDigest(cards, true, roots) === memory.digest;
+  const previous = complete ? undefined : new Set(memory.coordinates);
+  for (const [i,card] of cards.entries()) {
+    if (complete || previous?.has(roots[i]!)) rememberAdmittedWildsCardVerification(card);
+  }
+  if (complete) rememberWrite(database, memory, cards);
+  return complete;
+}
+
+async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
+  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }) {
+  const carried = options?.kind === carriedKind;
+  if (!Array.isArray(inventory) || !inventory.every(carried ? hasVerifiedWildsCard : isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
   const captured = Object.freeze([...inventory]);
   let key = await database.read<unknown>("wrappingKeys", KEY);
   if (key === null) {
@@ -211,14 +270,15 @@ export async function prepareWildzInventoryMemory(database: WildzContinuityDatab
     });
   }
   if (!isKey(key)) throw Error("wildz_inventory_memory_key_invalid");
-  const checkpoint = options ?? historyCheckpoint(captured);
+  const coordinates: string[] = [];
+  const checkpoint = carried ? { coordinates } : options ?? historyCheckpoint(captured);
   // Only an exact, independently verified frozen chain may be remembered.
   // Newly appended chains already passed the incremental verifier.
   for (const history of "chains" in checkpoint ? checkpoint.chains : []) {
     const result = await verifyCreatureHistoryCooperatively(history, { now: () => performance.now(), yield: yieldWildzForeground });
     if (!result.ok) throw Error("wildz_inventory_history_invalid");
   }
-  const contentDigest = await inventoryDigest(captured);
+  const contentDigest = await inventoryDigest(captured, false, carried ? coordinates : undefined);
   const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));

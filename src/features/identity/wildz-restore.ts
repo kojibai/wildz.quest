@@ -3,7 +3,7 @@ import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-imm
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { createAdmittedWildsInventory } from "../play/admitted-inventory";
 import { prepareWildsIncomingInventory } from "../play/wilds-incoming-inventory";
-import { wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
+import { restoreWildzCarriedCards, retainWildzCarriedCards, wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
 import { projectWildzContinuityExplorer } from "../play/wildz-explorer-proof";
 import { wardrobeHandle } from "../wardrobe/appearance";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "../play/wilds-play-state-source";
@@ -465,8 +465,9 @@ export async function loadWildzRestoredOwnerState(input: {
     if (record.keyId === input.session.keyId && record.actorId === input.session.actorId
       && (record.schema === OWNER_STATE_SCHEMA || record.schema === LEGACY_OWNER_PLAY_STATE_SCHEMA)
       && Array.isArray(record.playState?.inventory)) {
-      const [remembered] = await Promise.all([
+      const [remembered, carried] = await Promise.all([
         restoreWildzInventoryMemory(input.database, input.session, record.playState.inventory),
+        restoreWildzCarriedCards(input.database, input.session, record.playState).catch(() => false),
         input.session.localAuthority === "verified"
           ? prepareCreationWorldCustody(record.playState.ownedWorldAdditions?.creations, { identity: input.session, database: input.database })
           : undefined
@@ -482,6 +483,7 @@ export async function loadWildzRestoredOwnerState(input: {
       if (input.openingRead && inventory.length >= 2048) await yieldOpeningPaint();
       const stored = storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
       if (!stored) return null;
+      if (!carried) await retainWildzCarriedCards(input.database, input.session, stored.playState).catch(() => undefined);
       const state = await withoutTransferredCards(input.database, input.session.actorId, stored.playState);
       return state === stored.playState ? stored : {...stored, playState: state};
     }
@@ -540,7 +542,10 @@ export async function saveWildzRestoredPlayState(input: {
     await tx.put("ownerStates", stored, scope);
     return stored.playState;
   });
-  await retainWildzInventoryMemory(input.database, input.session, saved.inventory).catch(() => undefined);
+  await Promise.all([
+    retainWildzInventoryMemory(input.database, input.session, saved.inventory).catch(() => undefined),
+    retainWildzCarriedCards(input.database, input.session, saved).catch(() => undefined)
+  ]);
   return saved;
 }
 
@@ -896,7 +901,10 @@ export async function restoreWildzArtifactForSurface(input: {
   }
   if (!committedOwnerState) throw new Error("wildz_restore_storage_failed");
   const committed = committedOwnerState as StoredWildzOwnerState;
-  await retainWildzInventoryMemory(input.database, session, committed.playState.inventory).catch(() => undefined);
+  await Promise.all([
+    retainWildzInventoryMemory(input.database, session, committed.playState.inventory).catch(() => undefined),
+    retainWildzCarriedCards(input.database, session, committed.playState).catch(() => undefined)
+  ]);
   await retainWildzCrewCustodyMemory(input.database, session, crewCustody, committed.playState.inventory).catch(() => undefined);
   const playerContinuity = continuityFromOwner(committed);
   if (additions.length) {
