@@ -1,3 +1,4 @@
+import { retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import { prepareWildsInventoryCardConvergence } from "./wilds-inventory-convergence";
 import { pinPlainProofData } from "./immutable-proof-data";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
@@ -161,6 +162,18 @@ export function takeImportedWildsPlayState(player: WildsPlayerVaultPayload) {
   return state;
 }
 
+// The segmented PNG reader checks this exact player before deriving the
+// base cards. Keep only an immutable-object result, never a claimed digest.
+// Identity binding, card verification, retirement and migration still run.
+const checkedPlayers = new WeakSet<WildsPlayerVaultPayload>();
+export function* checkDecodedVaultPlayer(player: WildsPlayerVaultPayload) {
+  retainReceivedWildsWorldProofs(player.playState.ownedWorldAdditions);
+  if (!pinPlainProofData(player)) throw Error("wilds_player_vault_invalid");
+  const {payloadDigest,...basis} = player;
+  if (!(yield* playerVaultDigestSteps(basis,payloadDigest))) throw Error("wilds_player_vault_invalid");
+  checkedPlayers.add(player);
+}
+
 // Only a pinned, importer-owned payload can span browser turns. Admission,
 // normalization and error reporting stay identical for synchronous readers.
 export function* verifyWildsPlayerVaultSteps(
@@ -173,7 +186,7 @@ export function* verifyWildsPlayerVaultSteps(
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
     const source = { schema, ...payload };
-    const matches = sliced ? yield* playerVaultDigestSteps(source,payloadDigest) : matchesPlayerVaultDigest(source,payloadDigest);
+    const matches = checkedPlayers.has(value) || (sliced ? yield* playerVaultDigestSteps(source,payloadDigest) : matchesPlayerVaultDigest(source,payloadDigest));
     if (!matches) {
       errors.push("wilds_player_vault_digest_invalid");
     } else if (options?.admitImportedCards) {

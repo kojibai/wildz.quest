@@ -1,0 +1,25 @@
+diff --git a/src/groth16_verify.js b/src/groth16_verify.js
+--- a/src/groth16_verify.js
++++ b/src/groth16_verify.js
+@@ -37,3 +37,3 @@
+
+-    const curve = await curves.getCurveFromName(vk_verifier.curve);
++    const curve = await curves.getCurveFromName(vk_verifier.curve, {singleThread: true});
+
+diff --git a/build/main.cjs b/build/main.cjs
+--- a/build/main.cjs
++++ b/build/main.cjs
+@@ -1383,3 +1383,3 @@
+
+-    const curve = await getCurveFromName(vk_verifier.curve);
++    const curve = await getCurveFromName(vk_verifier.curve, {singleThread: true});
+
+diff --git a/build/browser.esm.js b/build/browser.esm.js
+--- a/build/browser.esm.js
++++ b/build/browser.esm.js
+@@ -3481,4 +3481,4 @@
+
+-    const curve = await getCurveFromName(vk_verifier.curve);
++    const curve = await getCurveFromName(vk_verifier.curve, {singleThread: true});
+
+     const IC0 = curve.G1.fromObject(vk_verifier.IC[0]);

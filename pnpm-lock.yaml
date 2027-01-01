@@ -11,6 +11,9 @@ patchedDependencies:
   '@react-three/fiber@9.6.1':
     hash: 36454d8371b02283685b347b6a030796ee90f743d50e25cc8c1b01f1542261f9
     path: patches/react-three-fiber@9.6.1.patch
+  snarkjs@0.7.6:
+    hash: ac3ce979a0feeeee6d0ff03bef2abd8da19d4faa7735313aca5f906c091e2644
+    path: patches/snarkjs@0.7.6.patch
   three-stdlib@2.36.1:
     hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
     path: patches/three-stdlib@2.36.1.patch
@@ -46,6 +49,9 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+      hash-wasm:
+        specifier: 4.12.0
+        version: 4.12.0
       jsqr:
         specifier: ^1.4.0
         version: 1.4.0
@@ -3054,7 +3060,7 @@ snapshots:
       '@receiz/ai-skills': 132.0.0
       fflate: 0.8.3
       hash-wasm: 4.12.0
-      snarkjs: 0.7.6
+      snarkjs: 0.7.6(patch_hash=ac3ce979a0feeeee6d0ff03bef2abd8da19d4faa7735313aca5f906c091e2644)
     optionalDependencies:
       react: 19.2.7
 
@@ -4848,7 +4854,7 @@ snapshots:
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
 
-  snarkjs@0.7.6:
+  snarkjs@0.7.6(patch_hash=ac3ce979a0feeeee6d0ff03bef2abd8da19d4faa7735313aca5f906c091e2644):
     dependencies:
       '@iden3/binfileutils': 0.0.12
       '@noble/hashes': 1.8.0

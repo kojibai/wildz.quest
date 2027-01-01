@@ -1,6 +1,6 @@
 // Pure PNG readers and writers shared by the export worker and the browser.
 // Keep browser downloads and signer worker creation out of this dependency graph.
-import { decodeVaultSources, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
+import { readVaultSourcePayload, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
 import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, verifyPortableCardChunks, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
@@ -9,14 +9,14 @@ import { createRetainedProofJson, freezeProofValue, encodeProofJson } from "./re
 import { pngCrc32 as crc32, extendPngCrc32 } from "../../lib/png-crc32";
 export { readPortableCardFromPng, verifyPortableCardPng } from "./portable-card-png-proof";
 import {
-  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold, digestCarriedHistory, matchesPlayerVaultDigest,
+  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold, digestCarriedHistory,
   portableCardBaseProofAsset,
   requiresPortableCardProofAppend,
   sha256PortableBasis,
   verifyAnyWildsCard,
   type PortableCardAsset
 } from "./portable-card";
-import { normalizeWildsPlayerVaultInput, verifyWildsPlayerVault, type createWildsPlayerVault, type WildsPlayerVaultPayload } from "./wilds-player-vault";
+import { checkDecodedVaultPlayer, normalizeWildsPlayerVaultInput, verifyWildsPlayerVault, type createWildsPlayerVault, type WildsPlayerVaultPayload } from "./wilds-player-vault";
 
 export type PortableVaultPngProof = {
   schema: "receiz.wilds_vault_png_proof.v1" | "receiz.wilds_vault_png_proof.v2" | "receiz.wilds_vault_png_proof.v3";
@@ -60,7 +60,7 @@ export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, va
 /** Rewrite only the requested transport metadata in one CRC-checked pass.
  * Preserve the ordered bytes of every other chunk, including source blocks. */
 export function withWildzPngPayloadChunks(source: Uint8Array,
-  changes: readonly (readonly [string, string | null])[], trailer?: Uint8Array) {
+  changes: readonly (readonly [string, string | null])[], trailer?: Uint8Array, consume = false) {
   const prefixes = changes.map(([key]) => key + "\0");
   // Keep one stable source through validation and copying. The parser checks
   // every CRC, so untouched chunks can go straight into the independent result.
@@ -86,6 +86,17 @@ export function withWildzPngPayloadChunks(source: Uint8Array,
   }
   output.push(bytes.subarray(start));
   if (trailer) output.push(trailer);
+  // Removal can only shift surviving bytes left. Reuse the private unpack
+  // scratch after all CRCs have passed. Never write to the sealed original.
+  if (consume && changes.every(([, value]) => value === null)
+    && output.reduce((size, part) => size + part.length, 0) <= bytes.length) {
+    let offset = 0;
+    for (const part of output) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    return bytes.subarray(0, offset);
+  }
   return concatBytes(output);
 }
 
@@ -331,29 +342,35 @@ function createVaultBlockWriter() {
 // Only the card reader admits decoded sources. Expanding a container never admits the player.
 const expanded = new WeakMap<ReturnType<typeof parsePng>, { proof: PortableVaultPngProof; appends: WildzProofAppendV1[]; bases: WeakMap<PortableCardAsset, PortableCardAsset> }>();
 function expandVault(chunks: ReturnType<typeof parsePng>) {
+  const reader = expandVaultSteps(chunks);
+  let step = reader.next();
+  while (!step.done) step = reader.next();
+  return step.value;
+}
+
+function* expandVaultSteps(chunks: ReturnType<typeof parsePng>) {
   const held = expanded.get(chunks);
   if (held) return held;
   const headers = chunks.filter(chunk => chunk.type === VAULT_CHUNK_TYPE);
   if (headers.length !== 1 || chunks.some(chunk => chunk.type === WILDZ_PROOF_APPEND_CHUNK_TYPE || chunk.type === PROOF_CHUNK_TYPE))
     throw Error("wilds_vault_proof_invalid");
-  const header = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(headers[0]!.data));
-  if (header?.schema !== "receiz.wilds_vault_png_proof.v2" || typeof header.imageDigest !== "string"
-    || typeof header.vaultDigest !== "string" || !header.player?.playState || "inventory" in header.player.playState
-    || "assets" in header) throw Error("wilds_vault_proof_invalid");
-  const inventory = decodeVaultSources(chunks, header.sourceBlocks);
+  const { header, inventory } = readVaultSourcePayload(chunks, headers[0]!.data);
+  // All input views have now been decoded into immutable JSON.
+  yield;
   const player = { ...header.player, playState: { ...header.player.playState, inventory } };
-  const { payloadDigest, ...basis } = player;
-  if (!matchesPlayerVaultDigest(basis,payloadDigest)) throw Error("wilds_player_vault_invalid");
+  yield* checkDecodedVaultPlayer(player);
   const appends: WildzProofAppendV1[] = [];
   const bases = new WeakMap<PortableCardAsset, PortableCardAsset>();
-  const assets = inventory.map(asset => {
+  const assets: PortableCardAsset[] = [];
+  for (const asset of inventory) {
     if (!verifyAndAdmitWildsCard(asset)) throw Error("wilds_vault_cards_invalid");
     const base = portableCardBaseProofAsset(asset);
     bases.set(asset, base);
     const append = wildzProofAppendFor(asset, base);
     if (append) appends.push(append);
-    return base;
-  });
+    assets.push(base);
+    yield;
+  }
   const { schema, imageDigest, vaultDigest } = header;
   appends.push({ schema: "receiz.wildz_proof_append.v1", kind: "player-vault", base: { vaultDigest }, player });
   // Each base is the original admitted source or the deterministic local
@@ -521,7 +538,18 @@ function readVaultChunks(chunks: ReturnType<typeof parsePng>): PortableVaultPngP
 // Parse all CRCs once. The borrowed chunk views stay inside this synchronous
 // operation. The caller still checks append bindings and history authority.
 export function readWildzRestoreSections(source: Uint8Array) {
+  return restoreSections(parsePng(source,true));
+}
+
+// Cooperative recovery owns this scratch buffer. Do not yield while
+// borrowing caller-owned PNGs or before all CRCs have been checked.
+export function* readPrivateRestoreSections(source: Uint8Array) {
   const chunks = parsePng(source,true);
+  if (chunks.some(chunk => chunk.type === VAULT_SOURCE_CHUNK)) yield* expandVaultSteps(chunks);
+  return restoreSections(chunks);
+}
+
+function restoreSections(chunks: ReturnType<typeof parsePng>) {
   const card = chunks.some(chunk=>chunk.type === PROOF_CHUNK_TYPE) ? verifyPortableCardChunks(chunks) : null;
   const vault = verifyVaultSource(()=>chunks);
   const appends = readAppendChunks(chunks);

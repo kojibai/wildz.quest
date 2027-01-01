@@ -5,6 +5,6 @@
     "/zk/document_seal_proof_final.zkey": "fc5bc8cce4c43dc163e44bc8a1e52c165b72813a0ccbde7fb1735f3cb01debd4",
     "/zk/kai_sigil_proof.wasm": "fc72dd17e30f7e9b178eeac08f1deceec8fff5b757481455e465234fbc35e696",
     "/zk/kai_sigil_proof_final.zkey": "838d15799730189054f811e172176df804137374fa8bb6ab7bfd50630cc8986a",
-    "/snarkjs.min.js": "3f61bbd9ac0a10173902eaef65b510fa4e9a2c057f759c7f18a6d0446b20fd06"
+    "/snarkjs.min.js": "551e47d2fa6cc06d4028c8901e74031c4d28bb58957c0e765e4a08ee74d745dd"
   }
 }

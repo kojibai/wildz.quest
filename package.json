@@ -64,6 +64,7 @@
     "@react-three/fiber": "^9.6.1",
     "@receiz/sdk": "132.0.0",
     "fflate": "0.8.3",
+    "hash-wasm": "4.12.0",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "kokoro-js": "1.2.1",
@@ -95,6 +96,7 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
+      "snarkjs@0.7.6": "patches/snarkjs@0.7.6.patch",
       "@react-three/fiber@9.6.1": "patches/react-three-fiber@9.6.1.patch",
       "three@0.182.0": "patches/three@0.182.0.patch",
       "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"

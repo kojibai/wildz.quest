@@ -1,3 +1,4 @@
+import { wildzDocumentDigest } from "./wildz-document-digest";
 import { receizBase64UrlDecode, receizBase64UrlEncode, sha256ReceizBytes, readReceizIdentityArtifact, serializeReceizIdentityArtifact, RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY } from "@receiz/sdk";
 import { readWildzPngPayloadChunks, readWildzPngPayloadGroups, withWildzPngPayloadChunks } from "../../features/play/portable-vault-png";
 import { inspectWildzPngProof, splitWildzPngEnvelope } from "./wildz-png-envelope";
@@ -32,7 +33,7 @@ export async function packWildzCardSealPayload(bytes: Uint8Array) {
 }
 
 /** Domain decoding only; callers must verify the enclosing artifact first on import. */
-export async function unpackWildzCardSealPayload(bytes: Uint8Array) {
+export async function unpackWildzCardSealPayload(bytes: Uint8Array, consume?: (digest: string) => void) {
   // Borrow only for the synchronous parse. The result owns its bytes
   // before the binding check yields, even if the caller reuses the input.
   const { end } = inspectWildzPngProof(bytes);
@@ -46,7 +47,8 @@ export async function unpackWildzCardSealPayload(bytes: Uint8Array) {
     || !/^[a-f0-9]{64}$/.test(row.sha256)) throw new Error("wildz_card_payload_invalid");
   const remove: [string, null][] = [[KEY, null]];
   if (row.addedIdentityChunk === true) remove.push([RECEIZ_IDENTITY_RECORD_KEY_CHUNK_KEY, null]);
-  const restored = withWildzPngPayloadChunks(bytes, remove, receizBase64UrlDecode(row.trailer));
-  if (await sha256ReceizBytes(restored) !== row.sha256) throw new Error("wildz_card_payload_binding_invalid");
+  const restored = withWildzPngPayloadChunks(bytes, remove, receizBase64UrlDecode(row.trailer), Boolean(consume));
+  if (await wildzDocumentDigest(restored) !== row.sha256) throw new Error("wildz_card_payload_binding_invalid");
+  consume?.(row.sha256);
   return restored;
 }

@@ -1,31 +1,122 @@
-import { isSegmentedWildzVault } from "./wildz-png-envelope";
-import { sha256ReceizBytes } from "@receiz/sdk";
+import { wildzDocumentDigest } from "./wildz-document-digest";
 import type { verifyReceizOfflineSealedFile } from "@receiz/sdk/offline";
-import { extractWildzSealedPngBasis, isWildzPng } from "./wildz-png-envelope";
+import {
+  isSegmentedWildzVault,
+  inspectWildzPngProof,
+  extractWildzSealedPngBasis,
+  isWildzPng,
+} from "./wildz-png-envelope";
 
 /** The public offline-file verifier is also used by the SDK sealer itself.
  * Its PNG document rail does not use the generic artifact wrapper's 16 MiB
  * materialization ceiling. This opens documents only; it grants no custody. */
 export async function openWildzLargeSealedPngDocument(
   input: { bytes: Uint8Array; name?: string },
-  verify?: typeof verifyReceizOfflineSealedFile
+  verify?: typeof verifyReceizOfflineSealedFile,
 ) {
-  if (!isWildzPng(input.bytes) || (input.bytes.byteLength > 64 * 1024 * 1024 && !isSegmentedWildzVault(input.bytes)))
+  if (
+    !isWildzPng(input.bytes) ||
+    (input.bytes.byteLength > 64 * 1024 * 1024 && !isSegmentedWildzVault(input.bytes))
+  )
     throw new Error("wildz_restore_artifact_too_large");
   const bytes = new Uint8Array(input.bytes);
+  const opened = await openPng(bytes, input.name, verify);
+  return {
+    ...opened,
+    sealedArtifactSha256: await wildzDocumentDigest(bytes),
+    exactSealedArtifactBytes: bytes as Uint8Array,
+  };
+}
+
+// File.arrayBuffer returns a fresh exclusive snapshot. Borrow it exactly
+// once when entering the default importer. Public byte-array callers keep
+// independent ownership and can mutate their input at any time.
+const fileSnapshots = new WeakSet<Uint8Array>();
+export async function inspectWildzFileBytes<T>(file: File, inspect: (bytes: Uint8Array) => Promise<T>) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  fileSnapshots.add(bytes);
+  try {
+    return await inspect(bytes);
+  } finally {
+    fileSnapshots.delete(bytes);
+  }
+}
+
+const importScratch = new WeakSet<Uint8Array>();
+export function takeWildzImportScratch(bytes: Uint8Array) {
+  return importScratch.delete(bytes);
+}
+
+// Keep the sealed original distinct from the unpacking scratch. Only the
+// private snapshot can back both the SDK verification and later retention.
+export async function openPackedWildzPng(input: { bytes: Uint8Array; filename: string }) {
+  const owned = fileSnapshots.delete(input.bytes);
+  const bytes = owned && input.bytes.buffer instanceof ArrayBuffer ? input.bytes : new Uint8Array(input.bytes);
+  if (bytes.length > 64 * 1024 * 1024 && !isSegmentedWildzVault(bytes))
+    throw new Error("wildz_restore_artifact_too_large");
+  if (inspectWildzPngProof(bytes).end !== bytes.length) throw Error("wildz_card_payload_unbound_trailer");
+  const opened = await openPng(bytes, input.filename);
+  const sealedArtifactSha256 = await wildzDocumentDigest(bytes);
+  const snapshot = { bytes: await packOriginal(bytes as Uint8Array<ArrayBuffer>), originalSize: bytes.length };
+  importScratch.add(opened.payloadBytes);
+  return { ...opened, sealedArtifactSha256, snapshot };
+}
+
+async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typeof verifyReceizOfflineSealedFile) {
   const verifier = verify ?? (await import("@receiz/sdk/offline")).verifyReceizOfflineSealedFile;
-  const result = await verifier({ bytes, filename: input.name ?? "wildz.png", mimeType: "image/png" });
+  const result = await verifier({
+    bytes,
+    filename: name ?? "wildz.png",
+    mimeType: "image/png",
+  });
   if (!result.ok || !result.integrity.ok || result.errors.length || result.integrity.errors.length || result.denial)
-    throw new Error(`wildz_artifact_verification_failed:${result.denial ? "denied" : "invalid"}:${result.denial?.code ?? "ARTIFACT_VERIFICATION_FAILED"}:bytes=${bytes.byteLength}`);
-  if (result.kind !== "png" || result.assetContinuity?.state !== "not_applicable"
-    || result.bundle?.nativeRecordSeal != null)
+    throw new Error(
+      `wildz_artifact_verification_failed:${result.denial ? "denied" : "invalid"}:${result.denial?.code ?? "ARTIFACT_VERIFICATION_FAILED"}:bytes=${bytes.byteLength}`,
+    );
+  if (
+    result.kind !== "png" ||
+    result.assetContinuity?.state !== "not_applicable" ||
+    result.bundle?.nativeRecordSeal != null
+  )
     throw new Error("wildz_document_native_custody_required");
   const payloadSha256 = result.bundle?.artifactSha256Basis;
   if (typeof payloadSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payloadSha256))
     throw new Error("wildz_restore_binding_invalid");
   const payloadBytes = extractWildzSealedPngBasis(bytes);
-  if (await sha256ReceizBytes(payloadBytes) !== payloadSha256)
-    throw new Error("wildz_restore_binding_invalid");
-  return { payloadBytes, payloadFilename: input.name ?? "wildz.png", payloadMimeType: "image/png",
-    payloadSha256, sealedArtifactSha256: await sha256ReceizBytes(bytes), exactSealedArtifactBytes: bytes };
+  if ((await wildzDocumentDigest(payloadBytes)) !== payloadSha256) throw new Error("wildz_restore_binding_invalid");
+  return { payloadBytes, payloadFilename: name ?? "wildz.png", payloadMimeType: "image/png", payloadSha256 };
+}
+
+// Preserve the entire signed byte stream, including unknown chunks. Stream
+// directly from the private snapshot so storage never clones a second PNG.
+async function packOriginal(bytes: Uint8Array<ArrayBuffer>) {
+  let offset = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (offset >= bytes.length) return controller.close();
+      const next = bytes.subarray(offset, offset + 65536);
+      controller.enqueue(next);
+      offset += next.length;
+    },
+  });
+  return new Response(stream.pipeThrough(new CompressionStream("gzip"))).blob();
+}
+
+export async function unpackOriginal(blob: Blob, size: number) {
+  if (!Number.isSafeInteger(size) || size < 1) throw Error("wildz_restore_binding_invalid");
+  const reader = blob.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (offset + value.length > size) {
+      await reader.cancel();
+      throw Error("wildz_restore_binding_invalid");
+    }
+    bytes.set(value, offset);
+    offset += value.length;
+  }
+  if (offset !== size) throw Error("wildz_restore_binding_invalid");
+  return bytes;
 }

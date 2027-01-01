@@ -3,7 +3,7 @@ import { defaultContinuityDatabase, defaultIdentityRepository } from "./wildz-ac
 import { createWildzArtifactHistory } from "./wildz-artifact-history";
 import { createWildzArtifactCodec, readWildzArtifactCrewCustody, retainWildzCrewCustodyMemory, type WildzCrewCustodySource } from "./wildz-artifact-codec";
 import { reopenWildzCrewCustody, wildzCrewCustodySourceKey } from "./wildz-crew-custody-source";
-import { createWildzSealedDocumentStore } from "./wildz-sealed-document-store";
+import { createWildzSealedDocumentStore, readWildzOriginal, type WildzStoredOriginal } from "./wildz-sealed-document-store";
 import { inspectReceizCommerceVault } from "./receiz-commerce-vault";
 import { openWildzArtifactSameOrigin } from "./wildz-same-origin-verifier";
 
@@ -25,8 +25,8 @@ async function reopenHeldCrewSources(owner: { keyId: string; actorId: string }, 
     history: { async read(sha) {
       const native = await history.read(sha);
       if (native) return native;
-      const seal = await defaultContinuityDatabase.read<{ bytes: Uint8Array; mimeType: string }>("meta", `wildz:crew-seal-source:v1:${sha}`);
-      return seal ? { artifactBytes: seal.bytes, mimeType: seal.mimeType, filename: "identity-seal" } : null;
+      const seal = await defaultContinuityDatabase.read<WildzStoredOriginal & { mimeType: string }>("meta", `wildz:crew-seal-source:v1:${sha}`);
+      return seal ? { artifactBytes: await readWildzOriginal(seal), mimeType: seal.mimeType, filename: "identity-seal" } : null;
     } }, codec,
     readIdentitySeal: () => defaultIdentityRepository.withKeyFile(owner.keyId, async keyFile => {
       if (!keyFile.portableState) return null;

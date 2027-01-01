@@ -1,3 +1,4 @@
+import { projectImportIdentity } from "./wildz-import-identity";
 import {
   projectReceizIdentityAccount,
   readReceizIdentityArtifact,
@@ -213,7 +214,7 @@ export async function openWildzIdentityBoundVault(bytes: Uint8Array) {
 export async function requireWildzPlayerBinding(keyFile: ReceizKeyFile,
   verifiedVault: { vaultDigest: string; player: { playerId: string; payloadDigest: string } }, value: unknown) {
   const binding = strictBinding(value);
-  const projection = await projectReceizIdentityAccount(keyFile);
+  const projection = await projectImportIdentity(keyFile);
   const username = projection.owner.username;
   if (binding.keyId !== keyFile.keyId
     || binding.alg !== keyFile.alg

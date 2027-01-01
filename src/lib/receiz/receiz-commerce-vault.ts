@@ -65,9 +65,9 @@ function pngTextChunks(bytes: Uint8Array): PngText[] {
   let offset = 8;
   while (offset + 12 <= bytes.length) {
     const length = uint32(bytes, offset);
-    const type = String.fromCharCode(...bytes.slice(offset + 4, offset + 8));
-    const data = bytes.slice(offset + 8, offset + 8 + length);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
     if (offset + 12 + length > bytes.length) break;
+    const data = bytes.subarray(offset + 8, offset + 8 + length);
     if (type === "iTXt") {
       const keywordEnd = nullIndex(data, 0);
       if (keywordEnd > 0) {
@@ -76,11 +76,11 @@ function pngTextChunks(bytes: Uint8Array): PngText[] {
         cursor = languageEnd < 0 ? data.length : languageEnd + 1;
         const translatedEnd = nullIndex(data, cursor);
         cursor = translatedEnd < 0 ? data.length : translatedEnd + 1;
-        found.push({ keyword: decoder.decode(data.slice(0, keywordEnd)), text: decoder.decode(data.slice(cursor)) });
+        found.push({ keyword: decoder.decode(data.subarray(0, keywordEnd)), text: decoder.decode(data.subarray(cursor)) });
       }
     } else if (type === "tEXt") {
       const keywordEnd = nullIndex(data, 0);
-      if (keywordEnd > 0) found.push({ keyword: decoder.decode(data.slice(0, keywordEnd)), text: decoder.decode(data.slice(keywordEnd + 1)) });
+      if (keywordEnd > 0) found.push({ keyword: decoder.decode(data.subarray(0, keywordEnd)), text: decoder.decode(data.subarray(keywordEnd + 1)) });
     }
     offset += 12 + length;
     if (type === "IEND") break;
