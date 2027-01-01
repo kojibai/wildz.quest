@@ -63,9 +63,11 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   // Rendering only. Compare the entire held carrier, including the exact
   // bytes, before reusing an SDK-opened piece. Commands always reopen it.
   const displayed=new Map<string,VerifiedStyle>();
+  const openingDisplay=new Map<string,{id:string;original:unknown;task:Promise<VerifiedStyle>}>();
 
   let displaySize=0;
   function clearWardrobeDisplay(){
+    openingDisplay.clear();
     displayed.clear();
     displaySize=0;
   }
@@ -113,15 +115,37 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return verifyHead(id,sha,await database.read("meta",sourceKey(sha)));
   }
 
+  // Display only. The address locates a candidate, never authorizes the read.
+  // A close/reopen can overlap the same SDK open. Share it only for exact bytes.
+  function displayHead(id:string,sha:string,original:unknown) {
+    const held=displayed.get(sha);
+    if(held?.item.id===id && sameProofContents(original,held.original))return Promise.resolve(held);
+    const pending=openingDisplay.get(sha);
+    if(pending?.id===id && sameProofContents(original,pending.original))return pending.task;
+    const task:Promise<VerifiedStyle>=verifyHead(id,sha,original).then(source=>
+      openingDisplay.get(sha)?.task===task ? rememberDisplay(source) : source
+    ).finally(()=>{
+      if(openingDisplay.get(sha)?.task===task)openingDisplay.delete(sha);
+    });
+    openingDisplay.set(sha,{id,original,task});
+    return task;
+  }
+
   // Rebuild receipts from the same held originals used by Owned. A five-piece
   // order carries one settlement five times. Never sum those copies.
-  async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal,preview=false) {
+  async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal,preview=false,minimumUPulse=0) {
+    if(signal?.aborted)return [];
     const key=headsKey(keyId);
     const heads=Object.entries(await database.transaction(["meta"],"readonly",tx=>
-      preview ? previewHeads(tx,key,handle) : allHeads(tx,key)));
+      preview ? previewHeads(tx,key,handle,minimumUPulse) : allHeads(tx,key)));
     const orders=new Map<string,StylePurchase>();
     for(let i=0;i<heads.length&&!signal?.aborted;i+=4){
-      const sources=await Promise.allSettled(heads.slice(i,i+4).map(([id,sha])=>openHead(id,sha)));
+      const batch=heads.slice(i,i+4);
+      const originals=await database.transaction(["meta"],"readonly",tx=>
+        Promise.all(batch.map(([,sha])=>tx.get("meta",sourceKey(sha)))));
+      if(signal?.aborted)return [];
+      const sources=await Promise.allSettled(batch.map(([id,sha],index)=>displayHead(id,sha,originals[index])));
+      if(signal?.aborted)return [];
       for(const result of sources){
         if(result.status!=="fulfilled")continue;
         const {item,purchase,acceptedKai,derived}=result.value;
@@ -376,8 +400,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     if(!held)return null;
     const pieces=await Promise.all(held.rows.map(async row=>{
       if(!row)return [];
-      const source=await verifyHead(row.id,row.sha,row.original);
-      if(!requested)rememberDisplay(source);
+      const source=await (requested ? verifyHead(row.id,row.sha,row.original) : displayHead(row.id,row.sha,row.original));
       return source.derived.ownerReceizId===handle ? [source.item] : [];
     }));
     return {selection:held.selection,heads:held.heads,pieces:pieces.flat()};

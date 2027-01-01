@@ -87,9 +87,20 @@ export async function receiptHeads(tx:Tx,key:string,transfers:Set<string>){
 
 // Overview shows three entries. Even if an order fills every slot, the
 // first three distinct purchases are within this many item locators.
-export async function previewHeads(tx:Tx,key:string,handle:string){
+export async function previewHeads(tx:Tx,key:string,handle:string,minimumUPulse=0){
   if(await tx.get("meta",key))return allHeads(tx,key);
-  const ids=await slice<string>(tx,key+":recent:"+handle+":",3*styleSlots.length);
+  const prefix=key+":recent:"+handle+":";
+  let limit=3*styleSlots.length;
+  // Keys are ordered by descending issue pulse. Skip strictly older orders
+  // before cloning any originals. A tie can still win in the combined ledger.
+  if(minimumUPulse>0 && tx.getAllKeysByPrefix){
+    const keys=await tx.getAllKeysByPrefix("meta",prefix,limit);
+    const end=prefix+numberKey(999999999999-Math.ceil(minimumUPulse/1_000_000))+"\uffff";
+    const older=keys.findIndex(locator=>typeof locator==="string" && locator>end);
+    if(!keys.length || older===0)return {};
+    if(older>0)limit=older;
+  }
+  const ids=await slice<string>(tx,prefix,limit);
   return receiptHeads(tx,key,new Set([...new Set(ids)].slice(0,3).reverse()));
 }
 

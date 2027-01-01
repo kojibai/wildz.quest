@@ -1,5 +1,5 @@
 import type { WildsStewardPhiAwardV1 } from "../wilds-steward-construction";
-import { availableWildsFood, describeWildsFoodItem, type WildsFoodKind, type WildsNourishmentState } from "../wilds-nourishment";
+import { availableWildsFood, describeWildsFoodItem, type WildsFoodItem, type WildsFoodKind, type WildsNourishmentState } from "../wilds-nourishment";
 import type { WildsResourceLotV1 } from "../wilds-resource-lot";
 
 const foodLabels: Readonly<Record<WildsFoodKind, string>> = {
@@ -7,10 +7,14 @@ const foodLabels: Readonly<Record<WildsFoodKind, string>> = {
   "wild-meat": "Wild meat", "wild-eggs": "Wild eggs", "wild-milk": "Wild milk"
 };
 
+export function walletFoodLabel(item: WildsFoodItem, nourishment: WildsNourishmentState) {
+  return describeWildsFoodItem(item, nourishment)?.label ?? foodLabels[item.foodKind];
+}
+
 export function projectWildsWalletFoodInventory(nourishment: WildsNourishmentState | undefined) {
   const groups = new Map<string, { id: string; foodKind: WildsFoodKind; label: string; quantity: number; itemIds: string[]; sourceIds: string[] }>();
   for (const item of availableWildsFood(nourishment)) {
-    const label = describeWildsFoodItem(item, nourishment!)?.label ?? foodLabels[item.foodKind];
+    const label = walletFoodLabel(item, nourishment!);
     const id = `${item.foodKind}:${label}`;
     const group = groups.get(id) ?? { id, foodKind: item.foodKind, label, quantity: 0, itemIds: [], sourceIds: [] };
     group.quantity++;

@@ -1,10 +1,8 @@
 "use client";
 
-import { useStudioRevision } from "../../wardrobe/use-studio-revision";
 import type { WildsActivityEntry } from "./wilds-activity-history";
 import type { WildsLivingOperationPlanV1 } from "../wilds-living-operation";
-import type { StylePurchase } from "../../wardrobe/custody";
-import React, { useEffect, useState, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import React, { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Wallet, Send, QrCode, Boxes, ArrowLeftRight, History, Gift } from "lucide-react";
 import { RECEIZ_SDK_VERSION } from "@receiz/sdk";
 import type { WildsWalletControllerState, WildsWalletPage, WildsWalletPresentationState } from "./wilds-wallet-controller";
@@ -96,21 +94,6 @@ export function WildsWalletTerminal({ threads, actor, fundingScope, resumeFundin
   state: WildsWalletPresentationState;
 } & WildsWalletTerminalActions) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const keyId=fundingScope?.keyId, owner=fundingScope?.ownerHandle;
-  const studioRevision=useStudioRevision(state.open ? keyId : undefined);
-  const [history,setHistory]=useState<{keyId:string;owner:string;orders:StylePurchase[]}|null>(null);
-  useEffect(()=>{
-    if(!state.open || !keyId || !owner || (state.page!=="overview" && state.page!=="ledger")){setHistory(null);return;}
-    const controller=new AbortController();
-    const {signal}=controller;
-    void import("../../wardrobe/custody").then(async({readStylePurchases})=>{
-      if(signal.aborted)return;
-      const orders=await readStylePurchases(keyId,owner,signal,state.page==="overview");
-      if(!signal.aborted)setHistory({keyId,owner,orders});
-    }).catch(()=>{ /* Local receipts can reopen independently of the wallet feed. */ });
-    return ()=>controller.abort();
-  },[state.open,state.page,keyId,owner,studioRevision]);
-  const purchases=history && history.keyId===keyId && history.owner===owner ? history.orders : emptyRows;
   if (!state.open) return null;
   const moveTab = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const next = nextWildsWalletPageForKey(state.page, event.key);
@@ -142,12 +125,12 @@ export function WildsWalletTerminal({ threads, actor, fundingScope, resumeFundin
           <button className="wilds-wallet-inbox-link" type="button" onClick={() => actions.onNavigate("trade")}>
             <Gift size={18} aria-hidden="true"/>{incomingAssets?.length ? "View incoming deliveries" : "Review gifts and exchanges"}<span>→</span>
           </button>}
-        {state.page === "overview" ? <WildsWalletOverview fundingScope={fundingScope} resumeFunding={resumeFunding} inventoryCounts={inventoryCounts} ledgerProps={{ purchases, actionHistory, livingOperations, cards, materialLots: ledgerMaterialLots ?? materialLots, resourceLots, nourishment, resourceCards }} state={state} stewardPhiAwards={stewardPhiAwards} onNavigate={actions.onNavigate} onRefresh={actions.onRefresh} /> : null}
+        {state.page === "overview" ? <WildsWalletOverview fundingScope={fundingScope} resumeFunding={resumeFunding} inventoryCounts={inventoryCounts} ledgerProps={{ fundingScope, actionHistory, livingOperations, cards, materialLots: ledgerMaterialLots ?? materialLots, resourceLots, nourishment, resourceCards }} state={state} stewardPhiAwards={stewardPhiAwards} onNavigate={actions.onNavigate} onRefresh={actions.onRefresh} /> : null}
         {state.page === "send" ? <WildsWalletSend key={state.identityKey} fundingScope={fundingScope} state={state} {...actions} /> : null}
         {state.page === "receive" ? <WildsWalletReceive key={JSON.stringify([state.identityKey, publicUsername])} publicUsername={publicUsername} state={state} onRequestReceive={actions.onRequestReceive} /> : null}
         {state.page === "assets" ? <WildsWalletAssets key={JSON.stringify([state.identityKey, publicUsername])} cards={cards} cardConditions={cardConditions} inventoryCounts={inventoryCounts} materialLots={materialLots} nourishment={nourishment} resourceLots={resourceLots} resourceCards={resourceCards} stewardPhiAwards={stewardPhiAwards} publicUsername={publicUsername} onSendAsset={onSendAsset} onUnpackResourceCard={onUnpackResourceCard} onOpenVaultCard={closeAllowed ? actions.onOpenVaultCard : undefined} onPrepareCard={onPrepareCard} onListCard={onListCard} marketListedAssetIds={marketListedAssetIds} onSendCard={onSendCard} onSendMaterial={onSendMaterial} onSendResource={onSendResource} state={state} /> : null}
         {state.page === "trade" ? <WildsWalletTrade key={publicUsername ?? "signed-out"} cards={cards} nourishment={nourishment} materialLots={materialLots} resourceLots={resourceLots} resourceCards={resourceCards} publicUsername={publicUsername} onProposeTrade={onProposeTrade} incomingTrades={incomingTrades} incomingAgreements={incomingAgreements} incomingAssets={incomingAssets} onAcceptIncomingAsset={onAcceptIncomingAsset} nativeTradeResults={nativeTradeResults} onApproveTrade={onApproveTrade} onRecoverTrade={onRecoverTrade} /> : null}
-        {state.page === "ledger" ? <WildsWalletLedger threads={threads} actor={actor} purchases={purchases} actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
+        {state.page === "ledger" ? <WildsWalletLedger threads={threads} actor={actor} fundingScope={fundingScope} actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
       </main>
       <footer><span>{`RECEIZ V${RECEIZ_SDK_VERSION} · PROOF-NATIVE CUSTODY`}</span><span>PRIVATE · NO-STORE</span></footer>
     </section>

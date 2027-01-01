@@ -2,7 +2,8 @@
 
 import { exchangesFor } from "../wilds-exchange-history";
 import { useWildsPageTurn } from "../use-wilds-page-turn";
-import React, { useMemo, useState } from "react";
+import { useStudioRevision } from "../../wardrobe/use-studio-revision";
+import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { kaiUPulseFromISOString } from "../kai-klok-moment";
 import { WildsPageJump } from "../WildsPageJump";
@@ -19,7 +20,7 @@ import { ledgerKaiTime, type WildsActivityEntry } from "./wilds-activity-history
 import { PhiNetworkAmount } from "./PhiNetworkMark";
 import { availableWildsFood, type WildsNourishmentState } from "../wilds-nourishment";
 import type { ExchangeCard } from "../WildsResourceExchange";
-import { countWildsWalletResourceInventory, projectWildsWalletFoodInventory } from "./wilds-wallet-inventory";
+import { countWildsWalletResourceInventory, walletFoodLabel } from "./wilds-wallet-inventory";
 
 type LedgerFilter = "all" | "purchases" | "value" | "creatures" | "materials" | "resources" | "activity";
 type LocalEntry = Readonly<{ id:string; kind:Exclude<LedgerFilter,"all">; title:string; detail:string; value:string; uPulse:number|null; source:LedgerSource }>;
@@ -28,6 +29,28 @@ function recordedPulse(time: string) {
   try { return kaiUPulseFromISOString(time); } catch { return null; }
 }
 function pulse(value?: number) { return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : null; }
+
+// Each source can contribute at most the three displayed rows. Compare times
+// before building labels or evidence objects. Later input wins a time tie just
+// as it does in the full ledger's reversed, stable sort.
+const previewSize = 3;
+function ledgerRows<T>(
+  source: readonly T[], preview: boolean, at: (value:T) => number | null,
+  project: (value:T, uPulse:number | null, index:number) => LocalEntry
+) {
+  if (!preview) return source.map((value,index) => project(value,at(value),index));
+  const selected: number[] = [], times: (number|null)[] = [];
+  for (let i=source.length-1; i>=0; i--) {
+    const time=at(source[i]!);
+    let slot=0;
+    while (slot<selected.length && (times[slot] ?? -1) >= (time ?? -1)) slot++;
+    if (slot===previewSize) continue;
+    selected.splice(slot,0,i);
+    times.splice(slot,0,time);
+    if (selected.length>previewSize) { selected.pop(); times.pop(); }
+  }
+  return selected.map((index,i)=>project(source[index]!,times[i]!,index)).reverse();
+}
 
 function LedgerRow({entry, preview}:{entry:LocalEntry;preview:boolean}) {
   const [open,setOpen] = useState(false);
@@ -46,6 +69,7 @@ function LedgerRow({entry, preview}:{entry:LocalEntry;preview:boolean}) {
 export type WildsWalletLedgerProps = {
   threads?:readonly import("../wilds-messenger-core").WildsConversation[];
   actor?:string;
+  fundingScope?: { keyId:string; ownerHandle:string };
   purchases?: readonly StylePurchase[];
   actionHistory?: readonly WildsActivityEntry[];
   livingOperations?: Readonly<Record<string, WildsLivingOperationPlanV1>>;
@@ -63,33 +87,52 @@ export type WildsWalletLedgerProps = {
 const emptyRows: readonly never[] = [];
 const emptyMap = {};
 
-export function WildsWalletLedger({ threads=emptyRows, actor, purchases = emptyRows, actionHistory = emptyRows, livingOperations = emptyMap, cards = emptyRows, materialLots = emptyRows, resourceLots = emptyRows, nourishment, resourceCards = emptyRows, state, stewardPhiAwards = emptyRows, preview = false, onOpenLedger }: WildsWalletLedgerProps) {
+export function WildsWalletLedger({ threads=emptyRows, actor, fundingScope, purchases:providedPurchases = emptyRows, actionHistory = emptyRows, livingOperations = emptyMap, cards = emptyRows, materialLots = emptyRows, resourceLots = emptyRows, nourishment, resourceCards = emptyRows, state, stewardPhiAwards = emptyRows, preview = false, onOpenLedger }: WildsWalletLedgerProps) {
   const [filter, setFilter] = useState<LedgerFilter>("all");
   const [index,setIndex] = useState(0);
   const [query,setQuery] = useState("");
-  const foodLabels = useMemo(() => new Map(projectWildsWalletFoodInventory(nourishment).flatMap(group => group.itemIds.map(id => [id, group.label] as const))), [nourishment]);
   const localEntries = useMemo<readonly LocalEntry[]>(() => [
-    ...stewardPhiAwards.map((award): LocalEntry => ({ id: award.awardId, kind: "value", title: "Stewardship award", detail: "Settlement", value: formatWildsPhiExact(award.amountPhiMicro), uPulse:pulse(livingOperations[award.operationId]?.kaiUPulse), source:{award} })),
-    ...cards.map((card): LocalEntry => ({ id: card.id, kind: "creatures", title: "Creature admitted", detail: `${card.manifest.name} · ${card.manifest.rarity}`, value: `Stage ${card.manifest.stage}`, uPulse:recordedPulse(card.manifest.capturedAt),source:{card} })),
-    ...materialLots.map((lot): LocalEntry => ({ id: lot.lotId, kind: "materials", title: lot.kind === "timber" ? "Timber gathered" : lot.kind === "hay" ? "Hay gathered" : "Stone gathered", detail: `Quality ${lot.quality}`, value: "1 exact unit", uPulse:pulse(lot.source.kaiUPulse),source:{material:lot} })),
-    ...availableWildsFood(nourishment).map((item): LocalEntry => ({ id: item.itemId, kind: "resources", title: `${foodLabels.get(item.itemId)} gathered`, detail: "Stored food", value: "1 stored portion", uPulse:pulse(item.gatheredKaiUPulse),source:{food:item} })),
-    ...resourceCards.map((card): LocalEntry => ({ id: card.id, kind: "resources", title: card.title, detail: card.summary, value: "1 resource package", uPulse:null,source:{pack:card} })),
-    ...resourceLots.map((lot): LocalEntry => ({ id: lot.lotId, kind: "resources", title: "Living Honey gathered", detail: `Quality ${lot.quality}`, value: `${lot.quantity} exact unit${lot.quantity === 1 ? "" : "s"}`, uPulse:pulse(lot.source.kaiUPulse),source:{resource:lot} })),
-    ...actionHistory.map((entry): LocalEntry => ({ id:entry.id, kind:entry.kind, title:entry.title, detail:entry.detail, value: entry.authority === "local" ? "Local activity" : "World activity", uPulse:pulse(entry.uPulse),source:{activity:entry} }))
-  ], [actionHistory, cards, livingOperations, materialLots, nourishment, foodLabels, resourceLots, resourceCards, stewardPhiAwards]);
-  const orders = useMemo(() => purchases.map((purchase): LocalEntry => ({
-    id:purchase.purchaseId, kind:"purchases", title:"Studio purchase · @wildz",
-    detail:formatWildsUsdCents(String(purchase.totalCents))+" · "+purchase.pieces.map(piece=>piece.name).join(", "),
-    value:formatWildsPhiExact(purchase.amountPhiMicro),
-    uPulse:purchase.issuedPulse===null?null:pulse(purchase.issuedPulse*1_000_000),source:{purchase}
-  })),[purchases]);
-  const remoteEntries = useMemo(() => (state.ledger?.entries ?? []).map((entry, index): LocalEntry => ({
+    ...ledgerRows(stewardPhiAwards, preview, award => pulse(livingOperations[award.operationId]?.kaiUPulse), (award, uPulse) => ({ id: award.awardId, kind: "value", title: "Stewardship award", detail: "Settlement", value: formatWildsPhiExact(award.amountPhiMicro), uPulse, source:{award} })),
+    ...ledgerRows(cards, preview, card => recordedPulse(card.manifest.capturedAt), (card, uPulse) => ({ id: card.id, kind: "creatures", title: "Creature admitted", detail: `${card.manifest.name} · ${card.manifest.rarity}`, value: `Stage ${card.manifest.stage}`, uPulse,source:{card} })),
+    ...ledgerRows(materialLots, preview, lot => pulse(lot.source.kaiUPulse), (lot, uPulse) => ({ id: lot.lotId, kind: "materials", title: lot.kind === "timber" ? "Timber gathered" : lot.kind === "hay" ? "Hay gathered" : "Stone gathered", detail: `Quality ${lot.quality}`, value: "1 exact unit", uPulse,source:{material:lot} })),
+    ...ledgerRows(availableWildsFood(nourishment), preview, item => pulse(item.gatheredKaiUPulse), (item, uPulse) => ({ id: item.itemId, kind: "resources", title: `${walletFoodLabel(item, nourishment!)} gathered`, detail: "Stored food", value: "1 stored portion", uPulse,source:{food:item} })),
+    ...ledgerRows(resourceCards, preview, () => null, (card, uPulse) => ({ id: card.id, kind: "resources", title: card.title, detail: card.summary, value: "1 resource package", uPulse,source:{pack:card} })),
+    ...ledgerRows(resourceLots, preview, lot => pulse(lot.source.kaiUPulse), (lot, uPulse) => ({ id: lot.lotId, kind: "resources", title: "Living Honey gathered", detail: `Quality ${lot.quality}`, value: `${lot.quantity} exact unit${lot.quantity === 1 ? "" : "s"}`, uPulse,source:{resource:lot} })),
+    ...ledgerRows(actionHistory, preview, entry => pulse(entry.uPulse), (entry, uPulse) => ({ id:entry.id, kind:entry.kind, title:entry.title, detail:entry.detail, value: entry.authority === "local" ? "Local activity" : "World activity", uPulse,source:{activity:entry} }))
+  ], [actionHistory, cards, livingOperations, materialLots, nourishment, preview, resourceLots, resourceCards, stewardPhiAwards]);
+  const remoteEntries = useMemo(() => ledgerRows((state.ledger?.entries ?? []), preview, entry => recordedPulse(entry.createdAt), (entry, uPulse, index) => ({
     id: `transfer:${entry.createdAt}:${index}`, kind: "value",
     title: entry.direction === "sent" ? "Sent" : entry.direction === "received" ? "Received" : "Transfer",
     detail: `${entry.state} · ${entry.counterpartyUsername ? `@${entry.counterpartyUsername}` : "Privacy-safe counterparty"}`,
     value: entry.amountPhiMicro ? formatWildsPhiExact(entry.amountPhiMicro) : "—",
-    uPulse:recordedPulse(entry.createdAt), source:{transfer:entry}
-  })), [state.ledger]);
+    uPulse, source:{transfer:entry}
+  })), [state.ledger, preview]);
+  // Only a mounted ledger needs Studio originals. Local rows already bound
+  // the oldest purchase which could possibly be visible on the overview.
+  const minimumUPulse = useMemo(() => preview
+    ? [...localEntries,...remoteEntries].map(row=>row.uPulse ?? 0).sort((a,b)=>b-a)[previewSize-1] ?? 0
+    : 0, [localEntries,remoteEntries,preview]);
+  const keyId=fundingScope?.keyId, owner=fundingScope?.ownerHandle;
+  const studioRevision=useStudioRevision(keyId);
+  const [history,setHistory]=useState<{keyId:string;owner:string;orders:StylePurchase[]}|null>(null);
+  useEffect(()=>{
+    if(!keyId || !owner){setHistory(null);return;}
+    const controller=new AbortController();
+    const {signal}=controller;
+    void import("../../wardrobe/custody").then(async({readStylePurchases})=>{
+      if(signal.aborted)return;
+      const orders=await readStylePurchases(keyId,owner,signal,preview,minimumUPulse);
+      if(!signal.aborted)setHistory(orders.length ? {keyId,owner,orders} : null);
+    }).catch(()=>{ /* Local receipts can reopen independently of the wallet feed. */ });
+    return ()=>controller.abort();
+  },[preview,minimumUPulse,keyId,owner,studioRevision]);
+  const purchases=history && history.keyId===keyId && history.owner===owner ? history.orders : providedPurchases;
+  const orders = useMemo(() => ledgerRows(purchases, preview, purchase => purchase.issuedPulse===null?null:pulse(purchase.issuedPulse*1_000_000), (purchase, uPulse) => ({
+    id:purchase.purchaseId, kind:"purchases", title:"Studio purchase · @wildz",
+    detail:formatWildsUsdCents(String(purchase.totalCents))+" · "+purchase.pieces.map(piece=>piece.name).join(", "),
+    value:formatWildsPhiExact(purchase.amountPhiMicro),
+    uPulse,source:{purchase}
+  })),[purchases,preview]);
   const exchanges=useMemo(()=>actor && !preview ? exchangesFor(threads,actor)
     .filter(row=>row.creature).map((row):LocalEntry=>({
       id:"message:"+row.id,kind:"creatures",title:row.title,detail:row.sender+" → "+row.recipient,
@@ -98,16 +141,8 @@ export function WildsWalletLedger({ threads=emptyRows, actor, purchases = emptyR
   const entries = useMemo(() => {
     const rows = [...localEntries, ...remoteEntries, ...orders, ...exchanges].reverse();
     const byTime = (a:LocalEntry,b:LocalEntry) => (b.uPulse ?? -1) - (a.uPulse ?? -1);
-    if (!preview) return rows.sort(byTime);
-    // Maintain just the three visible rows, preserving the full ledger tie order.
-    const top: LocalEntry[] = [];
-    for (const row of rows) {
-      if (top.length === 3 && !(byTime(row,top[2]!) < 0)) continue;
-      top.push(row);
-      top.sort(byTime);
-      if (top.length > 3) top.pop();
-    }
-    return top;
+    rows.sort(byTime);
+    return preview ? rows.slice(0,previewSize) : rows;
   }, [localEntries,remoteEntries,orders,exchanges,preview]);
   const term = query.trim().toLowerCase();
   const hex = /^(?:sha256:)?([a-f0-9]{8,64})$/.exec(term)?.[1];

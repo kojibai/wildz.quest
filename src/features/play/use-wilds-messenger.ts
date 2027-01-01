@@ -302,14 +302,14 @@ export function useWildsMessenger(input: {
     return next;
   }), [input.selfId, refreshRooms, rememberPeer]);
 
-  const refreshInbox = useCallback(async (quiet = false, fromPush = false) => {
+  const refreshInbox = useCallback(async (quiet = false, includeChat = false) => {
     if (!input.selfId || document.visibilityState === "hidden") return;
     if (input.inboxEnabled === false || navigator.onLine === false) return;
     if (!quiet) setSyncing(true);
     try {
       const params = new URLSearchParams();
       if (input.guestId) params.set("guestId", input.guestId);
-      if (fromPush || openRef.current || !inboxReadyRef.current || !pushBinding.current.registered) params.set("chat","1");
+      if (includeChat || openRef.current || !inboxReadyRef.current || !pushBinding.current.registered) params.set("chat","1");
       // The inbox route accepts at most 80 explicit peers.
       const peers = allPeersRef.current.slice(0, 80);
       if (peers.length) params.set("peers", peers.map((peer) => encodeURIComponent(JSON.stringify(peer))).join("|"));
@@ -321,12 +321,21 @@ export function useWildsMessenger(input: {
     }
   }, [input.selfId, input.inboxEnabled, input.guestId, readInbox]);
 
+  // Opening refreshes explicitly. Closing only changes the next poll time.
+  // Neither transition should replace a running read or lose a queued push.
+  const rescheduleInbox = useRef<((open:boolean) => void) | null>(null);
+  useEffect(() => { rescheduleInbox.current?.(open); }, [open]);
   useEffect(() => {
     if (!inboxEnabled || cacheActor !== input.selfId) return;
     let stopped = false;
     let timer: number | null = null;
     let running = false;
     let pendingPush = false;
+    const schedule = (open:boolean) => {
+      if (stopped || running) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(tick, open ? 4_000 : 15_000);
+    };
     const tick = async (fromPush = false) => {
       if (stopped) return;
       pendingPush ||= fromPush;
@@ -337,22 +346,24 @@ export function useWildsMessenger(input: {
       pendingPush = false;
       try { await refreshInbox(true,refreshChat); } finally { running = false; }
       if (pendingPush) { void tick(); return; }
-      if (!stopped) timer = window.setTimeout(tick, open ? 4_000 : 15_000);
+      schedule(openRef.current);
     };
     const wake = () => { if (document.visibilityState === "visible") void tick(); };
     const push = (event: MessageEvent) => { if (event.data?.type === WILDZ_MESSAGE_PUSH && event.data.recipientId === input.selfId) void tick(true); };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
     navigator.serviceWorker?.addEventListener("message", push);
+    rescheduleInbox.current = schedule;
     void tick();
     return () => {
       stopped = true;
+      rescheduleInbox.current = null;
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       navigator.serviceWorker?.removeEventListener("message", push);
     };
-  }, [cacheActor, inboxEnabled, input.selfId, open, refreshInbox]);
+  }, [cacheActor, inboxEnabled, input.selfId, refreshInbox]);
 
   useEffect(() => {
     if (!messageAlert) return;
@@ -483,7 +494,8 @@ export function useWildsMessenger(input: {
     setMessageAlert(null);
     setOpen(true);
     if (peer) selectConversation(peer);
-    else void refreshInbox();
+    // This event fires before React commits the open state.
+    else void refreshInbox(false, true);
   }, [refreshInbox, selectConversation]);
 
   useEffect(() => {

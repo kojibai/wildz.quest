@@ -1607,9 +1607,42 @@ test("Studio opens one indexed page and the worn item, without losing sort, off-
   }
   let opens=0;
   const cold=wardrobeStore(db,{async verifyAndOpen(file){opens++;return artifacts.verifyAndOpen(file);}});
-  const recent=await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true);
+  // Supply IndexedDB's optional key-range reader only for this fixture.
+  const transaction=db.transaction.bind(db);
+  db.transaction=(stores,mode,operation)=>transaction(stores,mode,tx=>operation({
+    ...tx,
+    async getAllKeysByPrefix(store,prefix,limit){
+      return (await tx.getAllKeys!(store)).filter(key=>typeof key==="string" && key.startsWith(prefix)).sort().slice(0,limit);
+    }
+  }));
+  const newer=await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true,11_000_001);
+  assert.deepEqual(newer,[]);
+  assert.equal(opens,0,"older purchases cannot enter the preview");
+  const recent=await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true,11_000_000);
   assert.equal(opens,3);
   assert.deepEqual(recent.flatMap(order=>order.pieces.map(piece=>piece.id)),editions.slice(-3).map(piece=>piece.id));
+  assert.deepEqual(await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true),recent);
+  assert.equal(opens,3,"reopening the wallet must reuse exactly matched held originals");
+  const controller=new AbortController();
+  controller.abort();
+  assert.deepEqual(await cold.readStylePurchases(alice.identityRef,aliceHandle,controller.signal,true),[]);
+  assert.equal(opens,3);
+  const target=editions.at(-1)!;
+  const head=await db.read<{sha:string}>("meta","wildz:styles:heads:"+alice.identityRef+":id:"+target.id);
+  assert.ok(head);
+  const address="wildz:styles:original:"+head.sha;
+  const original=await db.read<typeof purchased>("meta",address);
+  assert.ok(original);
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...original,exactBytesB64u:purchased.exactBytesB64u},address));
+  const changed=await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true);
+  assert.equal(changed.some(order=>order.pieces.some(piece=>piece.id===target.id)),false,"a matching locator cannot authenticate changed bytes");
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",original,address));
+  assert.deepEqual(await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true),recent);
+  const another=wardrobeStore(db,{async verifyAndOpen(file){opens++;return artifacts.verifyAndOpen(file);}});
+  opens=0;
+  const together=await Promise.all([true,true].map(preview=>another.readStylePurchases(alice.identityRef,aliceHandle,undefined,preview)));
+  assert.deepEqual(together,[recent,recent]);
+  assert.equal(opens,3,"concurrent projections share only the same exact originals");
   opens=0;
   const query={...base,include:[],page:2};
   const page=await cold.loadCloset(scope,aliceHandle,undefined,query);

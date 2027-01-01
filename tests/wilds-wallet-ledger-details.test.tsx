@@ -103,6 +103,20 @@ test("ten thousand held activities stay paged with three matching preview rows a
   assert.doesNotMatch(ledger,/Work 9979|Copy details|Activity details/);
 });
 
+test("overview reads labels only for the three selected activities and keeps full ledger tie order", () => {
+  const state = createWildsWalletControllerState("explorer");
+  const projected:number[] = [];
+  const actionHistory = [12, 5, 12, 7, 12, 13, 2].map((uPulse,i)=>({
+    id:String(i),kind:"activity" as const,authority:"local" as const,uPulse,
+    get title(){projected.push(i);return "Action "+i;},detail:"Held activity"
+  }));
+  const render = (preview:boolean) => renderToStaticMarkup(createElement(WildsWalletLedger,{state,actionHistory,preview}));
+  const preview=render(true);
+  assert.deepEqual(preview.match(/Action \d+/g),["Action 5","Action 4","Action 2"]);
+  assert.deepEqual(projected.sort(),[2,4,5]);
+  assert.deepEqual(render(false).match(/Action \d+/g)?.slice(0,3),preview.match(/Action \d+/g));
+});
+
 test("wallet ledger swipes turn one page in either direction without expanding a transaction", async () => {
   const {mountPanelComponent,panelElements} = await import("./support/panel-component-harness");
   const ledger = mountPanelComponent(WildsWalletLedger);

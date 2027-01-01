@@ -261,7 +261,7 @@ export function useWildsPresentation({
       // Keep native unlock in the trusted event. Give the first movement
       // frame priority over the campaign update and ambience preloads.
       const movementKey = event instanceof KeyboardEvent && /^(?:[wasd]|Arrow(?:Up|Down|Left|Right))$/i.test(event.key);
-      if (movementKey || event.target.closest(".wilds-companion-command, .wildz-dpad")) void unlockAudio(true);
+      if (movementKey || event.target.closest(".wilds-wallet-instrument, .wilds-message-instrument, .wilds-companion-command, .wildz-dpad")) void unlockAudio(true);
       else void unlockAudio();
     };
     window.addEventListener("pointerdown", notePointer, true);

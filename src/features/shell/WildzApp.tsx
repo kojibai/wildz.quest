@@ -399,7 +399,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const ownerUsername = identity?.username ?? identity?.actorId ?? "explorer";
   const wardrobeOwner = wardrobeHandle(ownerUsername);
   const studioRevision = useStudioRevision(identity?.keyId);
-  useEffect(()=>clearWardrobeDisplay,[identity?.keyId]);
+  // The first snapshot has already opened the equipped originals. Only a
+  // departing identity owns display state to clear, not the empty boot render.
+  useEffect(()=>identity?.keyId ? clearWardrobeDisplay : undefined,[identity?.keyId]);
   const [restoredAvatar,setRestoredAvatar] = useState<{keyId:string;image:string|null}|null>(null);
   const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";

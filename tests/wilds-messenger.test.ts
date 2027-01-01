@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { mountPanelComponent } from "./support/panel-component-harness.js";
+import { useWildsMessenger } from "../src/features/play/use-wilds-messenger.js";
+import { WILDZ_MESSAGE_PUSH } from "../src/features/pwa/message-push-client.js";
 import { NextRequest } from "next/server";
 import {
   sanitizeWildsDirectMessage,
@@ -31,6 +34,60 @@ const kai = { id: "receiz:kai", handle: "kai" };
 const nova = { id: "receiz:nova", handle: "nova" };
 
 describe("Wilds Receiz-ID messenger", () => {
+  it("opens once, closes without a read, and still wakes for private messages",async()=>{
+    const serviceWorker=new EventTarget();
+    const timers=new Map<number,number>();
+    let id=0;
+    const calls:string[]=[];
+    const browser=Object.assign(new EventTarget(),{
+      setTimeout:(_fn:unknown,ms:number)=>{timers.set(++id,ms);return id;},
+      clearTimeout:(n:number)=>timers.delete(n)
+    });
+    const overrides={
+      window:browser,
+      document:Object.assign(new EventTarget(),{visibilityState:"visible"}),
+      navigator:{onLine:true,serviceWorker},
+      fetch:async(url:string)=>{
+        calls.push(url);
+        return Response.json({summaries:[],conversations:[]});
+      }
+    };
+    const prior=Object.getOwnPropertyDescriptors(globalThis);
+    const actor={selfId:"guest:one",selfHandle:"one",guestId:"one",livePeers:[]};
+    let messenger!:ReturnType<typeof useWildsMessenger>;
+    const panel=mountPanelComponent(()=>{messenger=useWildsMessenger(actor);return null;});
+    const flush=async()=>{
+      panel.render({});panel.flushEffects();
+      await new Promise(resolve=>setImmediate(resolve));
+    };
+    try {
+      for(const [key,value] of Object.entries(overrides))Object.defineProperty(globalThis,key,{configurable:true,value});
+      await flush();await flush();
+      assert.equal(calls.length,1);
+      messenger.openMessenger();
+      await flush();
+      assert.equal(calls.length,2);
+      assert.match(calls[1],/chat=1/);
+      assert.deepEqual([...timers.values()],[4000]);
+      messenger.closeMessenger();
+      await flush();
+      assert.equal(calls.length,2);
+      assert.deepEqual([...timers.values()],[15000]);
+      serviceWorker.dispatchEvent(new MessageEvent("message",{data:{type:WILDZ_MESSAGE_PUSH,recipientId:actor.selfId}}));
+      await flush();
+      assert.equal(calls.length,3);
+      assert.match(calls[2],/chat=1/);
+    } finally {
+      panel.unmount();
+      for(const key of Object.keys(overrides)){
+        const descriptor=Object.getOwnPropertyDescriptor(prior,key)?.value;
+        if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+        else Reflect.deleteProperty(globalThis,key);
+      }
+    }
+    assert.equal(timers.size,0);
+  });
+
   it("retains a message deletion when an older inbox window arrives later",()=>{
     const original=appendWildsDirectMessage({sender:kai,recipient:nova,body:'Original offer',clientMessageId:'source-tombstone-001',now:'2026-10-12T09:00:00.000Z'}).conversation;
     const deleted={...original,revision:original.revision+1,messages:original.messages.map(message=>({...message,deletedAt:'2026-10-12T09:01:00.000Z'}))};
