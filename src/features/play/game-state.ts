@@ -14,7 +14,7 @@ import {projectWildsClearanceHistory} from './wilds-building-clearance';
 import {resolveCreationMovement,resolveCreationFlight,creationFloorSupportAt,creationPositionIsClear,prepareCreationNavigation,type CreationNavigation} from './creation/navigation';
 import {createPlayerBreaths,restorePlayerBreaths,isPlayerBreaths,advancePlayerBreaths,recordPlayerExertion,playerBreathEnergy,recoverPlayerBreaths} from "./player-breath-energy";
 import { canSleepInCreationBed, type CreationBedSource } from './creation/bed';
-import { compileWorldCreationSource, projectWildsCreationPersistenceSteps, type WildsCreationSourceRecord } from './creation/world-source';
+import { compileWorldCreationSource, projectWildsCreationPersistence, type WildsCreationSourceRecord } from './creation/world-source';
 import { projectCreationPhysical } from './creation/projection';
 import { initialWildsWorldProjection } from './wilds-world-state';
 import { composeWildsConstructionTerrain, projectOpeningConstructionTerrain, wildsConstructionTerrainPadsInBounds } from './wilds-construction-terrain';
@@ -645,13 +645,6 @@ export function parseWildsCheckpoint(serialized: string) {
  * Parsed uploads/storage have no runtime admission and take the full verifier path.
  */
 export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: string): PlayState {
-  const steps = normalizeWildsRuntimePlayStateSteps(state, ownerReceizId);
-  let result = steps.next();
-  while (!result.done) result = steps.next();
-  return result.value;
-}
-
-export function* normalizeWildsRuntimePlayStateSteps(state: PlayState, ownerReceizId: string): Generator<void, PlayState> {
   const admitted = createAdmittedWildsInventory(state.inventory, ownerReceizId);
   // A convergence array is new even when its exact immutable cards are already
   // admitted. Preserve those objects while still running normal migration and
@@ -718,7 +711,7 @@ export function* normalizeWildsRuntimePlayStateSteps(state: PlayState, ownerRece
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
   }
-  const result = yield* restorePlayStateSteps(
+  const result = restorePlayStateSource(
     source,
     ownerReceizId,
     admitted ?? undefined,
@@ -798,7 +791,7 @@ function sameOwnedWorldActor(left: string, right: string) {
 // Exact field order, custody, additional namespaces and owner all matter.
 type ProjectedWorld={owner:string;input:object;source:object;result:WildsOwnedWorldAdditions};
 let lastProjectedWorld:WeakRef<ProjectedWorld>|undefined;
-function* normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):Generator<void,WildsOwnedWorldAdditions> {
+function normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):WildsOwnedWorldAdditions {
   const held=lastProjectedWorld?.deref();
   // Never substitute another worker's independently cloned source. The
   // first exact immutable row is only a lookup hint for the full comparison.
@@ -806,7 +799,7 @@ function* normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):Gen
   const source=world && (Object.values(world.creations??{})[0] ?? Object.values(world.materialLots??{})[0]);
   if (held && held.source===source && held.owner===ownerReceizId && exactHeldRow(held.input,value))
     return copyWorldIndexes(held.result);
-  const result=yield* projectOwnedWorld(value,ownerReceizId);
+  const result=projectOwnedWorld(value,ownerReceizId);
   if (source && isDeeplyFrozenPlainProofData(source) && ownerReceizId && value && typeof value==="object" && typeof WeakRef!=="undefined") {
     // Do not pin arbitrary caller data or modify an unrecognized world.
     if (pinPlainProofData(value)) {
@@ -823,7 +816,7 @@ function copyWorldIndexes(world:WildsOwnedWorldAdditions):WildsOwnedWorldAdditio
     Array.isArray(rows) ? rows.slice() : rows && typeof rows==="object" ? {...rows} : rows])) as WildsOwnedWorldAdditions;
 }
 
-function* projectOwnedWorld(value: unknown, ownerReceizId?: string): Generator<void, WildsOwnedWorldAdditions> {
+function projectOwnedWorld(value: unknown, ownerReceizId?: string): WildsOwnedWorldAdditions {
   const input = value && typeof value === "object" && !Array.isArray(value)
     ? value as Partial<WildsOwnedWorldAdditions>
     : {};
@@ -858,7 +851,7 @@ function* projectOwnedWorld(value: unknown, ownerReceizId?: string): Generator<v
     .sort(([left], [right]) => left.localeCompare(right)));
   const construction = projectWildsConstructionPersistence(input, ownerReceizId);
   const consumedMaterialLots = materialState(input.consumedMaterialLots);
-  const creation = yield* projectWildsCreationPersistenceSteps({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
+  const creation = projectWildsCreationPersistence({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
   return {
     ...projectWildsResourcePackagePersistence(input, ownerReceizId),
     ...projectWildsClearanceHistory(input),
@@ -1137,7 +1130,7 @@ function* restorePlayStateSteps(
     const restoredPlayer = readWorldPoint(saved.player) ?? fallback.player;
     // Only the private JSON parse above is eligible. Keep the same immutable
     // rows through admission and later previews, just as for worker transfers.
-    const restoredWorldAdditions = yield* normalizeOwnedWorldAdditions(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
+    const restoredWorldAdditions = normalizeOwnedWorldAdditions(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
     const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z },restoredPlayer.origin);
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);

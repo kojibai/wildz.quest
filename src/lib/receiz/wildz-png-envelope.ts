@@ -10,7 +10,7 @@ export function isWildzPng(bytes: Uint8Array) {
     && PNG_SIGNATURE.every((byte, index) => bytes[index] === byte);
 }
 
-type PngChunkLocation = { type: string; start: number; end: number; keyword: string | null };
+type PngChunkLocation = { start: number; end: number; keyword: string | null };
 const chunkTypeDecoder = new TextDecoder("ascii", { fatal: true });
 const keywordDecoder = new TextDecoder();
 
@@ -38,7 +38,7 @@ function inspectEnvelope(bytes: Uint8Array, visit?: (chunk: PngChunkLocation) =>
     if (type === "IDAT") sawImageData = true;
     if (visit) {
       const zero = type === "tEXt" || type === "iTXt" || type === "zTXt" ? data.indexOf(0) : -1;
-      visit({ type, start: offset, end: chunkEnd, keyword: zero < 0 ? null : keywordDecoder.decode(data.subarray(0, zero)) });
+      visit({ start: offset, end: chunkEnd, keyword: zero < 0 ? null : keywordDecoder.decode(data.subarray(0, zero)) });
     }
     offset = chunkEnd;
     if (type === "IEND") {
@@ -70,70 +70,29 @@ export function wildzPngTextChunks(bytes: Uint8Array) {
   return { pngBasis: bytes.slice(0, end), trailer: bytes.slice(end), chunks };
 }
 
-export const WILDZ_IDENTITY_ENVELOPE = "wildz.identity-envelope.v1";
-export const WILDZ_EMBEDDED_PROOF = "rzPo";
-
-// Routing metadata only. Complete CRC and framing validation precede any
-// use of these offsets. The SDK still receives the actual artifact.
 export function inspectWildzPngProof(bytes: Uint8Array) {
-  let hasProof = false, packed = false, duplicate = false;
-  let embedded: { start: number; end: number } | undefined;
-  const end = inspectEnvelope(bytes, chunk => {
-    if (chunk.keyword === "receiz.proof_bundle") hasProof = true;
-    if (chunk.type === "tEXt" && chunk.keyword === WILDZ_IDENTITY_ENVELOPE) packed = true;
-    if (chunk.type === WILDZ_EMBEDDED_PROOF) {
-      if (embedded) duplicate = true;
-      else embedded = { start: chunk.start + 8, end: chunk.end - 4 };
-    }
-  });
-  return { hasProof, end, packed, embedded, duplicate };
+  let hasProof = false;
+  const end = inspectEnvelope(bytes, chunk => { if (chunk.keyword === "receiz.proof_bundle") hasProof = true; });
+  return { hasProof, end };
 }
 
 export function hasWildzCanonicalPngProof(bytes: Uint8Array) {
   return inspectWildzPngProof(bytes).hasProof;
 }
 
-// The caller owns the snapshot for the whole verification. Save only
-// the spans around removed metadata, and defer copying until the SDK
-// confirms a plain document and the pinned reader needs the fallback.
-export function prepareWildzPngBasis(bytes: Uint8Array) {
-  const parts: Uint8Array[] = [];
-  let start = 0;
+/** Only use after canonical admission; compare the result with its payload digest. */
+export function extractWildzSealedPngBasis(bytes: Uint8Array) {
+  const parts = [bytes.subarray(0, PNG_SIGNATURE.length)];
   const end = inspectEnvelope(bytes, chunk => {
-    if (chunk.keyword === "receiz.proof_bundle" || chunk.keyword === "receiz.ownership_provenance") {
-      parts.push(bytes.subarray(start, chunk.start));
-      start = chunk.end;
+    if (chunk.keyword !== "receiz.proof_bundle" && chunk.keyword !== "receiz.ownership_provenance") {
+      parts.push(bytes.subarray(chunk.start, chunk.end));
     }
   });
   if (end !== bytes.byteLength) throw new Error("wildz_card_payload_unbound_trailer");
-  parts.push(bytes.subarray(start));
-  return () => {
-    const result = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
-    let offset = 0;
-    for (const part of parts) { result.set(part, offset); offset += part.length; }
-    return result;
-  };
-}
-
-/** Only use after canonical admission; compare the result with its payload digest. */
-export function extractWildzSealedPngBasis(bytes: Uint8Array) {
-  return prepareWildzPngBasis(bytes)();
-}
-
-// Gather only text locations for the transport reader. The untouched
-// chunks remain in order and can be moved together after validation.
-export function inspectWildzTransportText(bytes: Uint8Array, keyword: string, identityKey: string) {
-  const removals: PngChunkLocation[] = [];
-  const rows: string[] = [];
-  const end = inspectEnvelope(bytes, chunk => {
-    if (chunk.type !== "tEXt" || (chunk.keyword !== keyword && chunk.keyword !== identityKey)) return;
-    removals.push(chunk);
-    if (chunk.keyword === keyword) {
-      const data = bytes.subarray(chunk.start + 8, chunk.end - 4);
-      rows.push(keywordDecoder.decode(data).slice(keyword.length + 1));
-    }
-  });
-  return { end, rows, removals };
+  const result = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { result.set(part, offset); offset += part.length; }
+  return result;
 }
 
 // Size preflight only. Separate the bounded PNG envelope from independently

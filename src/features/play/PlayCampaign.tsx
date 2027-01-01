@@ -235,7 +235,6 @@ import type {
   WildzPlayerContinuity
 } from "@/features/identity/wildz-restore";
 import { bossAudioCue, ecologyAudioCue, normalizeWildsAudioSettings, settlementAudioCue } from "@/features/play/wilds-audio";
-import { storyIndex } from "./wilds-story-ledger";
 import { wildsSagaFramework } from "@/features/play/wilds-saga-content";
 import { projectWildsSaga } from "@/features/play/wilds-saga-director";
 import { projectMissionGraph, type WildsMissionContribution } from "@/features/play/wilds-saga-missions";
@@ -1645,7 +1644,7 @@ function MountedCampaign({
     };
     return createWildsWalletAssetPortV128({ keyId, ownerHandle, gameplayOwnerId: capturedActor, currentIdentity,
       card: id => {
-        const card = trailCard(walletSourceLive.current.state.inventory,id);
+        const card = walletSourceLive.current.state.inventory.find(card => card.id === id);
         if (!card || !canOperateWildzCrewCard(card, capturedActor, walletSourceLive.current.crewCustody)
           || ["suspended", "revoked"].includes(card.status)) throw Error("This exact creature is unavailable to send.");
         return card;
@@ -1762,7 +1761,7 @@ function MountedCampaign({
           && walletTradeIdentityRef.current.ownerHandle === owner
           && walletTradeIdentityRef.current.incarnation === (walletObservationEpoch ?? "legacy"),
         custody: () => walletSourceLive.current.crewCustody,
-        card: id => trailCard(walletSourceLive.current.state.inventory,id),
+        card: id => walletSourceLive.current.state.inventory.find(card => card.id === id),
         release: card => setState(current => current.inventory.includes(card)
           ? applyWildsInput(current, {type: "transfer-card-out", assetId: card.id}) : current)
       })).catch(() => { /* Retry when private delivery resumes. */ });
@@ -1959,7 +1958,7 @@ function MountedCampaign({
     prepareSource: async (leg: Parameters<typeof walletAssetPort.prepareSource>[0]) => {
       const asset = leg.request.asset;
       const listed = marketListedCardsRef.current;
-      if (asset.kind === "creature" && (trailCard(walletSourceLive.current.state.inventory,asset.assetId)?.status === "listed"
+      if (asset.kind === "creature" && (walletSourceLive.current.state.inventory.find(card => card.id === asset.assetId)?.status === "listed"
         || listed && listed.keyId === walletTradeIdentityRef.current.keyId && listed.ownerHandle === walletTradeIdentityRef.current.ownerHandle && listed.ids.includes(asset.assetId)))
         throw Error("Cancel this creature's market listing before offering it in Wallet.");
       return walletAssetPort.prepareSource(leg);
@@ -2251,7 +2250,11 @@ function MountedCampaign({
     [trainerCover, siteRuntime, livingScenery, stations]);
   const vision=useMemo(()=>{
     if(!missionOpen)return null;
-    const entry=state.actionHistory && storyIndex(state.actionHistory).vision;
+    let entry;
+    for(let i=(state.actionHistory?.length??0)-1;i>=0;i--){
+      const row=state.actionHistory[i];
+      if(row.title==="Astral vision" && row.id.startsWith("dream:")){entry=row;break;}
+    }
     if(!entry)return null;
     const seed=dreamSeed(entry.id), [title,prompt]=dreamIdeas[seed%dreamIdeas.length];
     const site=state.siteSpace.spaceId==="wildz.space.outer.v1"

@@ -11,7 +11,7 @@ import { connectWildzProofSession, defaultIdentityRepository } from "@/lib/recei
 import { hasExactWildsIdentityAuthorityScopes, type WildsIdentityAuthorityPurpose } from "@/lib/receiz/wilds-wallet-authority-scopes";
 import { wildzRemoteSessionMatchesIdentity } from "@/lib/receiz/wildz-session-bridge";
 import { readWildzIdentityForSigning } from "@/lib/receiz/wildz-identity-signing-read";
-import { createWildzIdentityAuthorizationArtifact } from "@/lib/receiz/wildz-identity-authorization-artifact";
+import { createWildzIdentityAuthorizationArtifact, heldWildzAuthorizationDigest } from "@/lib/receiz/wildz-identity-authorization-artifact";
 export { projectWildsWalletSourceAuthority } from "./wilds-wallet-source-client";
 
 import { walletAuthorizationFailureCode, WildsWalletAuthorizationError } from "./wilds-wallet-authorization-error";
@@ -27,6 +27,7 @@ type ChallengeEnvelope = Readonly<{
 }>;
 
 type ReadAuthorizationDependencies = Readonly<{
+  heldDigest?(keyId: string): Promise<string | undefined>;
   loadIdentity(keyId: string, purpose: WildsIdentityAuthorityPurpose): Promise<Readonly<{
     artifact: string;
     artifactDigest: string;
@@ -54,6 +55,7 @@ export async function reconnectWildzIdentity(keyId: string, actorId?: string) {
 }
 
 const DEFAULT_DEPENDENCIES: ReadAuthorizationDependencies = {
+  heldDigest: heldWildzAuthorizationDigest,
   loadIdentity: async (keyId, purpose) => {
     const keyFile = await readWildzIdentityForSigning(keyId, undefined, {cardFunding:purpose==="market-funding"});
     const transport = await createWildzIdentityAuthorizationArtifact(keyFile);
@@ -96,14 +98,26 @@ export function authorizeWildsWalletReadWithIdentity(keyId: string, dependencies
 async function completeWildsWalletReadAuthorization(keyId: string, dependencies: ReadAuthorizationDependencies, purpose: WildsIdentityAuthorityPurpose, studioChallenge?: unknown) {
   const purposeQuery = purpose === "wallet-read" ? "" : `&purpose=${purpose}`;
   const completionPath = `/api/auth/wildz/wallet-authority${purpose === "wallet-read" ? "" : `?purpose=${purpose}`}`;
-  const identity = await dependencies.loadIdentity(keyId, purpose);
-  if (identity.keyId !== keyId) return false;
+  // A held digest can request a challenge, never authorize it. During a
+  // transport outage a failed retry needs no worker or identity decryption.
+  const held = purpose === "wallet-read" ? await dependencies.heldDigest?.(keyId) : undefined;
+  let signer: Awaited<ReturnType<ReadAuthorizationDependencies["loadIdentity"]>> | undefined;
+  if (!held) {
+    signer = await dependencies.loadIdentity(keyId, purpose);
+    if (signer.keyId !== keyId) return false;
+  }
   const attempt = async (mayReconnect: boolean, prepared?: ChallengeEnvelope | null, freshTicket = true): Promise<boolean> => {
-    const issued = prepared ? {ok:true,value:prepared} : await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${identity.artifactDigest}${purposeQuery}`);
+    const requested = signer?.artifactDigest ?? held;
+    if (!requested) return false;
+    const issued = prepared ? {ok:true,value:prepared} : await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${requested}${purposeQuery}`);
     if (!issued.ok) throw new WildsWalletAuthorizationError(walletAuthorizationFailureCode(issued.value));
     const envelope = issued.ok ? challengeEnvelope(issued.value) : null;
     if (!envelope || envelope.keyId !== keyId || !envelope.applicationId || envelope.unsigned.audience !== envelope.applicationId
       || !hasExactWildsIdentityAuthorityScopes(envelope.scopes, purpose)) return false;
+    const identity = signer ??= await dependencies.loadIdentity(keyId, purpose);
+    if (identity.keyId !== keyId) return false;
+    // A changed artifact requires its own ticket before any signing.
+    if (identity.artifactDigest !== requested) return attempt(mayReconnect, null, freshTicket);
     const basis = proofAuthorityChallengeBasisV123({
       challenge: envelope.unsigned,
       applicationId: envelope.applicationId,

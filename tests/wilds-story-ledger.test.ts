@@ -75,18 +75,3 @@ test("an older imported activity with partial world-law evidence opens without i
   assert.match(markup, /ari/);
   assert.match(markup, /Unrecorded/);
 });
-
-test("unchanged history shares order, latest action, dream and search results across panels",async()=>{
-  const {filterStory,storyIndex}=await import("../src/features/play/wilds-story-ledger");
-  const dream={...activities[1]!,id:"dream:1",title:"Astral vision"};
-  const held=[dream,activities[1]!];
-  const first=storyIndex(held);
-  assert.equal(storyIndex(held),first);
-  assert.equal(first.latest,held[1]);
-  assert.equal(first.vision,dream);
-  assert.equal(filterStory(first.ordered,"","all"),first.ordered);
-  assert.deepEqual(filterStory(first.ordered,"ASTRAL","local"),[dream]);
-  const replacement=storyIndex([{...dream,title:"Walked"}]);
-  assert.equal(replacement.vision,null);
-  assert.equal(filterStory(replacement.ordered,"astral","all").length,0);
-});

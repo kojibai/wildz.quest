@@ -1,6 +1,5 @@
 "use client";
 
-import { storyIndex } from "./wilds-story-ledger";
 import { worldCoordinate, type WorldPoint } from "./wilds-world-frame";
 import { useWildsPageTurn } from "./use-wilds-page-turn";
 import { useMemo, useState } from "react";
@@ -18,7 +17,7 @@ export function WildsPersonalStory({ playerName, saga, memories, activities, loc
 }) {
   const [requestedPage, setRequestedPage] = useState(0);
   const trail = useMemo(() => [...memories].sort((left, right) => right.timestamp - left.timestamp || left.id.localeCompare(right.id)), [memories]);
-  const latestActivity = storyIndex(activities).latest;
+  const latestActivity = useMemo(() => activities.reduce<WildsActivityEntry | null>((latest, entry) => !latest || entry.uPulse >= latest.uPulse ? entry : latest, null), [activities]);
   const firstMemory = trail.at(-1);
   const latestMemory = trail[0];
   const pageCount = Math.max(1, Math.ceil(trail.length / 6));

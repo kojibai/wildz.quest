@@ -10,7 +10,7 @@ import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault"
 import { initialPlayState } from "../src/features/play/game-state";
 import { embedReceizProofObjectInPng, readReceizProofObjectFromPng } from "../src/features/play/portable-vault-png";
 import { openWildzSealedCard } from "../src/lib/receiz/wildz-sealed-card";
-import { inspectWildzPngProof, hasWildzCanonicalPngProof, extractWildzSealedPngBasis } from "../src/lib/receiz/wildz-png-envelope";
+import { hasWildzCanonicalPngProof, extractWildzSealedPngBasis } from "../src/lib/receiz/wildz-png-envelope";
 
 const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
 
@@ -25,18 +25,6 @@ test("looking up proof metadata and extracting the basis do not copy the full PN
   sealed[sealed.length - 1]! ^= 1;
   assert.throws(() => hasWildzCanonicalPngProof(sealed), /png_crc_invalid:IEND/);
   assert.throws(() => extractWildzSealedPngBasis(sealed), /png_crc_invalid:IEND/);
-});
-
-test("a routing scan detects competing embedded proofs and checks every trailing CRC", () => {
-  const packed = withWildzPngPayloadChunk(png, "wildz.identity-envelope.v1", "{}");
-  const source = embedReceizProofObjectInPng(packed, Uint8Array.of(1, 2, 3));
-  const { embedded, packed: marker } = inspectWildzPngProof(source);
-  assert.ok(marker && embedded);
-  const first = source.subarray(embedded.start - 8, embedded.end + 4);
-  const doubled = Buffer.concat([source.subarray(0, embedded.start - 8), first, source.subarray(embedded.start - 8)]);
-  assert.equal(inspectWildzPngProof(doubled).duplicate, true);
-  doubled[doubled.length - 1]! ^= 1;
-  assert.throws(() => inspectWildzPngProof(doubled), /png_crc_invalid:IEND/);
 });
 
 test("legacy proof reads skip unrelated chunk copies and detach only the returned proof", () => {

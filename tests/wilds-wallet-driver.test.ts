@@ -688,3 +688,46 @@ test("cold wallet read joins one identity load across overlapping opens and repl
   assert.equal(driver.state.status,"verified");
   assert.equal(driver.state.balanceBasis,"current");
 });
+
+test("background wallet renewal requests a ticket with the held digest before reopening a signer", async () => {
+  const {authorizeWildsWalletReadWithIdentity} = await import("../src/features/play/wallet/wilds-wallet-read-authorization");
+  const {WILDS_WALLET_READ_AUTHORITY_SCOPES: scopes} = await import("../src/lib/receiz/wilds-wallet-authority-scopes");
+  const keyId = "keeper";
+  const held = "a".repeat(64), changed = "c".repeat(64);
+  let loads = 0, signatures = 0, posts = 0;
+  const attempt = (ticket: boolean, current: string) => {
+    const requests: string[] = [];
+    const result = authorizeWildsWalletReadWithIdentity(keyId, {
+      heldDigest: async id => { assert.equal(id, keyId); return held; },
+      loadIdentity: async () => {
+        loads++;
+        return {artifact: "current", artifactDigest: current, keyId,
+          sign: async challengeB64Url => {
+            signatures++;
+            assert.equal(requests.at(-1), current);
+            return {schema:"receiz.identity.login_proof.v1",keyId,alg:"Ed25519",challengeB64Url,signatureB64Url:"signature"};
+          }};
+      },
+      challengeText: JSON.stringify,
+      request: async (path, body) => {
+        if (body) { posts++; return {ok:true,value:{status:"connected",scopes}}; }
+        requests.push(new URL(path, "https://local.test").searchParams.get("artifactDigest")!);
+        if (!ticket) return {ok:false,value:{error:"unavailable"}};
+        return {ok:true,value:{applicationId:"wildz",keyId,scopes,unsigned:{
+          schema:"receiz.identity.proof-authority-challenge.v123", audience:"wildz", nonce:"wallet-read-nonce-0000000"+requests.length,
+          issuedAtKai:13_731_001,expiresAtKai:13_731_061,consent:{approved:true,statementDigest:"b".repeat(64)}
+        }}};
+      }
+    });
+    return {requests,result};
+  };
+  for(let index=0; index<3; index++) await assert.rejects(attempt(false,held).result);
+  assert.deepEqual([loads,signatures,posts],[0,0,0]);
+  const same = attempt(true,held);
+  assert.equal(await same.result,true);
+  assert.deepEqual(same.requests,[held]);
+  const rotated = attempt(true,changed);
+  assert.equal(await rotated.result,true);
+  assert.deepEqual(rotated.requests,[held,changed]);
+  assert.deepEqual([loads,signatures,posts],[2,2,2]);
+});

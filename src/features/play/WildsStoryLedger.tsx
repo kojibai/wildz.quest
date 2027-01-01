@@ -1,11 +1,10 @@
 "use client";
 
 import { useWildsPageTurn } from "./use-wilds-page-turn";
-import { memo, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, List, Search } from "lucide-react";
 import { ledgerKaiTime, type WildsActivityEntry } from "./wallet/wilds-activity-history";
-import { WildsPageJump } from "./WildsPageJump";
-import { filterStory, indexWildsStoryLedger, pageWildsStoryLedger } from "./wilds-story-ledger";
+import { indexWildsStoryLedger, pageWildsStoryLedger } from "./wilds-story-ledger";
 
 const DECISION_LABELS = { VALID: "Rules satisfied", INVALID: "Rules not satisfied", UNRESOLVED: "Awaiting evidence", DISPUTED: "Disputed" } as const;
 
@@ -13,13 +12,17 @@ const recordedText = (value: unknown) => typeof value === "string" && value.leng
 const recordedStrings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 const recordedPredicates = (value: unknown): string[] => Array.isArray(value) ? value.flatMap(item => item && typeof item.predicate === "string" ? [item.predicate] : []) : [];
 
-export const WildsStoryLedger = memo(function WildsStoryLedger({ entries, onOpenLedger }: { entries: readonly WildsActivityEntry[]; onOpenLedger?: () => void }) {
+export function WildsStoryLedger({ entries, onOpenLedger }: { entries: readonly WildsActivityEntry[]; onOpenLedger?: () => void }) {
   const [query, setQuery] = useState("");
   const [authority, setAuthority] = useState<"all" | WildsActivityEntry["authority"]>("all");
   const [requestedPage, setRequestedPage] = useState(0);
   const ordered = useMemo(() => indexWildsStoryLedger(entries), [entries]);
-  const matching = useMemo(() => filterStory(ordered,query,authority), [ordered, query, authority]);
-  const page = useMemo(() => pageWildsStoryLedger(matching,requestedPage),[matching,requestedPage]);
+  const matching = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase();
+    return ordered.filter(entry => (authority === "all" || entry.authority === authority)
+      && (!search || `${entry.title} ${entry.detail} ${entry.id}`.toLocaleLowerCase().includes(search)));
+  }, [ordered, query, authority]);
+  const page = pageWildsStoryLedger(matching, requestedPage);
   const pageTurn = useWildsPageTurn(page.page, page.pageCount, setRequestedPage);
   return <section className="wilds-story-ledger" aria-label="Gameplay story ledger">
     <header><span><List size={17} aria-hidden="true" /><h4>Gameplay ledger</h4></span><b>{entries.length} records</b></header>
@@ -57,10 +60,10 @@ export const WildsStoryLedger = memo(function WildsStoryLedger({ entries, onOpen
       })}</ol>
       {page.pageCount > 1 ? <nav className="wilds-story-ledger-pages" aria-label="Story ledger pages">
         <button className="wilds-saga-action" type="button" disabled={page.page === 0} onClick={() => setRequestedPage(page.page - 1)}><ChevronLeft size={14} aria-hidden="true" />Newer</button>
-        <WildsPageJump label="Story ledger page" page={page.page} pages={page.pageCount} onPage={setRequestedPage} />
+        <span>Page {page.page + 1} of {page.pageCount}</span>
         <button className="wilds-saga-action" type="button" disabled={page.page + 1 === page.pageCount} onClick={() => setRequestedPage(page.page + 1)}>Older<ChevronRight size={14} aria-hidden="true" /></button>
       </nav> : null}
     </> : <p className="wilds-story-ledger-empty">Your ledger starts with your next recorded action. Explore, gather, build, or adventure with a companion to write it.</p>}
     {onOpenLedger ? <button className="wilds-saga-action wilds-story-ledger-full" onClick={onOpenLedger} type="button">View value, cards &amp; materials<ArrowUpRight size={14} aria-hidden="true" /></button> : null}
   </section>;
-});
+}

@@ -1,8 +1,6 @@
-import type { WildsPlayerVaultPayload } from "./wilds-player-vault";
-import { vaultJsonReader } from "./vault-json";
 import { appendReceizCompositeMerkleLeaf, createEmptyReceizCompositeMerkleState,
   createReceizCompositeFibonacciState, digestReceizCompositeCanonical } from "@receiz/sdk";
-import { deflateSync, inflateSync } from "fflate";
+import { deflateSync, Inflate } from "fflate";
 import { canonicalHistoryParts, canonicalPortableCardJson, portableShaPrefix, sha256PortableBytes, type PortableCardAsset } from "./portable-card";
 import { VAULT_BLOCK_BYTES as BLOCK_BYTES, VAULT_SOURCE_CHUNK } from "../../lib/receiz/wildz-png-envelope";
 import type { PngChunk } from "./portable-card-png-proof";
@@ -78,30 +76,7 @@ export function vaultSourceIndex(count: number, digests: string[]) {
   return { encoding: "deflate", count, ...vaultSegmentMembership(digests) };
 }
 
-export function* readVaultSourceSteps(chunks: readonly PngChunk[], data: Uint8Array) {
-  const read = vaultJsonReader();
-  const header = (yield* read.steps([data])) as {
-    schema: "receiz.wilds_vault_png_proof.v2";
-    imageDigest: string;
-    vaultDigest: string;
-    player: Omit<WildsPlayerVaultPayload,"playState"> & { playState: Omit<WildsPlayerVaultPayload["playState"],"inventory"> };
-    sourceBlocks: unknown;
-  };
-  if (header?.schema !== "receiz.wilds_vault_png_proof.v2" || typeof header.imageDigest !== "string"
-    || typeof header.vaultDigest !== "string" || !header.player?.playState || "inventory" in header.player.playState
-    || "assets" in header) throw Error("wilds_vault_proof_invalid");
-  const inventory = yield* decodeRuns(chunks, header.sourceBlocks, read);
-  return {header, inventory};
-}
-
 export function decodeVaultSources(chunks: readonly PngChunk[], index: unknown): PortableCardAsset[] {
-  const reader = decodeRuns(chunks, index, vaultJsonReader());
-  let step = reader.next();
-  while (!step.done) step = reader.next();
-  return step.value;
-}
-
-function* decodeRuns(chunks: readonly PngChunk[], index: unknown, read: ReturnType<typeof vaultJsonReader>): Generator<void, PortableCardAsset[]> {
   const blocks = chunks.filter(chunk => chunk.type === VAULT_SOURCE_CHUNK);
   if (!blocks.length || !index || typeof index !== "object") return invalid();
   const count = (index as { count: number }).count;
@@ -109,28 +84,27 @@ function* decodeRuns(chunks: readonly PngChunk[], index: unknown, read: ReturnTy
   const expected = vaultSourceIndex(count, blocks.map(block => sha256PortableBytes(block.data).slice(7)));
   if (digestReceizCompositeCanonical(expected) !== digestReceizCompositeCanonical(index)) return invalid();
   const cards: PortableCardAsset[] = [];
-  // One extra byte distinguishes overflow from an exact fit. fflate
-  // otherwise truncates silently to the supplied output view.
-  const scratch = new Uint8Array(BLOCK_BYTES + 1);
-  let next = 0;
-  function* run() {
-    while (next < blocks.length) {
-      const {data} = blocks[next++]!;
-      if (data.length <= 5 || data[0]! > 1) return invalid();
-      const size = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1);
-      if (!size || size > BLOCK_BYTES || (!data[0] && size !== BLOCK_BYTES)) return invalid();
-      const page = inflateSync(data.subarray(5), { out: scratch.subarray(0, size + 1) });
-      if (page.length !== size) return invalid();
-      yield page;
-      if (data[0]) return;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let run = "";
+  for (const { data } of blocks) {
+    if (data.length <= 5 || data[0]! > 1) return invalid();
+    const size = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1);
+    if (!size || size > BLOCK_BYTES || (!data[0] && size !== BLOCK_BYTES)) return invalid();
+    let written = 0;
+    const inflate = new Inflate(bytes => {
+      written += bytes.length;
+      if (written > size) invalid();
+      run += decoder.decode(bytes, { stream: true });
+    });
+    for (let i = 5; i < data.length; i += 1024) inflate.push(data.subarray(i, i + 1024), i + 1024 >= data.length);
+    if (written !== size) return invalid();
+    if (data[0]) {
+      const batch: unknown = JSON.parse(run + decoder.decode());
+      if (!Array.isArray(batch) || batch.length !== Math.min(VAULT_RUN, count - cards.length) || !batch.length) return invalid();
+      cards.push(...batch);
+      run = "";
     }
-    return invalid();
   }
-  while (next < blocks.length) {
-    const batch = yield* read.steps(run());
-    if (!Array.isArray(batch) || batch.length !== Math.min(VAULT_RUN, count - cards.length) || !batch.length) return invalid();
-    cards.push(...batch);
-  }
-  if (cards.length !== count) return invalid();
+  if (run || cards.length !== count) return invalid();
   return cards;
 }

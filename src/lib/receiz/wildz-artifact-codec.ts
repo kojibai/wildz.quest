@@ -1,24 +1,24 @@
-import { readImportIdentity } from "./wildz-import-identity";
-import { takeWildzImportScratch } from "./wildz-large-sealed-document";
-import { wildzDocumentDigest } from "./wildz-document-digest";
 import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import {ownershipSyncProjection,wildzOwnershipWitnessProjectionRecord} from "./wildz-ownership-reconcile";
 import {verifyWildzPublishedOwnershipClaims,readWildzOwnerUploadOwnershipClaims,wildzUploadCardRootDigest,type WildzSignedUploadOwnershipClaim} from "./wildz-upload-ownership";
 import { migrateWildsInventoryCard } from "../../features/play/wilds-inventory-convergence";
 import { isLivingCardAsset } from "../../features/play/living-card-types";
 import { livingCardHasIrreversibleMortality, verifyLivingCardRetirementAuthority } from "../../features/play/living-card-proof";
-import { unpackWildzCardSealPayload } from "./wildz-card-seal-payload";
+import { hasWildzCanonicalPngProof } from "./wildz-png-envelope";
+import { hasWildzCardSealPayload, unpackWildzCardSealPayload } from "./wildz-card-seal-payload";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { retainWildzInventoryMemory, readWildzInventoryMemoryHead, matchesWildzInventoryMemoryHead } from "../../features/identity/wildz-inventory-memory";
 import type { WildzContinuityDatabase } from "../storage/wildz-indexed-db";
 import { isVerifiedWildzCardDescendant } from "./wildz-card-descendant";
 import {
+  projectReceizIdentityAccount,
   readReceizIdentityArtifact,
   type ReceizKeyFile,
   type ReceizClient,
   type ReceizPortableSealedArtifactV124
 } from "@receiz/sdk";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
+import { readReceizProofObjectFromPng } from "../../features/play/portable-vault-png";
 import type { WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import type {
   PreparedWildzIdentity,
@@ -36,7 +36,7 @@ import {
   type RestoredReceizVaultFile,
   type WildzCrossPlatformCardExtraction
 } from "./wildz-cross-platform-cards";
-import { isWildzPng, inspectWildzPngProof } from "./wildz-png-envelope";
+import { isWildzPng, splitWildzPngEnvelope } from "./wildz-png-envelope";
 import { readWildzIdentityBindingFromEnvelope, requireWildzIdentityBindingFromEnvelope, requireWildzPlayerBinding } from "./wildz-identity-binding";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import { readWildzArtifactCardPayload, wildzOwnershipWitnessFromOpened, type WildzOwnershipWitness, type WildzAdmittedArtifact } from "./wildz-artifact-custody";
@@ -305,13 +305,6 @@ export async function admitWildzNativeBearerCrewCustody(input: Readonly<{
  * admitted cards. A stored source coordinate or lookalike token grants nothing. */
 export async function retainWildzCrewCustodyMemory(database: WildzContinuityDatabase,
   owner: { keyId: string; actorId: string }, token: WildzCrewCustody | null | undefined, inventory: readonly PortableCardAsset[]) {
-  const group = wildzAdmittedCrewMemory(owner,token,inventory);
-  if (!group) return;
-  await retainWildzInventoryMemory(database, owner, group.cards, { kind:"crew-custody", coordinates:group.coordinates });
-}
-
-export function wildzAdmittedCrewMemory(owner: { actorId: string }, token: WildzCrewCustody | null | undefined,
-  inventory: readonly PortableCardAsset[]) {
   const source = token && sameWildzPlayerCoordinate(token.owner, owner.actorId) ? crewAdmissions.get(token) : null;
   if (!source) return;
   // Preserve first-match semantics without scanning the crew per witness.
@@ -323,8 +316,9 @@ export function wildzAdmittedCrewMemory(owner: { actorId: string }, token: Wildz
       ? [{ card, artifactSha256: entry.artifactSha256, nativeBearer: entry.nativeBearer, localUpload: entry.localUpload, ownershipWitness: entry.ownershipWitness }] : [];
   });
   if (!entries.length) return;
-  return { cards:entries.map(entry => entry.card), coordinates: entries.map(entry => JSON.stringify([entry.card.id, entry.artifactSha256, entry.nativeBearer ? "native-bearer-v128" : entry.localUpload ? "local-upload-v1" : null, entry.ownershipWitness ?? null]))
-  };
+  await retainWildzInventoryMemory(database, owner, entries.map(entry => entry.card), {
+    kind: "crew-custody", coordinates: entries.map(entry => JSON.stringify([entry.card.id, entry.artifactSha256, entry.nativeBearer ? "native-bearer-v128" : entry.localUpload ? "local-upload-v1" : null, entry.ownershipWitness ?? null]))
+  });
 }
 
 /** A durable locally authenticated head reissues its exact custody token without
@@ -565,7 +559,7 @@ export function createWildzArtifactCodec(input: {
   return createWildzArtifactCodecAtDepth(input, 0);
 }
 
-function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArtifactCodec>[0], depth: number, scratchDigest?: string): WildzArtifactCodec {
+function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArtifactCodec>[0], depth: number): WildzArtifactCodec {
   return {
     inspectSize: inspectRestoreSize,
     async inspect(artifact) {
@@ -573,24 +567,17 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       const sizeError = inspectRestoreSize(bytes.byteLength);
       if (sizeError && !isSegmentedWildzVault(bytes)) return sizeError;
 
-      let routing: ReturnType<typeof inspectWildzPngProof> | undefined;
       let pngBasis: Uint8Array | null = null;
       if (isWildzPng(bytes)) {
         try {
-          routing = inspectWildzPngProof(bytes);
-          const { end, hasProof } = routing;
-          // Sealed files are snapshotted by the opener before it yields. An
-          // unpacked child already belongs to this import. Keep the original
-          // isolation for unsealed external PNGs and historical trailers.
-          pngBasis = depth > 0 || (hasProof && end === bytes.byteLength)
-            ? bytes.subarray(0,end) : bytes.slice(0,end);
+          pngBasis = splitWildzPngEnvelope(bytes).pngBasis;
         } catch (error) {
           return invalid(normalizedError(error));
         }
       }
 
       let legacyIdentityDocument: Awaited<ReturnType<typeof openWildzSealedDocument>> | null = null;
-      if (pngBasis && pngBasis.byteLength < bytes.byteLength && routing?.hasProof) {
+      if (pngBasis && pngBasis.byteLength < bytes.byteLength && hasWildzCanonicalPngProof(pngBasis)) {
         let hasIdentityTrailer = false;
         try {
           await readReceizIdentityArtifact(bytes);
@@ -614,29 +601,27 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       let admittedOwnershipWitness: WildzOwnershipWitness | null = null;
       let proofObjectPayload: { bytes: Uint8Array; mimeType: string } | null = null;
       let proofObjectArtifactBytes: Uint8Array | null = isReceizBundleCandidate(bytes) ? bytes : null;
-      const packed = !legacyIdentityDocument && routing?.packed;
-      if (pngBasis && routing && !legacyIdentityDocument) {
-        if (routing.duplicate) return invalid(normalizedError(new Error("wildz_png_proof_object_duplicate")));
-        if (packed || routing.hasProof) proofObjectArtifactBytes = bytes;
-        else if (routing.embedded) {
-          const { start, end } = routing.embedded;
-          proofObjectArtifactBytes = new Uint8Array(pngBasis.subarray(start,end));
+      if (pngBasis && !legacyIdentityDocument) {
+        try {
+          proofObjectArtifactBytes = readReceizProofObjectFromPng(pngBasis).artifactBytes;
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "wildz_png_proof_object_missing") {
+            return invalid(normalizedError(error));
+          }
         }
       }
+      const packed = pngBasis && !legacyIdentityDocument && hasWildzCardSealPayload(pngBasis);
+      if (pngBasis && !legacyIdentityDocument && (packed || hasWildzCanonicalPngProof(pngBasis))) proofObjectArtifactBytes = bytes;
       const proofObjectCandidate = proofObjectArtifactBytes !== null;
       if (proofObjectArtifactBytes !== null) {
         const inspectDocument = async (document: Pick<Awaited<ReturnType<typeof openWildzSealedDocument>>,
-          "payloadBytes" | "payloadMimeType" | "payloadFilename">, retain: (inspection:object) => Promise<unknown>) => {
+          "payloadBytes" | "payloadMimeType" | "payloadFilename">, retain: () => Promise<unknown>) => {
           if (!isWildzPng(document.payloadBytes)) throw Error("wildz_card_png_required");
-          let digest: string | undefined;
-          const privatePayload = takeWildzImportScratch(document.payloadBytes);
-          const unpacked = await unpackWildzCardSealPayload(document.payloadBytes,
-            privatePayload ? hash => { digest = hash; } : undefined);
-          const restored = await createWildzArtifactCodecAtDepth(input, depth + 1, digest).inspect({
-            bytes: unpacked,
+          const restored = await createWildzArtifactCodecAtDepth(input, depth + 1).inspect({
+            bytes: await unpackWildzCardSealPayload(document.payloadBytes),
             mimeType: document.payloadMimeType, name: document.payloadFilename
           });
-          if (restored.kind !== "invalid" && restored.kind !== "unsupported") await retain(restored);
+          if (restored.kind !== "invalid" && restored.kind !== "unsupported") await retain();
           return restored;
         };
         // The envelope only chooses reader order. The SDK must admit a plain
@@ -700,9 +685,8 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       let identityError: WildzRestoreErrorCode | null = null;
       let keyFile: ReceizKeyFile | null = null;
       try {
-        const imported = await readImportIdentity(proofObjectPayload?.bytes ?? bytes);
-        keyFile = imported.keyFile;
-        const { projection } = imported;
+        keyFile = await readReceizIdentityArtifact(proofObjectPayload?.bytes ?? bytes);
+        const projection = await projectReceizIdentityAccount(keyFile);
         // Transfers can preserve an earlier owner's signed payload. It cannot
         // activate that Identity beneath a different current native owner.
         if (proofObject && (!projection.owner.username
@@ -725,6 +709,8 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
             ? "wildz_restore_portable_signature_invalid"
             : "wildz_restore_identity_invalid";
         }
+      } finally {
+        keyFile = null;
       }
 
       let commerce: ReceizCommerceVaultInspection | null = null;
@@ -739,22 +725,10 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
         commerceError = normalizedError(error);
       }
 
-      // Once the segmented Vault has read all PNG sections, only the
-      // Identity binding and the exact, already checked custody hash remain.
-      // Keep the buffer on paths that can return raw quarantine evidence.
-      let binding: ReturnType<typeof readWildzIdentityBindingFromEnvelope> | undefined;
-      if (scratchDigest && identity && keyFile && !identityError && !commerceError && !commerce
-        && !proofObjectPayload && input.allowQuarantinedCardImport) {
-        try { binding = readWildzIdentityBindingFromEnvelope(bytes); }
-        catch { /* Non-player documents follow the ordinary reader below. */ }
-      }
       let extraction!: WildzCrossPlatformCardExtraction;
       let quarantinedAssets: PortableCardAsset[] = [];
       try {
         ({ extraction, quarantinedAssets } = await extractWildzRecoveryCards({
-          onPlayerSectionsRead: binding ? () => {
-            if ("transfer" in bytes.buffer && typeof bytes.buffer.transfer === "function") bytes.buffer.transfer(0);
-          } : undefined,
           pngBasis, verifiedPortableSnapshot, restoredVaultFiles: commerce?.restoredFiles ?? [],
           proofObjectPayload, retirementAuthorityVerifier: input.retirementAuthorityVerifier
         }));
@@ -798,9 +772,9 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
             // those sections without opening the entire inventory a second time.
             if (depth > 0 && !proofObjectPayload && !commerce && extraction.playerSource === "png"
               && extraction.primaryPlayerVaultDigest) {
-              await requireWildzPlayerBinding(keyFile ?? await readReceizIdentityArtifact(bytes),
+              await requireWildzPlayerBinding(await readReceizIdentityArtifact(bytes),
                 { vaultDigest: extraction.primaryPlayerVaultDigest, player: extraction.player },
-                binding ?? readWildzIdentityBindingFromEnvelope(bytes));
+                readWildzIdentityBindingFromEnvelope(bytes));
             } else {
               await requireWildzIdentityBindingFromEnvelope(proofObjectPayload?.bytes ?? bytes);
             }
@@ -845,7 +819,8 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
           // The snapshot hash is a custody reference only. With no received
           // cards, there is no reference to issue or full file to copy here.
           if (received.length) {
-            const artifactSha256 = scratchDigest ?? await wildzDocumentDigest(bytes);
+            const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer);
+            const artifactSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
             inspectionCrewAdmissions.set(result, issueCrewCustody(owner, received.map(card => ({ card, artifactSha256 }))));
           }
         }

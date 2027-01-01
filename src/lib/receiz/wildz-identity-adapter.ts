@@ -1,4 +1,3 @@
-import { inspectWildzFileBytes } from "./wildz-large-sealed-document";
 import { isSegmentedWildzVaultFile } from "./wildz-png-envelope";
 import { loadWildzWalletPresentation, type WildzWalletPresentation } from "./wildz-wallet-presentation";
 import { createWildzSealedDocumentStore } from "./wildz-sealed-document-store";
@@ -421,16 +420,15 @@ export async function prepareWildzRestore(
 ): Promise<WildzPreparedRestore> {
   const sizeError = codec.inspectSize?.(file.size);
   if (sizeError && !await isSegmentedWildzVaultFile(file)) throw new Error(sizeError.code);
-  return inspectWildzFileBytes(file, async bytes => {
-    const inspection = await codec.inspect({ bytes, mimeType: file.type, name: file.name });
-    return { file, bytes, inspection };
-  });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const inspection = await codec.inspect({ bytes, mimeType: file.type, name: file.name });
+  return { file, bytes, inspection };
 }
 
 export async function inspectWildzRestore(file: File, codec: WildzArtifactCodec = defaultArtifactCodec) {
   const sizeError = codec.inspectSize?.(file.size);
   if (sizeError && !await isSegmentedWildzVaultFile(file)) return sizeError;
-  return inspectWildzFileBytes(file, bytes => codec.inspect({ bytes, mimeType: file.type, name: file.name }));
+  return codec.inspect({ bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type, name: file.name });
 }
 
 export async function bootstrapWildzContinuity(

@@ -123,10 +123,7 @@ test("inventory retains complete rarity newest and oldest owner preference", () 
   const source = readFileSync("src/features/play/WildsInventory.tsx", "utf8");
   const css = readFileSync("app/globals.css", "utf8");
 
-  assert.match(source, /vaultView\(state\.inventory,\s*cardOrder\)/);
-  const view = readFileSync("src/features/play/wilds-collection-guide.ts", "utf8");
-  assert.match(view, /sortWildzCards\(inventory,\s*sort\)/);
-  assert.doesNotMatch(source, /sortWildzCards\(/);
+  assert.match(source, /sortWildzCards\([^,]+,\s*cardOrder\)/s);
   assert.match(source, /aria-label="Sort card vault"/);
   assert.match(source, /<option value="rarity">Rarity<\/option>/);
   assert.match(source, /<option value="newest">Newest<\/option>/);

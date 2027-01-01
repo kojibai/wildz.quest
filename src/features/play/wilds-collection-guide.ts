@@ -1,5 +1,4 @@
 import {creatureFamilies, creatureForm, creatureForms, type CreatureFamily} from "./creature-catalog";
-import {sortWildzCards, type WildzCardSort} from "./card-sort";
 import type {PortableCardAsset} from "./portable-card";
 
 // Count the forms held in the current Vault, including memorials. Earlier
@@ -30,16 +29,3 @@ export function indexVaultCollection(cards: readonly PortableCardAsset[]) {
 }
 
 export type VaultCollection = ReturnType<typeof indexVaultCollection>;
-
-// Inventory updates replace the array. Keep a single active ordering, shared
-// across Vault mounts. An old selection, count or ID cannot match a new roster.
-type Roster = readonly PortableCardAsset[];
-const vaultViews = new WeakMap<Roster, {sort:WildzCardSort; orderedInventory:Roster; guide:VaultCollection}>();
-export function vaultView(inventory:Roster, sort:WildzCardSort) {
-  const held = vaultViews.get(inventory);
-  if (held?.sort === sort) return held;
-  const orderedInventory = Object.freeze(sortWildzCards(inventory,sort));
-  const view = {sort, orderedInventory, guide:indexVaultCollection(orderedInventory)};
-  vaultViews.set(inventory,view);
-  return view;
-}

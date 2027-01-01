@@ -421,26 +421,22 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         Object.entries(saved.selection).some(([slot,id])=>!styleSlots.some(key=>key===slot) ||
           typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id))))) throw Error("wildz_restore_appearance_invalid");
     const pass=saved.pass && await openPhotoPass(saved.pass,keyId,handle,undefined,artifacts);
-    const offered=new Map<string,Awaited<ReturnType<typeof openStyle>>>();
+    const held:Heads={};
+    const accepted=new Map<string,VerifiedStyle>();
+    const seen=new Set<string>();
     for (let i=0;i<saved.originals.length;i+=4) {
       const sources=await Promise.all(saved.originals.slice(i,i+4).map(value=>openStyle(value,artifacts)));
+      Object.assign(held,await lookup(headsKey(keyId),sources.map(s=>s.item.id)));
       for(const source of sources) {
-        const {item,derived,purchase}=source;
-        if (offered.has(item.id) || derived.ownerReceizId!==handle ||
+        const {item,original,derived,purchase}=source;
+        if (seen.has(item.id) || derived.ownerReceizId!==handle ||
           (!derived.appendCount && handle!==tailor && purchase?.buyer!==handle)) throw Error("wildz_restore_appearance_invalid");
-        offered.set(item.id,source);
+        seen.add(item.id);
+        const previous=held[item.id];
+        if (previous===original.artifactSha256) continue;
+        if (previous && !followsStyle(await openHead(item.id,previous),source)) continue;
+        accepted.set(item.id,{item,original,derived,purchase,acceptedKai:source.acceptedKai});
       }
-    }
-    // Read the legacy head table once. The activation transaction still
-    // compares each selected head to reject intervening ownership changes.
-    const held:Heads=offered.size ? await lookup(headsKey(keyId),[...offered.keys()]) : {};
-    const accepted=new Map<string,VerifiedStyle>();
-    for (const [id,source] of offered) {
-      const {item,original,derived,purchase,acceptedKai}=source;
-      const previous=held[id];
-      if (previous===original.artifactSha256) continue;
-      if (previous && !followsStyle(await openHead(id,previous),source)) continue;
-      accepted.set(id,{item,original,derived,purchase,acceptedKai});
     }
     // No SDK work inside the owner's atomic activation transaction.
     return async (tx:WildzContinuityTransaction, advance=false)=>{

@@ -1,10 +1,9 @@
-import { retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import { prepareWildsInventoryCardConvergence } from "./wilds-inventory-convergence";
 import { pinPlainProofData } from "./immutable-proof-data";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
 import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest, playerVaultDigestSteps } from "./portable-card";
-import { normalizeWildsRuntimePlayState, normalizeWildsRuntimePlayStateSteps, type PlayState } from "./game-state";
+import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
 import { WILDS_WORLD_ID } from "./wilds-world-event";
@@ -61,13 +60,6 @@ function normalizedCharacter(value: WildzCharacterGenesis | null | undefined) {
 }
 
 export function normalizeWildsPlayerVaultInput(input: PlayerVaultInput): NormalizedPlayerVaultInput {
-  const steps = normalizePlayerSteps(input);
-  let result = steps.next();
-  while (!result.done) result = steps.next();
-  return result.value;
-}
-
-function* normalizePlayerSteps(input: PlayerVaultInput): Generator<void, NormalizedPlayerVaultInput> {
   if (!identityValid(input.playerId)) throw new Error("wilds_player_vault_owner_invalid");
   if (!Number.isFinite(Date.parse(input.exportedAt))) throw new Error("wilds_player_vault_time_invalid");
   if (input.settings.avatarStyle !== null && input.settings.avatarStyle !== "female" && input.settings.avatarStyle !== "male") {
@@ -114,7 +106,7 @@ function* normalizePlayerSteps(input: PlayerVaultInput): Generator<void, Normali
   return {
     ...input,
     exportedAt: new Date(Date.parse(input.exportedAt)).toISOString(),
-    playState: yield* normalizeWildsRuntimePlayStateSteps(input.playState, input.playerId),
+    playState: normalizeWildsRuntimePlayState(input.playState, input.playerId),
     character: normalizedCharacter(input.character),
     settings: {
       avatarStyle: input.settings.avatarStyle,
@@ -169,18 +161,6 @@ export function takeImportedWildsPlayState(player: WildsPlayerVaultPayload) {
   return state;
 }
 
-// The segmented PNG reader checks this exact player before deriving the
-// base cards. Keep only an immutable-object result, never a claimed digest.
-// Identity binding, card verification, retirement and migration still run.
-const checkedPlayers = new WeakSet<WildsPlayerVaultPayload>();
-export function* checkDecodedVaultPlayer(player: WildsPlayerVaultPayload) {
-  retainReceivedWildsWorldProofs(player.playState.ownedWorldAdditions);
-  if (!pinPlainProofData(player)) throw Error("wilds_player_vault_invalid");
-  const {payloadDigest,...basis} = player;
-  if (!(yield* playerVaultDigestSteps(basis,payloadDigest))) throw Error("wilds_player_vault_invalid");
-  checkedPlayers.add(player);
-}
-
 // Only a pinned, importer-owned payload can span browser turns. Admission,
 // normalization and error reporting stay identical for synchronous readers.
 export function* verifyWildsPlayerVaultSteps(
@@ -193,7 +173,7 @@ export function* verifyWildsPlayerVaultSteps(
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
     const source = { schema, ...payload };
-    const matches = checkedPlayers.has(value) || (sliced ? yield* playerVaultDigestSteps(source,payloadDigest) : matchesPlayerVaultDigest(source,payloadDigest));
+    const matches = sliced ? yield* playerVaultDigestSteps(source,payloadDigest) : matchesPlayerVaultDigest(source,payloadDigest);
     if (!matches) {
       errors.push("wilds_player_vault_digest_invalid");
     } else if (options?.admitImportedCards) {
@@ -212,7 +192,7 @@ export function* verifyWildsPlayerVaultSteps(
         }
       }
     }
-    const input = {
+    const normalized = normalizeWildsPlayerVaultInput({
       playerId: value.playerId,
       exportedAt: value.exportedAt,
       playState: value.playState,
@@ -221,8 +201,7 @@ export function* verifyWildsPlayerVaultSteps(
       personalEvents: value.personalEvents,
       canonicalCursor: value.canonicalCursor,
       receipts: value.receipts
-    };
-    const normalized = sliced ? yield* normalizePlayerSteps(input) : normalizeWildsPlayerVaultInput(input);
+    });
     if (sliced && !errors.length) importedStates.set(value, normalized.playState);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : "wilds_player_vault_invalid");
