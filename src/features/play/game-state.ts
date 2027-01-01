@@ -49,6 +49,7 @@ import {
   admitLocallySealedWildsInventory,
   createAdmittedWildsInventory,
   isAdmittedWildsCard,
+  isPinnedWildsInventory,
   restoreAdmittedWildsInventory,
   retainAdmittedWildsInventory,
   verifyAndAdmitWildsCard,
@@ -731,13 +732,24 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
   for (const value of [...projectedPlayerFields.map(k=>result[k]),result.livingProgress, result.playerNourishment, result.journeyJournal]) {
     if (value && pinPlainProofData(value)) normalizedTables.add(value);
   }
-  if (pinPlainProofData(result.pendingTravelGrowthEvents)) normalizedTravel.add(result.pendingTravelGrowthEvents);
+  const pending = result.pendingTravelGrowthEvents;
+  if (!normalizedTravel.has(pending) && pinPlainProofData(pending)) {
+    normalizedTravel.set(pending,[...new Set(pending.map(row=>row.assetId))]);
+  }
   return result;
 }
 const normalizedTables = new WeakSet<object>();
 // Keep this brand separate from other projected lists. A list from a different
 // field must never skip travel event parsing, even if both lists are frozen.
-const normalizedTravel = new WeakSet<object>();
+const normalizedTravel = new WeakMap<object,readonly string[]>();
+const rosterIds = new WeakMap<object,Set<string>>();
+function pendingRosterIds(inventory: PlayState["inventory"]) {
+  const known=rosterIds.get(inventory);
+  if (known) return known;
+  const ids=new Set(inventory.map(asset=>asset.id));
+  if (isPinnedWildsInventory(inventory)) rosterIds.set(inventory,ids);
+  return ids;
+}
 // The condition is part of the immutable verified card. A later receipt
 // replaces the projected row below and never edits the card or this result.
 const sealedHearttree = new WeakMap<AdventureCardCondition, HearttreeCardCondition>();
@@ -1012,7 +1024,7 @@ function* restorePlayStateSteps(
     }
     const pendingIds = (Array.isArray(saved.pendingSyncAssetIds) && saved.pendingSyncAssetIds.length)
       || (Array.isArray(saved.pendingTravelGrowthEvents) && saved.pendingTravelGrowthEvents.length)
-      ? new Set(migratedInventory.map(asset => asset.id)) : null;
+      ? pendingRosterIds(migratedInventory) : null;
     const adventureConditions: Record<string, AdventureCardCondition> = {};
     const hearttreeConditions: Record<string, HearttreeCardCondition> = {};
     // The projector validates the adventure row. Use that validation once,
@@ -1188,8 +1200,7 @@ function* restorePlayStateSteps(
           .filter((id) => pendingIds?.has(id))
         : migratedInventory.filter((asset) => asset.status === "sealed_local").map((asset) => asset.id),
       pendingTravelGrowthEvents: Array.isArray(saved.pendingTravelGrowthEvents)
-        && !migratedAssetIds && normalizedTravel.has(saved.pendingTravelGrowthEvents)
-        && saved.pendingTravelGrowthEvents.every(row => pendingIds?.has(row.assetId))
+        && !migratedAssetIds && normalizedTravel.get(saved.pendingTravelGrowthEvents)?.every(id => pendingIds?.has(id))
         ? saved.pendingTravelGrowthEvents
         : Array.isArray(saved.pendingTravelGrowthEvents)
         ? saved.pendingTravelGrowthEvents.flatMap((value) => {

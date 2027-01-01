@@ -3,8 +3,8 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
 import { WILDS_WORLD_TRANSFER_PROOF_MAPS } from "./wilds-held-archive";
+import { freezePlainProof, isRetainedWorldProof } from "./immutable-proof-data";
 export { WILDS_WORLD_TRANSFER_PROOF_MAPS };
-const retainedProofs = new WeakSet<object>();
 
 /** Copy only the mutable index. Retained rows are already deeply frozen plain
  * data. A caller-owned or malformed row needs the ordinary comparison path. */
@@ -14,7 +14,7 @@ export function retainedProofIndex<T extends object>(table: T, name?:WorldProofK
   for (const key of Reflect.ownKeys(table)) {
     const field = Object.getOwnPropertyDescriptor(table, key);
     if (typeof key !== "string" || !field?.enumerable || !("value" in field)) return;
-    if (!retainedProofs.has(field.value) && !(typeof field.value==="string" &&
+    if (!isRetainedWorldProof(field.value) && !(typeof field.value==="string" &&
         (name==="consumedMaterialLots" || name==="reservedMaterialLots" || name==="storedMaterialLots"))) return;
   }
   return Object.freeze({...table});
@@ -86,7 +86,7 @@ export function cloneRetainedWildsWorldProofs<T extends object>(world: T): T {
   }
   const copy = structuredClone(plain);
   for (const [key, table] of tables) copy[key] = Object.fromEntries(Object.entries(table).map(([id, row]) => [id,
-    row && typeof row === "object" && retainedProofs.has(row) ? row : structuredClone(row)]));
+    row && typeof row === "object" && isRetainedWorldProof(row) ? row : structuredClone(row)]));
   return copy as T;
 }
 /** Prepare the first verified geometry in yielding slices before publishing a
@@ -126,7 +126,7 @@ export async function prepareReceivedWildsWorldProofs<T>(projection: T, options:
     try { project(component as Parameters<typeof project>[0]); } catch { /* Normal admission rejects malformed evidence; preparation grants no authority. */ }
     if (performance.now() - sliceStarted >= 3) { await yieldWildzForeground(); sliceStarted = performance.now(); }
   }
-  if (first && typeof first === "object" && [components, context.material, context.work].every(group => group.every(([, row]) => row && typeof row === "object" && retainedProofs.has(row)))) preparedGeometry.set(first, context);
+  if (first && typeof first === "object" && [components, context.material, context.work].every(group => group.every(([, row]) => row && typeof row === "object" && isRetainedWorldProof(row)))) preparedGeometry.set(first, context);
   return projection;
 }
 
@@ -146,39 +146,7 @@ function* receivedRows(projection: object) {
     for (const id of Object.getOwnPropertyNames(table.value)) {
       const row = Object.getOwnPropertyDescriptor(table.value, id);
       if (row && "value" in row && row.value && typeof row.value === "object"
-        && !retainedProofs.has(row.value)) yield row.value;
+        && !isRetainedWorldProof(row.value)) yield row.value;
     }
   }
-}
-
-function freezePlainProof(value: unknown) {
-  if (value && typeof value === "object" && retainedProofs.has(value)) return;
-  const objects = new Set<object>(), active = new Set<object>();
-  const inspect = (item: unknown, depth: number): boolean => {
-    if (item === null || typeof item === "string" || typeof item === "boolean") return true;
-    if (typeof item === "number") return Number.isFinite(item);
-    if (typeof item !== "object" || depth > 64 || active.has(item)) return false;
-    if (objects.has(item)) return true;
-    const array = Array.isArray(item), prototype = Object.getPrototypeOf(item);
-    if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
-    const keys = Reflect.ownKeys(item);
-    active.add(item);
-    // Dense arrays enumerate their indices first and length last. Inspect
-    // descriptors individually so no second descriptor table is allocated.
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index]!;
-      if (typeof key !== "string" || key === "toJSON") return false;
-      const descriptor = Object.getOwnPropertyDescriptor(item, key);
-      if (!descriptor || !("value" in descriptor)) return false;
-      if (array && index === keys.length - 1) {
-        if (key !== "length" || descriptor.value !== index) return false;
-      } else if (!descriptor.enumerable || (array && key !== String(index))) return false;
-      if (!inspect(descriptor.value, depth + 1)) return false;
-    }
-    active.delete(item);
-    objects.add(item);
-    return true;
-  };
-  // Inspect the entire row before changing any part of malformed input.
-  try { if (inspect(value, 0)) for (const object of objects) { Object.freeze(object); retainedProofs.add(object); } } catch { /* Malformed data still reaches its ordinary verifier. */ }
 }

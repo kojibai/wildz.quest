@@ -365,3 +365,31 @@ test("carried worker and burrow history requires its exact authenticated owner a
   assert.equal(await restoreWildzCarriedCards(database,session,forged),false);
   assert.ok(!hasVerifiedWildsCard(forged.ownedWorldAdditions.burrows!.one!.creature));
 });
+
+test("only a dense frozen sequence of admitted cards can share its index and pending travel eligibility",async()=>{
+  const {isPinnedWildsInventory,retainAdmittedWildsInventory}=await import("../src/features/play/admitted-inventory");
+  const {normalizeWildsRuntimePlayState}=await import("../src/features/play/game-state");
+  const state=createOwnerBoundInitialPlayState(session.actorId,session.createdAt);
+  const inventory=retainAdmittedWildsInventory(state.inventory.slice());
+  assert.equal(isPinnedWildsInventory(inventory),false);
+  Object.freeze(inventory);
+  assert.equal(isPinnedWildsInventory(inventory),true);
+  const copy=structuredClone(inventory);
+  Object.freeze(copy);
+  assert.equal(isPinnedWildsInventory(copy),false);
+  const sparse=inventory.slice();
+  delete sparse[0];
+  Object.freeze(sparse);
+  assert.equal(isPinnedWildsInventory(retainAdmittedWildsInventory(sparse)),false);
+  const assetId=inventory[0]!.id;
+  const pendingTravelGrowthEvents=Array.from({length:876},(_,i)=>({assetId,event:{
+    eventId:"active_travel:"+assetId+":"+i+":0",kind:"active_travel" as const,path:"bond" as const,
+    amount:1,occurredAt:session.createdAt!
+  }}));
+  const normalized=normalizeWildsRuntimePlayState({...state,inventory,pendingTravelGrowthEvents},session.actorId);
+  assert.equal(normalized.pendingTravelGrowthEvents.length,876);
+  assert.equal(normalizeWildsRuntimePlayState(normalized,session.actorId).pendingTravelGrowthEvents,normalized.pendingTravelGrowthEvents);
+  const removed=normalizeWildsRuntimePlayState({...normalized,inventory:retainAdmittedWildsInventory(inventory.slice(1))},session.actorId);
+  assert.equal(removed.pendingTravelGrowthEvents.length,0);
+  assert.equal(normalized.pendingTravelGrowthEvents.length,876);
+});

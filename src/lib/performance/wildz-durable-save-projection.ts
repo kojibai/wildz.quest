@@ -68,10 +68,15 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       }
       if (message.inventoryDelta) {
         inventory = applyInventoryDelta(inventory, message.inventoryDelta, "wildz_durable_save_inventory_delta_invalid");
+        Object.freeze(inventory);
         inventory = retainAdmittedWildsInventory(inventory);
       } else if (!message.reuseInventory) {
         await restoreWorkerInventory(input.session, inventory, database, input.playState);
         admitWorkerCards(inventory, "wildz_durable_save_card_invalid");
+        // The message can be held by an in-process adapter. Keep our own
+        // immutable order without freezing its array or copying any card.
+        inventory = inventory.slice();
+        Object.freeze(inventory);
         inventory = retainAdmittedWildsInventory(inventory);
       }
       const archive = cached?.scope === scope ? cached.archive : undefined;
@@ -94,7 +99,7 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       // Only the same admitted cards, in the same order, committed against
       // this exact previous version can use the short acknowledgement.
       const reuse = message.reuseInventory && !message.returnInventory
-        && playState.inventory.length===inventory.length && inventory.every((card,i)=>card===playState.inventory[i]);
+        && (playState.inventory===inventory || (playState.inventory.length===inventory.length && inventory.every((card,i)=>card===playState.inventory[i])));
       const pins = reuse ? [] : wildzInventoryPins(playState.inventory);
       const matches = reuse || wildzInventoryPinsMatch(pins, inventory);
       // The transaction can select a stronger stored ledger or filter rows.

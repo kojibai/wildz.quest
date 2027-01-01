@@ -1,7 +1,7 @@
 import { playerFieldBase, sharedPlayerFields, omitPlayerFields, type PlayerFields } from "../../features/play/wilds-held-archive";
 import { retainedHistory, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
 import type { StagePlayerRun } from "./wildz-player-runs";
-import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
+import { isAdmittedWildsCard, isPinnedWildsInventory } from "../../features/play/admitted-inventory";
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { worldProofBase, sharedWorldProofs, omitWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import type { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
@@ -129,7 +129,7 @@ export function createWildzPlayerStateSerializer(options: {
           // exact immutable cards only when the inventory actually changes.
           const base = previous?.owner === input.playerId ? previous : undefined;
           const delta = inventory && base
-            ? inventoryChanges(base.inventory, inventory) : undefined;
+            ? base.inventory===inventory ? {length:inventory.length,changes:[],moves:[]} : inventoryChanges(base.inventory, inventory) : undefined;
           const reuseInventory = delta && delta.length === base?.inventory.length && !delta.changes.length && !delta.moves?.length;
           const world = input.playState?.ownedWorldAdditions;
           const held = worldProofBase(world);
@@ -175,7 +175,7 @@ export function createWildzPlayerStateSerializer(options: {
           // Never reuse a slot that was mutable at dispatch, even if
           // the caller later admits that same object after an edit.
           previous = inventory ? { fields, id, owner: input.playerId, history: retained ? history : undefined,
-            inventory: reuseInventory ? base!.inventory : inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
+            inventory: reuseInventory ? base!.inventory : isPinnedWildsInventory(inventory) ? inventory : inventory.map(card => isAdmittedWildsCard(card) ? card : undefined), held } : undefined;
         } catch {
           pending.delete(id);
           previous = undefined;

@@ -1,6 +1,7 @@
 // Immutability is an eligibility check, never verification or admission.
 // Weak membership only avoids walking descendants already proved immutable.
 const immutablePlainObjects = new WeakSet<object>();
+const retainedProofs = new WeakSet<object>();
 
 export function isDeeplyFrozenPlainProofData(value: unknown, seen?: WeakSet<object>): boolean {
   return checkPlainData(value, seen ?? [], false);
@@ -18,7 +19,7 @@ export function pinPlainProofData(value: unknown): boolean {
 function checkPlainData(value: unknown, seen: object[] | WeakSet<object>, pin: boolean): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value !== "object") return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-  if (immutablePlainObjects.has(value)) return true;
+  if (immutablePlainObjects.has(value) || retainedProofs.has(value)) return true;
   if (pin) Object.freeze(value);
   else if (!Object.isFrozen(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -46,6 +47,9 @@ function checkPlainData(value: unknown, seen: object[] | WeakSet<object>, pin: b
  * remain ineligible for result reuse even when their containing object freezes. */
 export function freezeProofData(value: unknown, seen?: WeakSet<object>) {
   if (!value || typeof value !== "object" || immutablePlainObjects.has(value) || seen?.has(value)) return;
+  // The usual plain candidate can be pinned and inspected together. Keep
+  // the descriptor-only fallback for cycles, accessors and exotic objects.
+  if (!seen && pinPlainProofData(value)) return;
   seen ??= new WeakSet<object>();
   seen.add(value);
   // Avoid materializing a descriptor table and values array at every node.
@@ -91,4 +95,48 @@ export function parsePinnedProofPage(serialized: string[]): unknown[] {
     }
     return card;
   });
+}
+
+
+// World rows require the stricter wire shape before any part is frozen.
+// Register that same traversal for general immutability checks as well.
+export const isRetainedWorldProof = (value:unknown) =>
+  !!value && typeof value === "object" && retainedProofs.has(value);
+
+export function freezePlainProof(value: unknown) {
+  if (value && typeof value === "object" && retainedProofs.has(value)) return;
+  const objects = new Set<object>(), active = new Set<object>();
+  const inspect = (item: unknown, depth: number): boolean => {
+    if (item === null || typeof item === "string" || typeof item === "boolean") return true;
+    if (typeof item === "number") return Number.isFinite(item);
+    if (typeof item !== "object" || depth > 64 || active.has(item)) return false;
+    if (objects.has(item)) return true;
+    const array = Array.isArray(item), prototype = Object.getPrototypeOf(item);
+    if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
+    const keys = Reflect.ownKeys(item);
+    active.add(item);
+    // Dense arrays enumerate their indices first and length last. Inspect
+    // descriptors individually so no second descriptor table is allocated.
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index]!;
+      if (typeof key !== "string" || key === "toJSON") return false;
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !("value" in descriptor)) return false;
+      if (array && index === keys.length - 1) {
+        if (key !== "length" || descriptor.value !== index) return false;
+      } else if (!descriptor.enumerable || (array && key !== String(index))) return false;
+      if (!inspect(descriptor.value, depth + 1)) return false;
+    }
+    active.delete(item);
+    objects.add(item);
+    return true;
+  };
+  // Inspect the entire row before changing any part of malformed input.
+  try {
+    if (!inspect(value,0)) return;
+    for (const object of objects) {
+      Object.freeze(object);
+      retainedProofs.add(object);
+    }
+  } catch { /* Malformed data still reaches its ordinary verifier. */ }
 }

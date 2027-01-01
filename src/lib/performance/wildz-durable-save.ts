@@ -4,7 +4,7 @@ import { worldProofBase, sharedWorldProofs, omitWorldProofs, restoreWorldProofs 
 import { inventoryChanges } from "./wildz-inventory-delta";
 import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
 import type { PlayState } from "../../features/play/game-state";
-import { isAdmittedWildsCard, retainAdmittedWildsInventory, verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
+import { isAdmittedWildsCard, isPinnedWildsInventory, retainAdmittedWildsInventory, verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
 import { wildzGameplayBackground } from "./wildz-gameplay-background";
 import { wildzInventoryPinsMatch, type WildzDurableSaveInput, type WildzDurableSaveMessage, type WildzDurableSaveReply } from "./wildz-durable-save-projection";
 
@@ -68,7 +68,7 @@ export function createWildzDurablePlayStateSaver(options: {
           if (reused && (!request.reuseBase || request.reuseBase!==reply.reusedInventoryVersion ||
               lastVersion!==request.reuseBase || reply.inventoryVersion!==request.id || reply.inventoryPins.length ||
               reply.includesInventory || reply.playState.inventory.length || !lastInventory ||
-              lastInventory.length!==incoming.length || !lastInventory.every((card,i)=>card===incoming[i])))
+              (lastInventory!==incoming && (lastInventory.length!==incoming.length || !lastInventory.every((card,i)=>card===incoming[i])))))
             throw Error("wildz_durable_save_reply_inventory_invalid");
           const exactInventory = reused || wildzInventoryPinsMatch(reply.inventoryPins, incoming);
           let inventory: PlayState["inventory"];
@@ -108,7 +108,7 @@ export function createWildzDurablePlayStateSaver(options: {
             lastFields = playerFieldBase(state);
             lastHistory = retainedHistory(history) ? history : Array.isArray(history) ? history.slice() : [];
             lastProofs = worldProofBase(request.held, reply.retainedProofs ?? []);
-            if (!reused) lastInventory = inventory.slice();
+            if (!reused) lastInventory = isPinnedWildsInventory(inventory) ? inventory : inventory.slice();
             lastScope = `${encodeURIComponent(request.input.session.keyId)}:${encodeURIComponent(request.input.session.actorId)}`; lastVersion = reply.inventoryVersion;
           } else resetInventory();
           request.resolve({ ...state, actionHistory:history, ownedWorldAdditions: world, inventory });
@@ -125,7 +125,8 @@ export function createWildzDurablePlayStateSaver(options: {
       const id = options.createId?.() ?? crypto.randomUUID();
       const inventory = input.playState.inventory, scope = `${encodeURIComponent(input.session.keyId)}:${encodeURIComponent(input.session.actorId)}`;
       const sameScope = lastScope === scope;
-      const reuseInventory = sameScope && lastInventory && inventory.length === lastInventory.length && inventory.every((card, index) => card === lastInventory![index]);
+      const reuseInventory = sameScope && lastInventory && (inventory===lastInventory ||
+        (inventory.length === lastInventory.length && inventory.every((card, index) => card === lastInventory![index])));
       const admitted = reuseInventory || inventory.every(isAdmittedWildsCard);
       const inventoryDelta = !reuseInventory && sameScope && lastInventory ? inventoryChanges(lastInventory, inventory) : undefined;
       return new Promise<PlayState>((resolve, reject) => {

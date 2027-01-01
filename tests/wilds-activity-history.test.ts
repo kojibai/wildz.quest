@@ -76,3 +76,21 @@ test("repeated travel carries only the last activity and never shares a modified
   assert.equal(history[8]!.detail,"step");
   assert.equal(history.at(-1)!.uPulse,9999);
 });
+
+test("a new journey keeps the completed prefix and ignores a superseded highest pulse",async()=>{
+  const {restoreActivityTail, sharedActivityCount, extendsActivityHistory}=await import("../src/features/play/wallet/wilds-activity-history");
+  const {wildsPlayerLedgerPulse}=await import("../src/features/play/wilds-play-state-source");
+  const row={kind:"activity" as const,id:"first",authority:"local" as const,uPulse:32,title:"Travel",detail:"step"};
+  const prior=normalizeWildsActivityHistory([row,{...row,id:"second",uPulse:17}]);
+  const trip=restoreActivityTail(prior,2,[{...row,id:"third",uPulse:81}]);
+  assert.ok(extendsActivityHistory(prior,trip));
+  assert.equal(wildsPlayerLedgerPulse({...initialPlayState,actionHistory:trip}),81);
+  const corrected=restoreActivityTail(trip,2,[{...trip[2]!,authority:"world",uPulse:95}]);
+  assert.equal(wildsPlayerLedgerPulse({...initialPlayState,actionHistory:corrected}),32);
+  assert.equal(sharedActivityCount(prior,corrected),2);
+  const change=restoreActivityTail(corrected,3,[{...row,uPulse:3}]);
+  assert.equal(sharedActivityCount(corrected,change),0);
+  assert.equal(wildsPlayerLedgerPulse({...initialPlayState,actionHistory:change}),17);
+  assert.equal(change.length,3);
+  assert.equal(extendsActivityHistory(corrected,change),false);
+});

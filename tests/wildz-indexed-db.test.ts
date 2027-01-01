@@ -423,3 +423,62 @@ test("row updates preserve unrelated creature and material bodies across coalesc
   });
   assert.equal(bodies().size,0);
 });
+
+test("motion snapshots require the exact committed row set and live values across tabs and rollback", async()=>{
+  const {normalizeWildsActivityHistory,appendWildsActivity}=await import("../src/features/play/wallet/wilds-activity-history");
+  const fake=createFakeIndexedDb(), open=()=>createWildzContinuityDatabase({factory:fake.factory,name:"snapshot-owner"});
+  const first=open(), other=open(), key="keeper";
+  const row={id:"a",kind:"activity" as const,title:"Travel",authority:"local" as const,uPulse:1,detail:"step"};
+  const actionHistory=normalizeWildsActivityHistory(Array.from({length:129},(_,i)=>({...row,id:String(i)})));
+  const inventory=Object.freeze(Array.from({length:150},(_,i)=>Object.freeze({id:i})));
+  const record={schema:"receiz.wildz.owner_state.v1",playState:{player:{x:0},inventory,actionHistory}};
+  const write=(db:typeof first,value:unknown)=>db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.put("ownerStates",value,key);
+    return tx.ownerSnapshot!(key);
+  });
+  const read=()=>first.transaction(["ownerStates"],"readwrite",async tx=>{
+    const value=await tx.ownerForSave!(key);
+    return {value,snapshot:tx.ownerSnapshot!(key)};
+  });
+  const original=await write(first,record);
+  assert.ok(original);
+  assert.equal((await read()).snapshot,original);
+  const next={...record,playState:{...record.playState,actionHistory:appendWildsActivity(actionHistory,row)}};
+  await assert.rejects(first.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.put("ownerStates",next,key);
+    throw Error("abort");
+  }),/abort/);
+  assert.equal((await read()).snapshot,original);
+  assert.deepEqual(await open().read("ownerStates",key),record);
+  const saved=await write(first,next);
+  assert.ok(saved && saved!==original);
+  assert.equal((await read()).snapshot,saved);
+  assert.deepEqual(await open().read("ownerStates",key),next);
+  const changed={...next,playState:{...next.playState,player:{x:11},inventory:inventory.slice().reverse()}};
+  await write(other,changed);
+  assert.deepEqual(await read(),{value:changed,snapshot:undefined});
+  assert.deepEqual(await open().read("ownerStates",key),changed);
+});
+
+test("combined cold reads require every key in order and recover exact bodies from partial or interleaved ranges",async t=>{
+  const original = globalThis.IDBKeyRange;
+  globalThis.IDBKeyRange = {bound:(a:string,b:string)=>({
+    includes:(key:IDBValidKey)=>typeof key==="string" && key>=a && key<=b
+  })} as unknown as typeof IDBKeyRange;
+  t.after(()=>{globalThis.IDBKeyRange=original;});
+  let calls=0;
+  const fake=createFakeIndexedDb(batch=>{
+    calls++;
+    if (calls===1) return batch.slice(1);
+    if (calls===2) return batch.reverse();
+    if (calls===3) return [{key:"other",value:{foreign:true}},...batch.slice(1)];
+    return batch;
+  });
+  const open=()=>createWildzContinuityDatabase({factory:fake.factory,name:"batch-reader"});
+  const record={schema:"receiz.wildz.owner_state.v1",playState:{
+    inventory:Array.from({length:270},(_,id)=>({id,evidence:"row"+id}))
+  }};
+  await open().transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",record,"one"));
+  assert.deepEqual(await open().read("ownerStates","one"),record);
+  assert.ok(calls>3);
+});

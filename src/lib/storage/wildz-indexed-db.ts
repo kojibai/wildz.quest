@@ -2,6 +2,8 @@ import { ownerStorage, type OwnerRowMemory } from "./wildz-owner-storage";
 export type WildzStoreName = "wrappingKeys" | "identities" | "ownerStates" | "meta" | "pendingRestores" | "artifacts";
 
 export interface WildzContinuityTransaction {
+  /** Process-local identity of the exact motion record just read or written. */
+  ownerSnapshot?(scope:string):object|undefined;
   ownerForSave?(scope:string):Promise<unknown>;
   get<T>(store: WildzStoreName, key: IDBValidKey): Promise<T | null>;
   getAll<T>(store: WildzStoreName): Promise<T[]>;
@@ -30,6 +32,9 @@ export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
 // Older writers cannot resolve split movement headers.
 const DATABASE_VERSION = 9;
 const OWNER_BODIES = "ownerBodies";
+type OwnerBodyStore = IDBObjectStore & {
+  getAllRecords?(options:{query:IDBKeyRange;count:number}):IDBRequest<{key:IDBValidKey;value:unknown}[]>;
+};
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];
 
@@ -209,11 +214,19 @@ export function createWildzContinuityDatabase(options: {
       const work = async () => {
       try {
         const raw = transactionPort(transaction);
-        const bodies = owner ? transaction.objectStore(OWNER_BODIES) : null;
+        const bodies = owner ? transaction.objectStore(OWNER_BODIES) as OwnerBodyStore : null;
         const split = bodies ? ownerStorage(raw,{
           read: id => requestResult(bodies.get(id)),
           readGroup: typeof IDBKeyRange==="undefined" || typeof bodies.getAllKeys!=="function" ? undefined : async ids=>{
             const range = IDBKeyRange.bound(ids[0]!,ids.at(-1)!);
+            // Read the key together with its body when supported. A partial
+            // or interleaved range must resolve the requested keys individually.
+            if (typeof bodies.getAllRecords==="function") {
+              const records=await requestResult(bodies.getAllRecords({query:range,count:ids.length}));
+              if (records.length===ids.length && records.every((row,i)=>row.key===ids[i]))
+                return records.map(row=>row.value);
+              return Promise.all(ids.map(id=>requestResult(bodies.get(id))));
+            }
             const [keys,values] = await Promise.all([
               requestResult(bodies.getAllKeys(range,ids.length)),
               requestResult(bodies.getAll(range,ids.length))

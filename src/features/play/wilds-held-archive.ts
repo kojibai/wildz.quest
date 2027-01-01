@@ -1,5 +1,5 @@
 import type { PlayState } from "./game-state";
-import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "./immutable-proof-data";
+import { isDeeplyFrozenPlainProofData, isRetainedWorldProof, pinPlainProofData } from "./immutable-proof-data";
 
 export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
   "constructionMaterialContributions", "constructionWorkContributions", "materialLots", "creations", "creationEvents",
@@ -16,6 +16,18 @@ function exact(held:unknown, incoming:unknown, depth=0):boolean {
   if (Object.is(held,incoming)) return true;
   if (depth>64 || !held || !incoming || typeof held!=="object" || typeof incoming!=="object"
     || Object.getPrototypeOf(held)!==Object.getPrototypeOf(incoming)) return false;
+  // The wire reader inspected every descriptor on both frozen trees.
+  // Dense arrays and enumerable string properties are their only fields.
+  if (isRetainedWorldProof(held) && isRetainedWorldProof(incoming)) {
+    const keys=Object.keys(held), other=Object.keys(incoming);
+    if (keys.length!==other.length) return false;
+    for (let i=0;i<keys.length;i++) {
+      const key=keys[i]!;
+      if (other[i]!==key || !exact((held as Record<string,unknown>)[key],
+          (incoming as Record<string,unknown>)[key],depth+1)) return false;
+    }
+    return true;
+  }
   const keys=Reflect.ownKeys(held), other=Reflect.ownKeys(incoming);
   if (keys.length!==other.length) return false;
   for(let i=0;i<keys.length;i++){

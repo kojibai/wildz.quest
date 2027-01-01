@@ -498,6 +498,11 @@ export async function loadWildzRestoredPlayState(input: {
   return (await loadWildzRestoredOwnerState(input))?.playState ?? null;
 }
 
+// Only this writer marks successful normalized writes. The identity lives
+// in memory for a single committed generation and never crosses a worker,
+// tab or reopen. No history, card or caller-owned state is retained here.
+const normalizedWrites = new WeakSet<object>();
+
 export async function saveWildzRestoredPlayState(input: {
   database: WildzContinuityDatabase;
   session: WildzIdentitySession;
@@ -512,10 +517,18 @@ export async function saveWildzRestoredPlayState(input: {
     // the exact same owner and ordered pins. A concurrent change still goes
     // through storedOwnerState's normal validation and ledger comparison.
     const previous = await (tx.ownerForSave ? tx.ownerForSave(scope) : tx.get<unknown>("ownerStates",scope));
-    const current = storedOwnerState(previous, input.session, committedInventory ?? input.playState.inventory,archive);
+    const prior = previous as StoredWildzOwnerState | null;
+    const snapshot = tx.ownerSnapshot?.(scope);
+    const held = snapshot && normalizedWrites.has(snapshot) && prior?.keyId === input.session.keyId
+      && prior.actorId === input.session.actorId && prior.schema === OWNER_STATE_SCHEMA;
+    // Reuse the prior projection only to compare the ledger, merge the
+    // atlas and carry continuity. A winning predecessor must still pass
+    // through the owner reader before any of its cards can be returned.
+    const reuse = held && !hasLaterWildsPlayerLedger(prior.playState,input.playState);
+    const current = reuse ? prior : storedOwnerState(previous, input.session, committedInventory ?? input.playState.inventory,archive);
     const atlas = normalizeWildsExplorationAtlas(input.playState.explorationAtlas, input.playState.player);
     const incoming = atlas === input.playState.explorationAtlas ? input.playState : { ...input.playState, explorationAtlas: atlas };
-    if (current && hasLaterWildsPlayerLedger(current.playState, incoming)) {
+    if (!reuse && current && hasLaterWildsPlayerLedger(current.playState, incoming)) {
       const playState = retainWildsExploration(current.playState, incoming);
       if (playState !== current.playState) await tx.put("ownerStates", { ...current, playState }, scope);
       return playState;
@@ -540,6 +553,8 @@ export async function saveWildzRestoredPlayState(input: {
         await tx.put("meta", retained, sourceKey);
     }
     await tx.put("ownerStates", stored, scope);
+    const written = tx.ownerSnapshot?.(scope);
+    if (written) normalizedWrites.add(written);
     return stored.playState;
   });
   await Promise.all([

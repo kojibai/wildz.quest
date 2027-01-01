@@ -1,4 +1,5 @@
-import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+import { canonicalPortableCardJson, canonicalEventWithReceipt, sha256PortableBasis } from "./portable-card";
+import { isRetainedWorldProof } from "./immutable-proof-data";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 
 export const WILDS_WORLD_ID = "wilds:global:v3" as const;
@@ -190,8 +191,14 @@ function jsonValueValid(value: unknown, seen = new Set<object>()): boolean {
   if (value && typeof value === "object") {
     if (seen.has(value)) return false;
     seen.add(value);
-    return Object.getPrototypeOf(value) === Object.prototype
-      && Object.entries(value as Record<string, unknown>).every(([key, child]) => key.length > 0 && jsonValueValid(child, seen));
+    if (Object.getPrototypeOf(value) !== Object.prototype) return false;
+    if (isRetainedWorldProof(value)) {
+      for (const key of Object.keys(value)) {
+        if (!key || !jsonValueValid((value as Record<string,unknown>)[key],seen)) return false;
+      }
+      return true;
+    }
+    return Object.entries(value as Record<string, unknown>).every(([key, child]) => key.length > 0 && jsonValueValid(child, seen));
   }
   return false;
 }
@@ -225,16 +232,26 @@ function legacyEventBasis<T>(input: WildsWorldEventInput<T>) {
 }
 
 export function createWildsWorldEvent<T>(input: WildsWorldEventInput<T>): WildsWorldEvent<T> {
+  return buildWorldEvent(input);
+}
+
+// Construction needs both the event digest and its receipt's payload digest.
+// The portable encoder emits both from the same v4 basis.
+function buildWorldEvent<T>(input: WildsWorldEventInput<T>, receipt?: { payload?:string }): WildsWorldEvent<T> {
   validateInput(input);
-  const digestHex = sha256PortableBasis(canonicalPortableCardJson(eventBasis(input))).slice("sha256:".length);
+  const basis = eventBasis(input);
+  const text = receipt ? canonicalEventWithReceipt(basis,receipt) : canonicalPortableCardJson(basis);
+  const digestHex = sha256PortableBasis(text).slice("sha256:".length);
   return {
-    ...eventBasis(input),
+    ...basis,
     eventId: `wve:${digestHex}`,
     digest: `sha256:${digestHex}`
   };
 }
 
-export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous?: CompatibleWildsWorldEvent | null) {
+export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous?: CompatibleWildsWorldEvent | null,
+  onReceiptDigest?: (digest:string)=>void) {
+  const receipt: {payload?:string} | undefined = onReceiptDigest ? {} : undefined;
   const errors: string[] = [];
   try {
     const input = {
@@ -253,7 +270,7 @@ export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous
       if (event.schema !== "receiz.wilds_world_event.v3" || event.worldId !== WILDS_WORLD_ID) errors.push("wilds_world_schema_invalid");
       if (event.eventId !== `wve:${digestHex}` || event.digest !== `sha256:${digestHex}`) errors.push("wilds_world_digest_invalid");
     } else if (event.schema === "receiz.wilds_world_event.v4") {
-      const rebuilt = createWildsWorldEvent({ ...input, uPulse: event.uPulse });
+      const rebuilt = buildWorldEvent({ ...input, uPulse: event.uPulse },receipt);
       if (event.schema !== rebuilt.schema || event.worldId !== rebuilt.worldId) errors.push("wilds_world_schema_invalid");
       if (event.uPulse !== rebuilt.uPulse
         || event.sequence !== event.kaiKlok
@@ -274,6 +291,7 @@ export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous
         || compareWildsWorldEvents(previous, event) >= 0) errors.push("wilds_world_previous_event_invalid");
     }
   }
+  if (!errors.length && receipt?.payload !== undefined) onReceiptDigest?.(sha256PortableBasis(receipt.payload));
   return { ok: errors.length === 0, errors: [...new Set(errors)] };
 }
 

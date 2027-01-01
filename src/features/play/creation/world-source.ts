@@ -167,7 +167,9 @@ export function creationWorldEventMatches(source: WildsCreationSourceRecord, eve
 }
 function checkCreationWorldEvent(source: WildsCreationSourceRecord, event: WildsWorldEvent): boolean {
   if(source.actions?.length){const action=source.actions.at(-1)!.record;return Boolean(event&&verifyWildsWorldEvent(event).ok&&event.kind==='creation.acted'&&event.actorId===action.actorId&&event.causeId===action.command.commandId&&constructionProofDigest((event.payload as {records?:Record<string,unknown>}).records?.[source.instance.instanceId])===constructionProofDigest(source));}
-  if (!event || !verifyWildsWorldEvent(event).ok || event.kind !== (source.command.type === 'creation.construct' ? 'creation.constructed' : 'creation.evolved') || event.actorId !== source.instance.ownerId || event.causeId !== source.command.commandId || event.uPulse !== source.kaiUPulse) return false;
+  const receipt = !eventPayloadDigests.has(event) && isDeeplyFrozenPlainProofData(event)
+    ? (digest:string) => { eventPayloadDigests.set(event,digest); } : undefined;
+  if (!verifyWildsWorldEvent(event,undefined,receipt).ok || event.kind !== (source.command.type === 'creation.construct' ? 'creation.constructed' : 'creation.evolved') || event.actorId !== source.instance.ownerId || event.causeId !== source.command.commandId || event.uPulse !== source.kaiUPulse) return false;
   const payload = event.payload as { record?: unknown; commandDigest?: unknown; constitutionalCommand?: { digest?: unknown; type?: unknown } };
   // The event and command have both passed their own validators. Compare
   // the complete record directly before encoding two copies of its crew.

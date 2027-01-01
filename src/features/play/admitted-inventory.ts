@@ -16,6 +16,18 @@ type AdmittedInventoryRecord = Readonly<{
 
 const admittedCards = new WeakSet<PortableCardAsset>();
 const admittedInventories = new WeakSet<readonly PortableCardAsset[]>();
+// Only exact, dense, deeply immutable sequences can omit future scans.
+// Mutable arrays are still inspected on each dispatch, even if previously admitted.
+const pinnedInventories = new WeakSet<readonly PortableCardAsset[]>();
+export function isPinnedWildsInventory(inventory: readonly PortableCardAsset[]) {
+  if (pinnedInventories.has(inventory)) return true;
+  if (!Object.isFrozen(inventory) || !admittedInventories.has(inventory) || !isDeeplyFrozenPlainProofData(inventory)) return false;
+  for (let i=0;i<inventory.length;i++) {
+    if (!Object.hasOwn(inventory,i) || !admittedCards.has(inventory[i]!)) return false;
+  }
+  pinnedInventories.add(inventory);
+  return true;
+}
 const admittedHandles = new WeakMap<object, AdmittedInventoryRecord>();
 let verifierCalls = 0;
 let checkpointRestores = 0;
@@ -45,7 +57,7 @@ export function verifyAndAdmitWildsCard(asset: PortableCardAsset) {
 
 /** Carries admission across a new array only when every exact card object is already admitted. */
 export function retainAdmittedWildsInventory(inventory: PortableCardAsset[]) {
-  if (inventory.every((asset) => admittedCards.has(asset))) admittedInventories.add(inventory);
+  if (isPinnedWildsInventory(inventory) || inventory.every((asset) => admittedCards.has(asset))) admittedInventories.add(inventory);
   return inventory;
 }
 
@@ -64,7 +76,7 @@ export function createAdmittedWildsInventory(
   inventory: PortableCardAsset[],
   actorId: string
 ): AdmittedWildsInventory | null {
-  if (!actorId.trim() || !admittedInventories.has(inventory) || !inventory.every((asset) => admittedCards.has(asset))) return null;
+  if (!actorId.trim() || !admittedInventories.has(inventory) || (!isPinnedWildsInventory(inventory) && !inventory.every((asset) => admittedCards.has(asset)))) return null;
   const handle = Object.freeze({}) as AdmittedWildsInventory;
   admittedHandles.set(handle, Object.freeze({ actorId, inventory }));
   return handle;

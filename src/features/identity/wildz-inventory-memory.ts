@@ -5,7 +5,7 @@ import {
 import { isLivingCardAsset } from "../play/living-card-types";
 import { verifyCreatureHistoryCooperatively, resumeCreatureHistoryVerification } from "../play/creature-history";
 import type { CreatureHistoryChain } from "../play/creature-history-types";
-import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
+import { admitLocallySealedWildsInventory, isAdmittedWildsCard, isPinnedWildsInventory } from "../play/admitted-inventory";
 import { pinPlainProofData, isDeeplyFrozenPlainProofData, takeOpeningCardText } from "../play/immutable-proof-data";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
@@ -156,7 +156,7 @@ export async function authenticatedInventoryHistories(memory: Memory, inventory:
 // One previous successful write per kind and database. References are weak
 // so retiring a crew or changing owner cannot pin an entire Vault in memory.
 // This only elides identical writes. It never issues an admission or a key.
-type LastWrite = { cards: WeakRef<PortableCardAsset>[]; memory: Memory };
+type LastWrite = { roster?: WeakRef<readonly PortableCardAsset[]>; cards: WeakRef<PortableCardAsset>[]; memory: Memory };
 const writes = new WeakMap<WildzContinuityDatabase, Map<string, LastWrite>>();
 
 function sameCoordinates(left: readonly string[], right: readonly string[]) {
@@ -179,11 +179,12 @@ export async function retainWildzInventoryMemory(database: WildzContinuityDataba
   const kind = options?.kind ?? "inventory";
   const last = writes.get(database)?.get(kind);
   const key = wildzInventoryMemoryKey(owner,kind);
-  const cards = [...inventory];
+  const cards = isPinnedWildsInventory(inventory) ? inventory : [...inventory];
   const custody = options && {kind:options.kind,coordinates:[...options.coordinates]};
   if (last && last.memory.keyId === owner.keyId && last.memory.actorId === owner.actorId &&
       (!custody || sameCoordinates(last.memory.coordinates,custody.coordinates)) &&
-      last.cards.length === cards.length && last.cards.every((ref,i) => ref.deref() === cards[i] && isAdmittedWildsCard(cards[i]!))) {
+      (last.roster?.deref() === cards || (last.cards.length === cards.length &&
+        last.cards.every((ref,i) => ref.deref() === cards[i] && isAdmittedWildsCard(cards[i]!))))) {
     // A different tab, restore or storage eviction can change the saved head.
     const current = await database.read<Memory>("meta",key);
     if (sameStoredMemory(current,last.memory)) return;
@@ -231,7 +232,7 @@ export async function retainWildzCarriedCards(database: WildzContinuityDatabase,
 function rememberWrite(database: WildzContinuityDatabase, memory: Memory, cards: readonly PortableCardAsset[]) {
   if (typeof WeakRef === "undefined") return;
   const byKind = writes.get(database) ?? new Map<string, LastWrite>();
-  byKind.set(memory.kind, {memory, cards:cards.map(card => new WeakRef(card))});
+  byKind.set(memory.kind, {memory, roster:isPinnedWildsInventory(cards) ? new WeakRef(cards) : undefined, cards:cards.map(card => new WeakRef(card))});
   writes.set(database, byKind);
 }
 

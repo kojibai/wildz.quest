@@ -48,7 +48,9 @@ class FakeRequest<T> extends EventTarget {
   }
 }
 
+type RecordBatch = {key:IDBValidKey;value:unknown}[];
 class FakeIndexedDbController {
+  records?: (batch:RecordBatch)=>RecordBatch;
   readonly stores = new Map<string, StoreMap>();
   abortedTransactions = 0;
   completedTransactions = 0;
@@ -130,7 +132,14 @@ class FakeTransaction extends EventTarget {
     if (!this.selectedStores.has(name)) throw new DOMException("fake_store_not_in_transaction", "NotFoundError");
     const values = this.working.get(name);
     if (!values) throw new DOMException("fake_store_missing", "NotFoundError");
-    return new FakeObjectStore(this, values) as unknown as IDBObjectStore;
+    const store=new FakeObjectStore(this,values);
+    const records=this.controller.records;
+    if (records) Object.assign(store,{
+      getAllRecords:({query,count}:{query:IDBKeyRange;count:number})=>this.request(()=>
+        records([...values.keys()].filter(key=>query.includes(key)).sort().slice(0,count)
+          .map(key=>({key:clone(key),value:clone(values.get(key))}))))
+    });
+    return store as unknown as IDBObjectStore;
   }
 
   abort() {
@@ -297,8 +306,9 @@ export type FakeIndexedDb = {
   storeNames(): string[];
 };
 
-export function createFakeIndexedDb(): FakeIndexedDb {
+export function createFakeIndexedDb(records?: (batch:RecordBatch)=>RecordBatch): FakeIndexedDb {
   const controller = new FakeIndexedDbController();
+  controller.records=records;
   const database = new FakeDatabase(controller);
   const factory = {
     open() {

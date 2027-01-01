@@ -1,5 +1,5 @@
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
-import { retainedHistory } from "./wallet/wilds-activity-history";
+import { activityPrefixKey } from "./wallet/wilds-activity-history";
 import type { PlayState } from "./game-state";
 import { idleEncounterState } from "./encounter-state";
 import { trailCard } from "./trail-card-index";
@@ -40,19 +40,26 @@ export function retainWildsLocalPosition(incoming: PlayState, current: PlayState
     player: current.player, siteSpace: current.siteSpace, partyTravelRevision: current.partyTravelRevision };
 }
 
-const ledgerPulses = new WeakMap<PlayState["actionHistory"], number>();
+const ledgerPulses = new WeakMap<object, number>();
+function localPulse(entry:PlayState["actionHistory"][number]) {
+  return entry.authority === "local" && Number.isSafeInteger(entry.uPulse) ? entry.uPulse : -1;
+}
 
 /** Only player actions advance the player ledger; world observations and export
  * timestamps cannot authorize replacing local gameplay. */
 export function wildsPlayerLedgerPulse(state: PlayState): number {
   const history = state.actionHistory;
-  const held = ledgerPulses.get(history);
-  if (held !== undefined) return held;
-  const latest = (history ?? []).reduce((pulse, entry) =>
-    entry.authority === "local" && Number.isSafeInteger(entry.uPulse)
-      ? Math.max(pulse, entry.uPulse) : pulse, -1);
-  if (retainedHistory(history)) ledgerPulses.set(history,latest);
-  return latest;
+  // The latest entry may be replaced by a smaller pulse or a world event.
+  // Only share the maximum of the immutable completed entries.
+  if (!history?.length) return -1;
+  const prefix = activityPrefixKey(history);
+  let latest = prefix && ledgerPulses.get(prefix);
+  if (latest === undefined) {
+    latest = -1;
+    for (let i=0;i<history.length-1;i++) latest=Math.max(latest,localPulse(history[i]!));
+    if (prefix) ledgerPulses.set(prefix,latest);
+  }
+  return Math.max(latest,localPulse(history[history.length-1]!));
 }
 
 export function hasLaterWildsPlayerLedger(incoming: PlayState, local: PlayState): boolean {

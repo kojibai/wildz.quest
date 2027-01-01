@@ -215,7 +215,14 @@ export function canonicalHistoryParts(value: unknown, key = "") {
   return historyParts(value, key, comparePortableFields);
 }
 
-function* historyParts(value: unknown, key: string, compare: typeof comparePortableFields): Generator<string> {
+// Capture the exact payload bytes emitted by the same portable encoder for
+// the construction receipt. Neither the sorted tree nor the bytes escape
+// the current verification.
+export function canonicalEventWithReceipt(value:object, receipt:{payload?:string}) {
+  return [...historyParts(value,"",comparePortableFields,receipt)].join("");
+}
+
+function* historyParts(value: unknown, key: string, compare: typeof comparePortableFields, receipt?:{payload?:string}): Generator<string> {
   if (Array.isArray(value)) {
     yield "[";
     if (key === "turns" || key === "observedTurns") {
@@ -238,7 +245,11 @@ function* historyParts(value: unknown, key: string, compare: typeof comparePorta
       if (child === undefined || typeof child === "function" || typeof child === "symbol") continue;
       yield comma + JSON.stringify(field) + ":";
       if (historyBranches.has(field)) yield* historyParts(child,field,compare);
-      else yield JSON.stringify(canonicalValue(child,true,compare));
+      else {
+        const encoded = JSON.stringify(canonicalValue(child,true,compare));
+        if (receipt && field==="payload") receipt.payload=encoded;
+        yield encoded;
+      }
       comma = ",";
     }
     yield "}";

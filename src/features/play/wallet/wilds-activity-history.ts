@@ -17,6 +17,13 @@ export type WildsActivityEntry = Readonly<{
 // Only arrays created here share a prefix. The opaque key holds no player
 // data and never points back at a previous array or a superseded movement.
 const normalizedHistories = new WeakMap<object,object>();
+// A new tail can carry the complete previous list. Keep no strong chain of
+// superseded arrays. Replacing the tail keeps the same completed prefix.
+const appendedTo = new WeakMap<object,WeakRef<object>>();
+export function extendsActivityHistory(previous:object, next:object) {
+  const prefix = activityPrefixKey(next);
+  return !!prefix && appendedTo.get(prefix)?.deref() === previous;
+}
 export function activityPrefixKey(history: object) {
   return normalizedHistories.get(history);
 }
@@ -65,7 +72,9 @@ export function appendWildsActivity(history: readonly WildsActivityEntry[] | und
   const result = [...history];
   result[at < 0 ? result.length : at] = row;
   if (!retainedActivity(row)) return result;
-  return retainHistory(result, at >= 0 && at === history.length - 1 ? activityPrefixKey(history) : undefined);
+  const prefix = at >= 0 && at === history.length - 1 ? activityPrefixKey(history)! : {};
+  if (at < 0 && typeof WeakRef !== "undefined") appendedTo.set(prefix,new WeakRef(history));
+  return retainHistory(result,prefix);
 }
 
 // O(1) for repeated saves and coalesced travel, exact reference comparison
@@ -75,6 +84,7 @@ export function sharedActivityCount(previous: WildsActivityEntry[], next: WildsA
   if (prefix && prefix === activityPrefixKey(next)) {
     return previous === next ? previous.length : Math.max(0,previous.length - 1);
   }
+  if (extendsActivityHistory(previous,next)) return previous.length;
   let i = 0;
   while (i < next.length && i < previous.length && previous[i] === next[i] && retainedActivity(next[i]!)) i++;
   return i;
@@ -83,8 +93,8 @@ export function sharedActivityCount(previous: WildsActivityEntry[], next: WildsA
 // Both workers validate the owner and base version before calling this.
 export function restoreActivityTail(previous: WildsActivityEntry[], count: number, tail: WildsActivityEntry[]) {
   if (count === previous.length && tail.length === 0) return previous;
-  if (count === previous.length - 1 && tail.length === 1 && retainedHistory(previous)
-      && tail[0]?.id === previous[count]!.id) {
+  if (tail.length === 1 && retainedHistory(previous) && (count === previous.length
+      || (count === previous.length - 1 && count >= 0 && tail[0]?.id === previous[count]!.id))) {
     const row = normalizeWildsActivityHistory(tail)[0];
     if (row) return appendWildsActivity(previous,row);
   }

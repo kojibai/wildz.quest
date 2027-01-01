@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { canonicalPortableCardJson, sha256PortableBasis } from "../src/features/play/portable-card";
 import { describe, it } from "node:test";
 import {
   compareWildsWorldEvents,
@@ -67,6 +68,19 @@ describe("Wilds world event", () => {
     assert.match(first.digest, /^sha256:[a-f0-9]{64}$/);
     assert.equal(replay.eventId, first.eventId);
     assert.deepEqual(verifyWildsWorldEvent(first), { ok: true, errors: [] });
+  });
+
+  it("emits the original canonical receipt bytes only for a valid event", () => {
+    for (const payload of [null, 0, "雪", [false, 1], JSON.parse('{"10":0,"1":2,"__proto__":{},"crew":{"z":[],"a":true}}')]) {
+      const event = createWildsWorldEvent({...firstInput,kind:"creation.constructed",payload});
+      const digests:string[]=[];
+      const capture=(digest:string)=>digests.push(digest);
+      assert.ok(verifyWildsWorldEvent(event,undefined,capture).ok);
+      assert.deepEqual(digests,[sha256PortableBasis(canonicalPortableCardJson(payload))]);
+      assert.equal(verifyWildsWorldEvent({...event,payload:{changed:true}},undefined,capture).ok,false);
+      assert.equal(verifyWildsWorldEvent({...event,previousEventId:"bad"},null,capture).ok,false);
+      assert.equal(digests.length,1);
+    }
   });
 
   it("roots authoritative ordering in Kai uPulse rather than descriptive occurredAt", () => {
