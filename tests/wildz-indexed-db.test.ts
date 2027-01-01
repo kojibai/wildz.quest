@@ -334,3 +334,51 @@ test("movement keeps archived directories stable and a concurrent edit replaces 
   });
   assert.deepEqual(keys(),[]);
 });
+
+test("movement writes only the live journal entry and exact scalar changes across reorder, rollback and a cold reader", async () => {
+  const fake=createFakeIndexedDb();
+  const open=()=>createWildzContinuityDatabase({factory:fake.factory,name:"motion-owner"});
+  const db=open(), key="keeper";
+  const history=Array.from({length:7929},(_,i)=>Object.freeze({id:String(i),detail:"x".repeat(210)}));
+  const inventory=Array.from({length:110},(_,i)=>Object.freeze({id:i}));
+  const first={schema:"receiz.wildz.owner_state.v1",updatedAt:"start",playState:{
+    inventory,actionHistory:history,journeyJournal:{events:["entry"]},player:{x:0},playerBreaths:{day:7,energy:3},energy:3
+  }};
+  const put=(record:unknown)=>db.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",record,key));
+  const bodies=()=>new Set(fake.dump("ownerBodies").map(([k])=>k));
+  await put(first);
+  const base=bodies();
+  let saved=first, written=0;
+  for(let i=1;i<=12;i++) {
+    const next={...first,updatedAt:String(i),playState:{
+      inventory,actionHistory:[...history,Object.freeze({id:"trip",detail:String(i)})],
+      player:{x:i},playerBreaths:{day:7,energy:3-i/10},energy:3-i/10,journeyJournal:first.playState.journeyJournal
+    }};
+    const old=bodies();
+    await db.transaction(["ownerStates"],"readwrite",async tx=>{
+      assert.deepEqual(await tx.ownerForSave!(key),saved);
+      await tx.put("ownerStates",next,key);
+    });
+    const changes=fake.dump("ownerBodies").filter(([k])=>!old.has(k));
+    assert.equal(changes.length,1);
+    written+=JSON.stringify(fake.dump("ownerStates")).length+JSON.stringify(changes).length;
+    saved=next;
+  }
+  assert.ok(written<20000);
+  assert.equal(bodies().size,base.size+1);
+  assert.equal(JSON.stringify(await open().read("ownerStates",key)),JSON.stringify(saved));
+  const edit={...saved,playState:{...saved.playState,playerBreaths:undefined,extra:null,
+    actionHistory:saved.playState.actionHistory.slice(0,7681)}};
+  await assert.rejects(db.transaction(["ownerStates"],"readwrite",async tx=>{
+    await tx.put("ownerStates",edit,key);
+    throw Error("rollback");
+  }),/rollback/);
+  assert.deepEqual(await open().read("ownerStates",key),saved);
+  await open().transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",edit,key));
+  await db.transaction(["ownerStates"],"readwrite",async tx=>{
+    assert.deepEqual(await tx.ownerForSave!(key),edit);
+    assert.deepEqual(await tx.getAll("ownerStates"),[edit]);
+    await tx.delete("ownerStates",key);
+  });
+  assert.equal(bodies().size,0);
+});
