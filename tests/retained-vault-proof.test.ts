@@ -330,3 +330,28 @@ test("signed login crosses 64 and 96 MiB offline without a whole-player copy or 
   assert.equal(admittedInventoryDiagnostics().verifierCalls,calls);
   assert.equal(wildsCardVerificationDiagnostics().executions,proofs);
 });
+
+test("cooperative import consumes the exact roster once in signed order and refuses substituted cards", async () => {
+  const { verifyWildsPlayerVaultSteps } = await import("../src/features/play/wilds-player-vault");
+  const { prepareWildzPlayerPlayState } = await import("../src/features/identity/wildz-restore");
+  const { wildsCardVerificationDiagnostics } = await import("../src/features/play/portable-card");
+  const player = createWildsPlayerVault(inputFor([card("signed-A"),card("signed-B")]));
+  const roster = player.playState.inventory;
+  const prepare = () => {
+    const steps = verifyWildsPlayerVaultSteps(player, { admitImportedCards: true, cooperative: true });
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    assert.ok(step.value.ok);
+  };
+  prepare();
+  const before = wildsCardVerificationDiagnostics();
+  const accepted = prepareWildzPlayerPlayState(player, [...roster].reverse());
+  assert.deepEqual(wildsCardVerificationDiagnostics(), before);
+  assert.deepEqual(accepted.inventory, roster);
+  prepare();
+  assert.throws(() => prepareWildzPlayerPlayState(player, [roster[0]!,roster[0]!]), /binding_invalid/);
+  prepare();
+  const edited = structuredClone(roster);
+  edited[1]!.manifest.name += " changed";
+  assert.throws(() => prepareWildzPlayerPlayState(player, edited), /binding_invalid/);
+});

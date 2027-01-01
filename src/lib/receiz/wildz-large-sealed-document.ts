@@ -2,7 +2,7 @@ import { wildzDocumentDigest } from "./wildz-document-digest";
 import type { verifyReceizOfflineSealedFile } from "@receiz/sdk/offline";
 import {
   isSegmentedWildzVault,
-  inspectWildzPngProof,
+  prepareWildzPngBasis,
   extractWildzSealedPngBasis,
   isWildzPng,
 } from "./wildz-png-envelope";
@@ -54,15 +54,15 @@ export async function openPackedWildzPng(input: { bytes: Uint8Array; filename: s
   const bytes = owned && input.bytes.buffer instanceof ArrayBuffer ? input.bytes : new Uint8Array(input.bytes);
   if (bytes.length > 64 * 1024 * 1024 && !isSegmentedWildzVault(bytes))
     throw new Error("wildz_restore_artifact_too_large");
-  if (inspectWildzPngProof(bytes).end !== bytes.length) throw Error("wildz_card_payload_unbound_trailer");
-  const opened = await openPng(bytes, input.filename);
+  const extract = prepareWildzPngBasis(bytes);
+  const opened = await openPng(bytes, input.filename, undefined, extract);
   const sealedArtifactSha256 = await wildzDocumentDigest(bytes);
   const snapshot = { bytes: await packOriginal(bytes as Uint8Array<ArrayBuffer>), originalSize: bytes.length };
   importScratch.add(opened.payloadBytes);
   return { ...opened, sealedArtifactSha256, snapshot };
 }
 
-async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typeof verifyReceizOfflineSealedFile) {
+async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typeof verifyReceizOfflineSealedFile, extract?: () => Uint8Array) {
   const verifier = verify ?? (await import("@receiz/sdk/offline")).verifyReceizOfflineSealedFile;
   // The shared source verifier can transfer its exact, already hashed
   // plain PNG basis. Published v132 readers ignore the optional handoff.
@@ -91,7 +91,7 @@ async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typ
   if (handedOff) {
     return { payloadBytes: handedOff, payloadFilename: name ?? "wildz.png", payloadMimeType: "image/png", payloadSha256 };
   }
-  const payloadBytes = extractWildzSealedPngBasis(bytes);
+  const payloadBytes = extract ? extract() : extractWildzSealedPngBasis(bytes);
   if ((await wildzDocumentDigest(payloadBytes)) !== payloadSha256) throw new Error("wildz_restore_binding_invalid");
   return { payloadBytes, payloadFilename: name ?? "wildz.png", payloadMimeType: "image/png", payloadSha256 };
 }

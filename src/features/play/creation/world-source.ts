@@ -130,8 +130,19 @@ function creationPayloadDigest(event: WildsWorldEvent) {
 }
 
 export function projectWildsCreationPersistence(input: CreationPersistenceInput, ownerId?: string): WildsCreationPersistence {
+  const steps = projectWildsCreationPersistenceSteps(input, ownerId);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
+}
+
+// The private restore can pause between complete creations. Each record
+// still checks its worker cards, material custody and carried events.
+export function* projectWildsCreationPersistenceSteps(input: CreationPersistenceInput, ownerId?: string): Generator<void, WildsCreationPersistence> {
+  let actionEvents: Map<string, WildsWorldEvent> | undefined;
   const creations: WildsCreationPersistence['creations'] = {}, creationEvents: WildsCreationPersistence['creationEvents'] = {}, constructionCommandReceipts: WildsCreationPersistence['constructionCommandReceipts'] = {};
   for (const [id, source] of Object.entries(input.creations ?? {})) {
+    yield;
     try {
       if (source.instance.instanceId !== id || ownerId && source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId)) continue;
       validateWorldCreationSource(source);
@@ -144,7 +155,22 @@ export function projectWildsCreationPersistence(input: CreationPersistenceInput,
       })) continue;
       if(source.actions?.some((action,index)=>{const event=input.creationEvents?.[source.actions?.[index+1]?.priorEventId??id];return !event||event.kind!=='creation.acted'||event.actorId!==action.record.actorId||constructionProofDigest((event.payload as {record:WildsCreationActionRecord}).record)!==constructionProofDigest(action.record);}))continue;
       creations[id] = source; creationEvents[id] = input.creationEvents?.[id]??events.at(-1)!;
-      for(const action of source.actions??[]){const event=Object.values(input.creationEvents??{}).find(event=>event.causeId===action.record.command.commandId&&event.kind==='creation.acted');if(event){creationEvents[event.eventId]=event;constructionCommandReceipts[event.causeId]={commandDigest:constructionProofDigest(action.record.command),eventPayloadDigest:creationPayloadDigest(event),actorId:event.actorId,kind:event.kind};}}
+      for (const action of source.actions ?? []) {
+        // Match the original first event for each command without scanning
+        // every event again for every action.
+        if (!actionEvents) {
+          actionEvents = new Map();
+          for (const event of Object.values(input.creationEvents ?? {})) {
+            if (event?.kind === "creation.acted" && !actionEvents.has(event.causeId)) actionEvents.set(event.causeId, event);
+          }
+        }
+        const event = actionEvents.get(action.record.command.commandId);
+        if (event) {
+          creationEvents[event.eventId] = event;
+          constructionCommandReceipts[event.causeId] = {commandDigest:constructionProofDigest(action.record.command),
+            eventPayloadDigest:creationPayloadDigest(event),actorId:event.actorId,kind:event.kind};
+        }
+      }
       for (const [index, record] of records.entries()) { const event = events[index]!; creationEvents[event.eventId] = event; constructionCommandReceipts[record.command.commandId] = { commandDigest: record.commandDigest, eventPayloadDigest: creationPayloadDigest(event), actorId: event.actorId, kind: event.kind }; }
     } catch { /* Unsupported/altered fragments cannot become active owned source. */ }
   }

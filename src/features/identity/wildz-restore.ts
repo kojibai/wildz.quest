@@ -2,7 +2,7 @@ import { retainWildzOriginal } from "../../lib/receiz/wildz-sealed-document-stor
 import { pinReceivedQuarantine, reuseArchive, type HeldArchive } from "../play/wilds-held-archive";
 import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-immutability";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
-import { createAdmittedWildsInventory } from "../play/admitted-inventory";
+import { createAdmittedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
 import { prepareWildsIncomingInventory } from "../play/wilds-incoming-inventory";
 import { retainWildzRestoredMemory, restoreWildzCarriedCards, retainWildzCarriedCards, wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
 import { projectWildzContinuityExplorer } from "../play/wildz-explorer-proof";
@@ -275,6 +275,25 @@ export function advanceHeldWildzCompanions(local: PlayState, incoming: PlayState
 }
 
 export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, assets: readonly PortableCardAsset[]) {
+  const imported = takeImportedWildsPlayState(player);
+  // The importer normalized this exact player once. The extracted cards
+  // can arrive in a different order. Match each unique admitted object by
+  // reference, keeping signed player order. A migration, clone, omission
+  // or substitution must still go through independent normalization.
+  if (imported && imported.inventory.length === assets.length && player.playState.inventory.length === assets.length) {
+    const remaining = new Map<string, PortableCardAsset>();
+    for (const [index, card] of imported.inventory.entries()) {
+      if (player.playState.inventory[index] !== card || !isAdmittedWildsCard(card)) break;
+      remaining.set(card.id, card);
+    }
+    if (remaining.size === assets.length) {
+      for (const card of assets) {
+        if (!card || remaining.get(card.id) !== card) break;
+        remaining.delete(card.id);
+      }
+      if (!remaining.size) return imported;
+    }
+  }
   // A fresh array keeps migration and causal merge enabled. Only exact
   // admitted objects can skip the raw upload verifier inside normalization.
   const normalizedExpected = normalizeWildsRuntimePlayState({
@@ -282,7 +301,7 @@ export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, ass
     inventory: [...assets]
   }, player.playerId).inventory;
   const expected = new Map(normalizedExpected.map(asset => [asset.id, asset]));
-  const restored = takeImportedWildsPlayState(player) ?? normalizeWildsRuntimePlayState(player.playState, player.playerId);
+  const restored = imported ?? normalizeWildsRuntimePlayState(player.playState, player.playerId);
   if (restored.inventory.length !== expected.size) throw new Error("wildz_restore_binding_invalid");
   for (const asset of restored.inventory) {
     const source = expected.get(asset.id);

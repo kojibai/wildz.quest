@@ -1,5 +1,6 @@
 // Pure PNG readers and writers shared by the export worker and the browser.
 // Keep browser downloads and signer worker creation out of this dependency graph.
+import { WILDZ_EMBEDDED_PROOF as PROOF_OBJECT_CHUNK_TYPE } from "../../lib/receiz/wildz-png-envelope";
 import { readVaultSourceSteps, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
@@ -27,7 +28,6 @@ export type PortableVaultPngProof = {
 };
 
 const VAULT_CHUNK_TYPE = "rzVt";
-const PROOF_OBJECT_CHUNK_TYPE = "rzPo";
 const WILDZ_PROOF_APPEND_CHUNK_TYPE = "rzWx";
 
 export type WildzProofAppendV1 = {
@@ -61,7 +61,7 @@ export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, va
  * Preserve the ordered bytes of every other chunk, including source blocks. */
 export function withWildzPngPayloadChunks(source: Uint8Array,
   changes: readonly (readonly [string, string | null])[], trailer?: Uint8Array, consume = false) {
-  const prefixes = changes.map(([key]) => key + "\0");
+  const decoder = new TextDecoder();
   // Keep one stable source through validation and copying. The parser checks
   // every CRC, so untouched chunks can go straight into the independent result.
   const bytes = source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
@@ -71,8 +71,9 @@ export function withWildzPngPayloadChunks(source: Uint8Array,
   let offset = PNG_SIGNATURE.length;
   for (const { type, data } of chunks) {
     const end = offset + 12 + data.length;
-    const text = type === "tEXt" ? new TextDecoder().decode(data) : null;
-    if (text !== null && prefixes.some(prefix => text.startsWith(prefix))) {
+    const zero = type === "tEXt" ? data.indexOf(0) : -1;
+    const keyword = zero < 0 ? null : decoder.decode(data.subarray(0, zero));
+    if (keyword !== null && changes.some(([key]) => keyword === key)) {
       output.push(bytes.subarray(start, offset));
       start = end;
     } else if (type === "IEND") {
@@ -86,10 +87,13 @@ export function withWildzPngPayloadChunks(source: Uint8Array,
   }
   output.push(bytes.subarray(start));
   if (trailer) output.push(trailer);
+  return joinWildzPngParts(bytes, output, consume && changes.every(([, value]) => value === null));
+}
+
+export function joinWildzPngParts(bytes: Uint8Array, output: Uint8Array[], consume: boolean) {
   // Removal can only shift surviving bytes left. Reuse the private unpack
   // scratch after all CRCs have passed. Never write to the sealed original.
-  if (consume && changes.every(([, value]) => value === null)
-    && output.reduce((size, part) => size + part.length, 0) <= bytes.length) {
+  if (consume && output.reduce((size, part) => size + part.length, 0) <= bytes.length) {
     let offset = 0;
     for (const part of output) {
       bytes.set(part, offset);

@@ -1,6 +1,6 @@
 import {
   restoreVerifiedReceizVaultPackage,
-  verifyReceizVaultPackage,
+  inspectReceizVaultPackage,
   type RestoredReceizVaultPackageFile
 } from "./receiz-vault-package";
 
@@ -68,19 +68,21 @@ function pngTextChunks(bytes: Uint8Array): PngText[] {
     const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
     if (offset + 12 + length > bytes.length) break;
     const data = bytes.subarray(offset + 8, offset + 8 + length);
-    if (type === "iTXt") {
-      const keywordEnd = nullIndex(data, 0);
-      if (keywordEnd > 0) {
-        let cursor = keywordEnd + 3;
-        const languageEnd = nullIndex(data, cursor);
-        cursor = languageEnd < 0 ? data.length : languageEnd + 1;
-        const translatedEnd = nullIndex(data, cursor);
-        cursor = translatedEnd < 0 ? data.length : translatedEnd + 1;
-        found.push({ keyword: decoder.decode(data.subarray(0, keywordEnd)), text: decoder.decode(data.subarray(cursor)) });
+    if (type === "iTXt" || type === "tEXt") {
+      const keywordEnd = data.indexOf(0);
+      const keyword = keywordEnd > 0 ? decoder.decode(data.subarray(0, keywordEnd)) : "";
+      if (keyword === SIGNAL_MANIFEST_KEY || keyword === SPORTS_MANIFEST_KEY ||
+          keyword === SIGNAL_ARCHIVE_SHA_KEY || keyword === SPORTS_ARCHIVE_SHA_KEY ||
+          keyword === SIGNAL_ARCHIVE_COUNT_KEY || keyword === SPORTS_ARCHIVE_COUNT_KEY ||
+          keyword.startsWith(SIGNAL_ARCHIVE_PREFIX) || keyword.startsWith(SPORTS_ARCHIVE_PREFIX)) {
+        let cursor = keywordEnd + 1;
+        if (type === "iTXt") {
+          const languageEnd = nullIndex(data, keywordEnd + 3);
+          const translatedEnd = languageEnd < 0 ? -1 : nullIndex(data, languageEnd + 1);
+          cursor = translatedEnd < 0 ? data.length : translatedEnd + 1;
+        }
+        found.push({ keyword, text: decoder.decode(data.subarray(cursor)) });
       }
-    } else if (type === "tEXt") {
-      const keywordEnd = nullIndex(data, 0);
-      if (keywordEnd > 0) found.push({ keyword: decoder.decode(data.subarray(0, keywordEnd)), text: decoder.decode(data.subarray(keywordEnd + 1)) });
     }
     offset += 12 + length;
     if (type === "IEND") break;
@@ -108,7 +110,7 @@ function decodeBase64Url(value: string) {
 }
 
 async function sha256Hex(bytes: Uint8Array) {
-  const source = bytes.slice().buffer;
+  const source = bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : new Uint8Array(bytes);
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", source))].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
@@ -181,8 +183,7 @@ export async function inspectReceizCommerceVault(
   const filename = input.name ?? "receiz-vault";
   const zipSignature = input.bytes[0] === 0x50 && input.bytes[1] === 0x4b;
   if (zipSignature) {
-    const root = await verifyReceizVaultPackage(input.bytes);
-    const restoredFiles = await restoreVerifiedReceizVaultPackage(input.bytes);
+    const { root, restoredFiles } = await inspectReceizVaultPackage(input.bytes);
     return {
       projection: {
         id: root.vaultId,

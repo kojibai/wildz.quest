@@ -572,6 +572,31 @@ test("V3 player continuity rejects body conflicts and legacy-schema player smugg
   assert.deepEqual(inspectionIds(smuggled), []);
 });
 
+test("Commerce projection and restored files use one ZIP snapshot, even on a Buffer slice", async () => {
+  const fixture = (await createReceizCrossPlatformArtifactFixtures(verifiedAssets(30)))
+    .find((artifact) => artifact.source === "receiz-commerce")!;
+  const backing = Buffer.alloc(fixture.bytes.length + 16, 0xff);
+  const slice = backing.subarray(8, -8);
+  slice.set(fixture.bytes);
+  let opens = 0;
+  const load = JSZip.loadAsync;
+  JSZip.loadAsync = (...args: Parameters<typeof load>) => {
+    opens++;
+    return load.apply(JSZip, args);
+  };
+  try {
+    const result = await inspectReceizCommerceVault({ bytes: slice, mimeType: fixture.mimeType });
+    assert.ok(result);
+    assert.equal(opens, 1);
+    assert.ok(result.restoredFiles.length > 0);
+    assert.deepEqual(result.projection.cards.map(card => card.id), result.restoredFiles.map(file => file.fileId));
+    slice.fill(0);
+    await assert.rejects(inspectReceizCommerceVault({ bytes: fixture.bytes.subarray(0, 30), mimeType: fixture.mimeType }));
+  } finally {
+    JSZip.loadAsync = load;
+  }
+});
+
 test("Commerce packages require canonical root and Fibonacci backlink fields", async () => {
   const fixture = (await createReceizCrossPlatformArtifactFixtures(verifiedAssets(30)))
     .find((artifact) => artifact.source === "receiz-commerce")!;

@@ -4,7 +4,7 @@ import { pinPlainProofData } from "./immutable-proof-data";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
 import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest, playerVaultDigestSteps } from "./portable-card";
-import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
+import { normalizeWildsRuntimePlayState, normalizeWildsRuntimePlayStateSteps, type PlayState } from "./game-state";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
 import { WILDS_WORLD_ID } from "./wilds-world-event";
@@ -61,6 +61,13 @@ function normalizedCharacter(value: WildzCharacterGenesis | null | undefined) {
 }
 
 export function normalizeWildsPlayerVaultInput(input: PlayerVaultInput): NormalizedPlayerVaultInput {
+  const steps = normalizePlayerSteps(input);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+function* normalizePlayerSteps(input: PlayerVaultInput): Generator<void, NormalizedPlayerVaultInput> {
   if (!identityValid(input.playerId)) throw new Error("wilds_player_vault_owner_invalid");
   if (!Number.isFinite(Date.parse(input.exportedAt))) throw new Error("wilds_player_vault_time_invalid");
   if (input.settings.avatarStyle !== null && input.settings.avatarStyle !== "female" && input.settings.avatarStyle !== "male") {
@@ -107,7 +114,7 @@ export function normalizeWildsPlayerVaultInput(input: PlayerVaultInput): Normali
   return {
     ...input,
     exportedAt: new Date(Date.parse(input.exportedAt)).toISOString(),
-    playState: normalizeWildsRuntimePlayState(input.playState, input.playerId),
+    playState: yield* normalizeWildsRuntimePlayStateSteps(input.playState, input.playerId),
     character: normalizedCharacter(input.character),
     settings: {
       avatarStyle: input.settings.avatarStyle,
@@ -205,7 +212,7 @@ export function* verifyWildsPlayerVaultSteps(
         }
       }
     }
-    const normalized = normalizeWildsPlayerVaultInput({
+    const input = {
       playerId: value.playerId,
       exportedAt: value.exportedAt,
       playState: value.playState,
@@ -214,7 +221,8 @@ export function* verifyWildsPlayerVaultSteps(
       personalEvents: value.personalEvents,
       canonicalCursor: value.canonicalCursor,
       receipts: value.receipts
-    });
+    };
+    const normalized = sliced ? yield* normalizePlayerSteps(input) : normalizeWildsPlayerVaultInput(input);
     if (sliced && !errors.length) importedStates.set(value, normalized.playState);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : "wilds_player_vault_invalid");

@@ -114,12 +114,13 @@ function canonicalize(value: unknown): string {
 }
 
 function strictBuffer(value: Uint8Array) {
-  return value.slice().buffer;
+  return new Uint8Array(value).buffer;
 }
 
 async function sha256Hex(value: Uint8Array | string) {
   const input = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  const digest = await crypto.subtle.digest("SHA-256", strictBuffer(input));
+  const digest = await crypto.subtle.digest("SHA-256", input.buffer instanceof ArrayBuffer
+    ? input as Uint8Array<ArrayBuffer> : strictBuffer(input));
   return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, "0")).join("");
 }
 
@@ -316,7 +317,7 @@ function validateShard(value: Record<string, unknown>, label: string): VaultShar
   return value as unknown as VaultShard;
 }
 
-async function inspectPackage(bytesValue: Uint8Array) {
+export async function inspectReceizVaultPackage(bytesValue: Uint8Array) {
   if (bytesValue.byteLength > MAX_VAULT_BYTES) throw new Error("Receiz Vault package exceeds the bounded restore size.");
   // Snapshot before yielding. Keep the decoder in the offline bundle, but
   // don't initialize it just because the shell imports a custody reader.
@@ -529,9 +530,9 @@ async function inspectPackage(bytesValue: Uint8Array) {
 }
 
 export async function verifyReceizVaultPackage(bytesValue: Uint8Array) {
-  return (await inspectPackage(bytesValue)).root;
+  return (await inspectReceizVaultPackage(bytesValue)).root;
 }
 
 export async function restoreVerifiedReceizVaultPackage(bytesValue: Uint8Array) {
-  return (await inspectPackage(bytesValue)).restoredFiles;
+  return (await inspectReceizVaultPackage(bytesValue)).restoredFiles;
 }

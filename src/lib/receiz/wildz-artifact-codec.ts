@@ -7,8 +7,7 @@ import {verifyWildzPublishedOwnershipClaims,readWildzOwnerUploadOwnershipClaims,
 import { migrateWildsInventoryCard } from "../../features/play/wilds-inventory-convergence";
 import { isLivingCardAsset } from "../../features/play/living-card-types";
 import { livingCardHasIrreversibleMortality, verifyLivingCardRetirementAuthority } from "../../features/play/living-card-proof";
-import { hasWildzCanonicalPngProof } from "./wildz-png-envelope";
-import { hasWildzCardSealPayload, unpackWildzCardSealPayload } from "./wildz-card-seal-payload";
+import { unpackWildzCardSealPayload } from "./wildz-card-seal-payload";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { retainWildzInventoryMemory, readWildzInventoryMemoryHead, matchesWildzInventoryMemoryHead } from "../../features/identity/wildz-inventory-memory";
 import type { WildzContinuityDatabase } from "../storage/wildz-indexed-db";
@@ -20,7 +19,6 @@ import {
   type ReceizPortableSealedArtifactV124
 } from "@receiz/sdk";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
-import { readReceizProofObjectFromPng } from "../../features/play/portable-vault-png";
 import type { WildsPlayerVaultPayload } from "../../features/play/wilds-player-vault";
 import type {
   PreparedWildzIdentity,
@@ -575,10 +573,12 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       const sizeError = inspectRestoreSize(bytes.byteLength);
       if (sizeError && !isSegmentedWildzVault(bytes)) return sizeError;
 
+      let routing: ReturnType<typeof inspectWildzPngProof> | undefined;
       let pngBasis: Uint8Array | null = null;
       if (isWildzPng(bytes)) {
         try {
-          const { end, hasProof } = inspectWildzPngProof(bytes);
+          routing = inspectWildzPngProof(bytes);
+          const { end, hasProof } = routing;
           // Sealed files are snapshotted by the opener before it yields. An
           // unpacked child already belongs to this import. Keep the original
           // isolation for unsealed external PNGs and historical trailers.
@@ -590,7 +590,7 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       }
 
       let legacyIdentityDocument: Awaited<ReturnType<typeof openWildzSealedDocument>> | null = null;
-      if (pngBasis && pngBasis.byteLength < bytes.byteLength && hasWildzCanonicalPngProof(pngBasis)) {
+      if (pngBasis && pngBasis.byteLength < bytes.byteLength && routing?.hasProof) {
         let hasIdentityTrailer = false;
         try {
           await readReceizIdentityArtifact(bytes);
@@ -614,17 +614,15 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
       let admittedOwnershipWitness: WildzOwnershipWitness | null = null;
       let proofObjectPayload: { bytes: Uint8Array; mimeType: string } | null = null;
       let proofObjectArtifactBytes: Uint8Array | null = isReceizBundleCandidate(bytes) ? bytes : null;
-      if (pngBasis && !legacyIdentityDocument) {
-        try {
-          proofObjectArtifactBytes = readReceizProofObjectFromPng(pngBasis).artifactBytes;
-        } catch (error) {
-          if (!(error instanceof Error) || error.message !== "wildz_png_proof_object_missing") {
-            return invalid(normalizedError(error));
-          }
+      const packed = !legacyIdentityDocument && routing?.packed;
+      if (pngBasis && routing && !legacyIdentityDocument) {
+        if (routing.duplicate) return invalid(normalizedError(new Error("wildz_png_proof_object_duplicate")));
+        if (packed || routing.hasProof) proofObjectArtifactBytes = bytes;
+        else if (routing.embedded) {
+          const { start, end } = routing.embedded;
+          proofObjectArtifactBytes = new Uint8Array(pngBasis.subarray(start,end));
         }
       }
-      const packed = pngBasis && !legacyIdentityDocument && hasWildzCardSealPayload(pngBasis);
-      if (pngBasis && !legacyIdentityDocument && (packed || hasWildzCanonicalPngProof(pngBasis))) proofObjectArtifactBytes = bytes;
       const proofObjectCandidate = proofObjectArtifactBytes !== null;
       if (proofObjectArtifactBytes !== null) {
         const inspectDocument = async (document: Pick<Awaited<ReturnType<typeof openWildzSealedDocument>>,
