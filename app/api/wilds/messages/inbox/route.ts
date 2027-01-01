@@ -1,8 +1,7 @@
-import { messagePushPeers } from "@/lib/receiz/wilds-message-push";
 import { NextRequest, NextResponse } from "next/server";
 import { wildsConversationSummary } from "@/features/play/wilds-messenger-core";
 import { hydrateWildsConversation, hydrateWildsMessengerInbox } from "@/lib/receiz/wilds-messenger-server";
-import { hydrateWildzPrivateTrades, readWildzPrivateGiftPage } from "@/lib/receiz/wilds-private-trade-messenger";
+import { hydrateWildzChatPreviews, hydrateWildzPrivateTrades, readWildzPrivateGiftPage } from "@/lib/receiz/wilds-private-trade-messenger";
 import { getWildsConversationsForActor } from "@/features/play/wilds-messenger-ledger";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
 
@@ -32,15 +31,14 @@ export async function GET(request: NextRequest) {
       seen.add(peer.id);
       return [hydrateWildsConversation(request, actor, peer)];
     }));
-    // A push directory lookup need not delay known threads or private trades.
-    const [published, explicit, pushed] = await Promise.all([
+    const [published, explicit] = await Promise.all([
       hydrateWildsMessengerInbox(actor),
       hydratePeers(peers),
-      messagePushPeers(actor.playerId).catch(() => []).then(hydratePeers),
       hydrateWildzPrivateTrades(request).catch(() => undefined),
+      !actor.practice && request.nextUrl.searchParams.has("chat") && hydrateWildzChatPreviews(request).catch(() => undefined),
     ]);
     const current = getWildsConversationsForActor(actor.playerId);
-    const byId = new Map([...published, ...explicit, ...pushed, ...current].map((conversation) => [conversation.id, conversation]));
+    const byId = new Map([...published, ...explicit, ...current].map((conversation) => [conversation.id, conversation]));
     const summaries = [...byId.values()]
       .filter((conversation) => conversation.messages.length > 0)
       .map((conversation) => wildsConversationSummary(conversation, actor.playerId))

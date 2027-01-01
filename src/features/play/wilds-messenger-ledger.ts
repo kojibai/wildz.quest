@@ -222,10 +222,14 @@ export function appendWildsDirectMessage(input: {
     const next = { ...conversation, messages: conversation.messages.map(message => message.id === existing.id ? admitted : message) };
     return { message: admitted, conversation: save(next, now) };
   }
-  const recent = conversation.messages.filter((message) => (
-    message.senderId === sender.id && Date.parse(now) - Date.parse(message.createdAt) <= 10_000
-  ));
-  if (!input.nativeOriginal && recent.length >= 8) throw new Error("wilds_message_rate_limited");
+  if (!input.nativeOriginal) {
+    const since = Date.parse(now) - 10_000;
+    let recent = 0;
+    for (const message of conversation.messages) {
+      if (message.senderId === sender.id && Date.parse(message.createdAt) >= since && ++recent >= 8)
+        throw new Error("wilds_message_rate_limited");
+    }
+  }
   const replyToId = input.replyToId && conversation.messages.some((message) => message.id === input.replyToId)
     ? input.replyToId
     : null;
@@ -248,8 +252,18 @@ export function appendWildsDirectMessage(input: {
     ...(input.nativeOriginal ? { nativeOriginal: input.nativeOriginal } : {}),
     authority: { source: "receiz-id-proof-object", projection: "sync-only" }
   };
-  const next = { ...conversation, messages: [...conversation.messages, message] };
-  return { message, conversation: input.preview ? next : save(next, now) };
+  // A preview can arrive before the earlier messages in its thread.
+  const messages = conversation.messages.slice();
+  let index = messages.length;
+  const timestamp = Date.parse(now);
+  if (input.nativeOriginal) {
+    while (index && Date.parse(messages[index - 1]!.createdAt) > timestamp) index--;
+  }
+  messages.splice(index, 0, message);
+  const next = { ...conversation, messages,
+    createdAt: timestamp < Date.parse(conversation.createdAt) ? now : conversation.createdAt };
+  const updated = timestamp < Date.parse(conversation.updatedAt) ? conversation.updatedAt : now;
+  return { message, conversation: input.preview ? next : save(next, updated) };
 }
 
 function normalizeGroupMembers(owner: WildsMessengerParticipant, members: readonly WildsMessengerParticipant[]) {

@@ -67,3 +67,20 @@ test("cold reopen and updated workers reuse granted permission and the existing 
     assert.deepEqual(events, ["bind", "bind"]);
   } finally { restore(); }
 });
+
+test("a previous app key is replaced once and a missing session is renewed without a second prompt",async t=>{
+  const events:string[]=[];
+  const restore=browser(events);
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"caches");
+  try{
+    Object.defineProperty(globalThis,"caches",{configurable:true,value:{open:async()=>({put:async()=>events.push("bound")})}});
+    const {pushManager}=await navigator.serviceWorker.ready;
+    t.mock.method(pushManager,"getSubscription",async()=>({options:{applicationServerKey:new Uint8Array([0]).buffer},
+      unsubscribe:async()=>{events.push("detach");return true;}}));
+    let calls=0;
+    t.mock.method(globalThis,"fetch",async()=>++calls===1?Response.json({},{status:401}):Response.json({ok:true,actorId:"alice.receiz.id",recipientUserId:"11111111-1111-4111-8111-111111111111"}));
+    await registerMessagePush(true,{configured:true,publicKey:"AQID"},{actorId:"alice.receiz.id",current:()=>true,reconnect:async()=>{events.push("renew");return true;}});
+    assert.deepEqual(events,["permission","detach","subscribe","renew","bound"]);
+    assert.equal(calls,2);
+  } finally {restore();if(prior)Object.defineProperty(globalThis,"caches",prior);else Reflect.deleteProperty(globalThis,"caches");}
+});

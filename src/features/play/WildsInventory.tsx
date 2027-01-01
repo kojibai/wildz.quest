@@ -12,7 +12,7 @@ import QRCode from "qrcode";
 import { emitWildsPlaytestEvent } from "./wilds-playtest-events";
 import { Icons } from "@/components/icons";
 import {MAX_PAGE_OPTIONS, WildsPageJump} from "./WildsPageJump";
-import { sortWildzCards, type WildzCardSort } from "./card-sort";
+import type { WildzCardSort } from "./card-sort";
 import {
   cardSavePresentation,
   triggerCardHaptic,
@@ -37,7 +37,7 @@ import {WildsRarityGuide} from "./WildsRarityGuide";
 import {oddsLabel} from "./wilds-rarity";
 import {evolutionAvailable} from "./wilds-evolution-odds";
 import {WildsCollectionGuide} from "./WildsCollectionGuide";
-import {indexVaultCollection} from "./wilds-collection-guide";
+import {vaultView} from "./wilds-collection-guide";
 import {trailCard,trailRoster,type TrailFilter} from "./trail-roster";
 import {TrailFavorites,useTrailStars} from "./TrailRosterControls";
 import {WildsCardFamily} from "./WildsCardFamily";
@@ -175,8 +175,7 @@ export function WildsInventory({
     () => createPreparedCardArtifactCache(preparePortableCardArtifact),
     []
   );
-  const orderedInventory = useMemo(() => sortWildzCards(state.inventory, cardOrder), [cardOrder, state.inventory]);
-  const guide = useMemo(() => indexVaultCollection(orderedInventory), [orderedInventory]);
+  const {orderedInventory,guide} = vaultView(state.inventory,cardOrder);
   const inventoryIds = guide.inventoryIds;
   const stars=useTrailStars(ownerReceizId);
   const [group,setGroup]=useState<TrailFilter>("All");
@@ -198,7 +197,15 @@ export function WildsInventory({
   const pageOptions = useMemo(() => pages > 3 && pages <= MAX_PAGE_OPTIONS ? Array.from({length: pages}, (_, index) =>
     <option key={index} value={index}>{index + 1} / {pages}</option>) : null, [pages]);
   const safePage = clampInventoryPage(page, matches.length, pageSize);
-  const visible = matches.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const visible = useMemo(() => matches.slice(safePage * pageSize, (safePage + 1) * pageSize),
+    [matches, safePage, pageSize]);
+  const {companionProgress,adventureConditions} = state;
+  const previews = useMemo(() => visible.map(asset => ({
+    asset, form: creatureForm(asset.manifest.formId)!,
+    cardProgress:exactCompanionProgress({companionProgress},asset),
+    retired:adventureConditions[asset.id]?.life === "dead"
+      || (isLivingCardAsset(asset) && Boolean(currentRevision(asset).growth.life?.retired))
+  })), [visible,companionProgress,adventureConditions]);
   const selectedById = useMemo(() => trailCard(state.inventory,selectedId), [state.inventory, selectedId]);
   const selected = selectedById ?? visible[0] ?? state.inventory[0];
   const liveShare = share && selected?.id === share.id && selected.proof.digest === share.digest ? share : null;
@@ -644,11 +651,7 @@ export function WildsInventory({
           aria-label={`Vault page ${safePage + 1} of ${pages}`}
         >
         <div className="wilds-inventory-grid">
-          {visible.map((asset) => {
-            const form = creatureForm(asset.manifest.formId)!;
-            const cardProgress = exactCompanionProgress(state, asset);
-            const retired = state.adventureConditions[asset.id]?.life === "dead"
-              || (isLivingCardAsset(asset) && Boolean(currentRevision(asset).growth.life?.retired));
+          {previews.map(({asset,form,cardProgress,retired}) => {
             return <button aria-pressed={selected?.id === asset.id} className={retired ? "is-retired" : ""} key={asset.id} onClick={() => { if (suppressCardClick.current) { suppressCardClick.current = false; return; } flushSync(() => setSelectedId(asset.id)); }} type="button">
               <WildsCreatureThumbnail asset={asset} className="wilds-vault-creature-art" asImage />
               <span className="wilds-vault-card-copy">
@@ -659,7 +662,7 @@ export function WildsInventory({
               </span>
             </button>;
           })}
-          {!visible.length ? <p className="wilds-inventory-empty">No collected cards match this search.</p> : null}
+          {!visible.length ? <p className="wilds-inventory-empty">No companions match these filters. <button type="button" onClick={() => {setQuery("");setGroup("All");setRarity("all");setPage(0);}}>Show all cards</button></p> : null}
         </div>
         <div className="wilds-vault-page-controls" aria-label="Vault pages">
           <button aria-label="Previous vault page" disabled={safePage === 0} onClick={() => changePage(safePage - 1)} type="button"><Icons.chevronLeft aria-hidden="true" size={17} /></button>

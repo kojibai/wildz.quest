@@ -153,7 +153,7 @@ export function reduceWildsWalletController(state: WildsWalletControllerState, e
       if (state.identityKey !== event.identityKey || state.authorityGeneration !== event.authorityGeneration) return state;
       if (state.balanceBasis === "current" || state.balanceBasis === "observed" || state.status === "verified") return { ...state, sourceAuthorityVerified: true, sourceSnapshot: event.response };
       if (!event.response) return { ...state, sourceAuthorityVerified: true, sourceSnapshot: null };
-      return { ...state, status: "source-verified", observationOrigin: "seal", sourceAuthorityVerified: true, sourceSnapshot: event.response, balanceBasis: "saved", ...(event.response ? { summary: event.response.summary, capabilities: event.response.capabilities, ledger: event.response.ledger } : {}) };
+      return { ...state, status: "source-verified", observationOrigin: "seal", transportAuthorityRequired: state.transportAuthorityRequired || state.status === "authority-required", sourceAuthorityVerified: true, sourceSnapshot: event.response, balanceBasis: "saved", ...(event.response ? { summary: event.response.summary, capabilities: event.response.capabilities, ledger: event.response.ledger } : {}) };
     case "refresh-resolved":
       if (state.requestId !== event.requestId || state.identityKey !== event.identityKey || state.authorityGeneration !== event.authorityGeneration) return state;
       // Show the same current settlement balance used by transfer preview.
@@ -292,6 +292,7 @@ export function createWildsWalletRequestRuntime() {
     beginTransfer(options: Readonly<{ replace?: boolean }> = {}) { return begin("transfer", options.replace); },
     isCurrentRefresh(id: number) { return refresh?.id === id; }, isCurrentReceive(id: number) { return receive?.id === id; }, isCurrentTransfer(id: number) { return transfer?.id === id; },
     finishRefresh(id: number) { if (refresh?.id === id) refresh = null; }, finishReceive(id: number) { if (receive?.id === id) receive = null; }, finishTransfer(id: number) { if (transfer?.id === id) transfer = null; },
+    cancelRefresh() { refresh?.controller.abort(); refresh = null; },
     cancelInteractive() { receive?.controller.abort(); transfer?.controller.abort(); receive = null; transfer = null; },
     cancelAll() { refresh?.controller.abort(); receive?.controller.abort(); transfer?.controller.abort(); refresh = null; receive = null; transfer = null; },
     recordCacheWrite() { diagnostics.cacheWrites += 1; }, recordPublication() { diagnostics.publications += 1; },

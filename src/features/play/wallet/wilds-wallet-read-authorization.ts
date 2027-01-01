@@ -38,6 +38,21 @@ type ReadAuthorizationDependencies = Readonly<{
   challengeText(basis: ReturnType<typeof proofAuthorityChallengeBasisV123>): string;
 }>;
 
+// Chat and wallet can lose the same signed session on resume. Share only
+// the in-flight reconnect. A wallet ticket remains scoped to its own purpose.
+const coordinateReconnect = createWildsWalletReadAuthorizationCoordinator();
+export async function reconnectWildzIdentity(keyId: string, actorId?: string) {
+  const active = await defaultIdentityRepository.active();
+  if (!active || active.keyId !== keyId || active.localAuthority !== "verified"
+    || (actorId !== undefined && active.actorId !== actorId)) return false;
+  return coordinateReconnect(JSON.stringify([keyId, active.actorId]), async () => {
+    const remote = await connectWildzProofSession(active, { forceRemote: true });
+    const current = await defaultIdentityRepository.active();
+    return current?.keyId === keyId && current.actorId === active.actorId && current.localAuthority === "verified"
+      && remote.status === "connected" && wildzRemoteSessionMatchesIdentity(active, remote);
+  });
+}
+
 const DEFAULT_DEPENDENCIES: ReadAuthorizationDependencies = {
   loadIdentity: async (keyId, purpose) => {
     const keyFile = await readWildzIdentityForSigning(keyId, undefined, {cardFunding:purpose==="market-funding"});
@@ -59,13 +74,7 @@ const DEFAULT_DEPENDENCIES: ReadAuthorizationDependencies = {
     });
     return { ok: response.ok, value: await response.json().catch(() => null) };
   },
-  async reconnect(keyId) {
-    const active = await defaultIdentityRepository.active();
-    if (!active || active.keyId !== keyId || active.localAuthority !== "verified") return false;
-    const remote = await connectWildzProofSession(active, { forceRemote: true });
-    const current = await defaultIdentityRepository.active();
-    return current?.keyId === keyId && remote.status === "connected" && wildzRemoteSessionMatchesIdentity(active, remote);
-  },
+  reconnect: reconnectWildzIdentity,
   challengeText: canonicalizeReceizV122
 };
 
@@ -89,7 +98,7 @@ async function completeWildsWalletReadAuthorization(keyId: string, dependencies:
   const completionPath = `/api/auth/wildz/wallet-authority${purpose === "wallet-read" ? "" : `?purpose=${purpose}`}`;
   const identity = await dependencies.loadIdentity(keyId, purpose);
   if (identity.keyId !== keyId) return false;
-  const attempt = async (mayReconnect: boolean, prepared?: ChallengeEnvelope | null): Promise<boolean> => {
+  const attempt = async (mayReconnect: boolean, prepared?: ChallengeEnvelope | null, freshTicket = true): Promise<boolean> => {
     const issued = prepared ? {ok:true,value:prepared} : await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${identity.artifactDigest}${purposeQuery}`);
     if (!issued.ok) throw new WildsWalletAuthorizationError(walletAuthorizationFailureCode(issued.value));
     const envelope = issued.ok ? challengeEnvelope(issued.value) : null;
@@ -111,10 +120,11 @@ async function completeWildsWalletReadAuthorization(keyId: string, dependencies:
       const code = walletAuthorizationFailureCode(completed.value);
       // Another preview may have replaced the short-lived ticket. Only
       // refresh the unsigned challenge, never retry a checkout or debit.
-      if (prepared && ["receiz_wallet_identity_authority_ticket_required","receiz_wallet_identity_authority_challenge_invalid","CHALLENGE_EXPIRED"].includes(code))
-        return attempt(mayReconnect);
+      if (freshTicket && (code === "receiz_wallet_identity_authority_ticket_required" || code === "CHALLENGE_EXPIRED"
+        || (prepared && code === "receiz_wallet_identity_authority_challenge_invalid")))
+        return attempt(mayReconnect, null, false);
       if (code === "IDENTITY_NOT_BOUND" && mayReconnect && dependencies.reconnect
-        && await dependencies.reconnect(keyId)) return attempt(false);
+        && await dependencies.reconnect(keyId)) return attempt(false, null, false);
       throw new WildsWalletAuthorizationError(code);
     }
     const value = completed.value as { status?: unknown; scopes?: unknown } | null;

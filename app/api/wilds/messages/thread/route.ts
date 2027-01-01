@@ -19,7 +19,7 @@ import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from '@/lib/rec
 import { createReceizCommerceAdapter } from '@/lib/receiz/adapter';
 import { validateWildsWalletTradeMessage, wildsWalletTradeMessageId } from "@/features/play/wallet/wilds-wallet-trade-messaging";
 import { admitWildsWalletStagedTradeMessage, wildsWalletStagedTradeMessageId } from "@/features/play/wallet/wilds-wallet-staged-trade-messaging";
-import { sendWildzPrivateTrade } from "@/lib/receiz/wilds-private-trade-messenger";
+import { sendWildzPrivateTrade, readWildzChatThread, sendWildzChatText } from "@/lib/receiz/wilds-private-trade-messenger";
 import {admitWildsWalletBearerGiftMessage,wildsWalletBearerGiftMessageId} from '@/features/play/wallet/wilds-wallet-bearer-gift-messaging';
 
 function peerFrom(value: unknown) {
@@ -55,7 +55,8 @@ function responseError(cause: unknown) {
 export async function GET(request: NextRequest) {
   try {
     const actor = await resolveWildsMultiplayerActor(request, request.nextUrl.searchParams.get("guestId"));
-    const peer = peerFrom({
+    const chat = request.nextUrl.searchParams.get("conversationId");
+    const peer = chat && !actor.practice ? await readWildzChatThread(request,chat,request.nextUrl.searchParams.get("peerHandle") ?? undefined) : peerFrom({
       id: request.nextUrl.searchParams.get("peerId"),
       handle: request.nextUrl.searchParams.get("peerHandle")
     });
@@ -69,7 +70,14 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as Record<string, unknown>;
-    const actor = await resolveWildsMultiplayerActor(request, body.guestId);
+    const actor = await resolveWildsMultiplayerActor(request, body.guestId,
+      { resolveConnectProfile: body.action !== "send" });
+    // The active cookie can change in another tab. Never fall through to
+    // guest publication or submit a draft under a different account.
+    if (body.action === "send" && body.actorId && body.actorId !== actor.playerId) {
+      return NextResponse.json({error: actor.practice ? "wildz_chat_session_required" : "wildz_chat_actor_changed"},
+        {status: 401, headers: {"cache-control": "private, no-store"}});
+    }
     const self = { id: actor.playerId, handle: actor.handle };
     const peer = peerFrom(body.peer);
     const action = body.action;
@@ -141,6 +149,14 @@ export async function POST(request: NextRequest) {
       }, { headers: { "cache-control": "private, no-store" } });
     }
 
+    if (action === "send" && !actor.practice && !peer.id.startsWith("guest:")) {
+      if (request.headers.get("origin") !== request.nextUrl.origin) return NextResponse.json({error:"origin_invalid"},{status:403});
+      const {conversation,message}=await sendWildzChatText(request,{sender:self, recipient:peer,
+        body:String(body.message ?? ""), clientMessageId:String(body.clientMessageId ?? ""),
+        replyToId:typeof body.replyToId === "string" ? body.replyToId : null});
+      return NextResponse.json({ok:true,conversation,summary:wildsConversationSummary(conversation,message.senderId),
+        publication:{published:true,mode:"receiz_synced"}},{headers:{"cache-control":"private, no-store"}});
+    }
     await hydrateWildsConversation(request, actor, peer);
     const conversation = action === "send" || action === "phi-transfer"
       ? appendWildsDirectMessage({

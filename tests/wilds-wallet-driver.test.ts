@@ -594,3 +594,97 @@ test("a cold wallet refuses optional transport reads until its summary is admitt
   assert.equal(driver.state.summary?.admittedPhiMicro, "1");
   assert.equal(driver.state.ledger?.entries.length, 0);
 });
+
+test("overlapping Wallet opens and resume join the grant and its result, without replaying a rejected read", async () => {
+  let grants=0, summaries=0, authorized=false;
+  const driver=createWildsWalletControllerDriver({identityKey:"keeper",authorityGeneration:"one",cache:createWildsWalletSessionCache(1),
+    publish(){}, async fetcher(path) {
+      if(path.endsWith("summary")) summaries++;
+      if(!authorized) return {ok:false,status:401,json:async()=>({error:"receiz_wallet_read_scope_required"})};
+      const part=path.endsWith("summary")?response().summary:path.endsWith("capabilities")?response().capabilities:response().ledger;
+      return {ok:true,status:200,json:async()=>part};
+    }});
+  await driver.refresh();
+  driver.admitSourceAuthority(response() as WildsWalletReadResponse);
+  assert.equal(driver.state.transportAuthorityRequired,true);
+  const renew=async()=>{grants++;authorized=true;return true;};
+  await Promise.all([driver.refreshAuthorized(renew),driver.refreshAuthorized(renew)]);
+  assert.equal(grants,1);
+  assert.equal(summaries,2);
+  assert.equal(driver.state.status,"verified");
+  assert.equal(driver.state.balanceBasis,"current");
+});
+
+test("a late Wallet grant cannot refresh a replacement incarnation with the same key", async () => {
+  let complete!: (value:boolean)=>void,reads=0;
+  const grant=new Promise<boolean>(resolve=>{complete=resolve;});
+  const driver=createWildsWalletControllerDriver({identityKey:"keeper",authorityGeneration:"one",sourceKey:"k",incarnation:"old",
+    cache:createWildsWalletSessionCache(1),publish(){},async fetcher(){reads++;return {ok:false,status:401,json:async()=>({error:"receiz_wallet_read_scope_required"})};}});
+  await driver.refresh();
+  const pending=driver.refreshAuthorized(()=>grant);
+  driver.setAuthority("keeper","one","k","new");
+  complete(true);
+  await pending;
+  assert.equal(reads,1);
+  assert.equal(driver.state.summary,null);
+});
+
+test("pending activity releases the stale summary slot and permits immediate recovery",async()=>{
+  let hung=false;
+  const driver=createWildsWalletControllerDriver({identityKey:"session",authorityGeneration:"active",
+    cache:createWildsWalletSessionCache(1),publish(){},async fetcher(path) {
+      if(hung)return new Promise<never>(()=>{});
+      const result=response();
+      return {ok:true,status:200,json:async()=>path.endsWith("summary")?result.summary:path.endsWith("ledger")?result.ledger:result.capabilities};
+    }});
+  await driver.refresh();
+  hung=true;
+  const stale=driver.refresh();
+  await Promise.resolve();
+  await driver.markObservationPending();
+  assert.equal(driver.state.requestId,null);
+  assert.equal(driver.state.observationPending,true);
+  hung=false;
+  await driver.refresh();
+  await stale;
+  assert.equal(driver.state.status,"verified");
+  assert.equal(driver.state.observationPending,false);
+});
+
+test("cold wallet read joins one identity load across overlapping opens and replaces only an expired ticket", async () => {
+  const {authorizeWildsWalletReadWithIdentity} = await import("../src/features/play/wallet/wilds-wallet-read-authorization");
+  const {WILDS_WALLET_READ_AUTHORITY_SCOPES: scopes} = await import("../src/lib/receiz/wilds-wallet-authority-scopes");
+  const keyId = "c".repeat(64);
+  let connected = false, loads = 0, issued = 0, completions = 0, reads = 0;
+  const driver = createWildsWalletControllerDriver({
+    identityKey:"keeper",authorityGeneration:"cold",cache:createWildsWalletSessionCache(1),publish(){},
+    async fetcher(path) {
+      if (path.endsWith("/summary")) reads++;
+      if (!connected) return {ok:false,status:401,json:async()=>({error:"receiz_wallet_authority_required"})};
+      const value = path.endsWith("/summary") ? response().summary : path.endsWith("/ledger") ? response().ledger : response().capabilities;
+      return {ok:true,status:200,json:async()=>value};
+    }
+  });
+  const renew = () => authorizeWildsWalletReadWithIdentity(keyId,{
+    loadIdentity:async()=>{
+      loads++;
+      return {artifact:"public-artifact",artifactDigest:"a".repeat(64),keyId,
+        sign:async challengeB64Url=>({schema:"receiz.identity.login_proof.v1",keyId,alg:"Ed25519",challengeB64Url,signatureB64Url:"signature"})};
+    },
+    challengeText:JSON.stringify,
+    request:async(path,body)=>{
+      assert.match(path,/^\/api\/auth\/wildz\/wallet-authority/);
+      if (!body) return {ok:true,value:{applicationId:"wildz",keyId,scopes,unsigned:{
+        schema:"receiz.identity.proof-authority-challenge.v123", audience:"wildz", nonce:"wallet-read-nonce-0000000"+(++issued),
+        issuedAtKai:13_731_001,expiresAtKai:13_731_061,consent:{approved:true,statementDigest:"b".repeat(64)}
+      }}};
+      if (++completions === 1) return {ok:false,value:{error:"receiz_wallet_identity_authority_ticket_required"}};
+      connected = true;
+      return {ok:true,value:{status:"connected",scopes}};
+    }
+  });
+  await Promise.all([driver.refreshAuthorized(renew),driver.refreshAuthorized(renew)]);
+  assert.deepEqual({loads,issued,completions,reads},{loads:1,issued:2,completions:2,reads:2});
+  assert.equal(driver.state.status,"verified");
+  assert.equal(driver.state.balanceBasis,"current");
+});

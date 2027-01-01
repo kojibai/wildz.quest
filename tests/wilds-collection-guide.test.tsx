@@ -90,3 +90,15 @@ test("search refinement reuses misses only for the same leading word and exact r
   assert.deepEqual(find(""), cards);
   assert.deepEqual(find("sealcub"), [cards[0]]);
 });
+
+test("reopened Vault reuses one view only for the same roster and ordering", async()=>{
+  const {vaultView}=await import("../src/features/play/wilds-collection-guide");
+  const first=seed("held"), next=second("changed");
+  const cards=[first,next];
+  const view=vaultView(cards,"rarity");
+  assert.equal(view,vaultView(cards,"rarity"));
+  assert.notEqual(view,vaultView(cards,"oldest"));
+  assert.deepEqual(vaultView([first],"rarity").guide.inventoryIds,[first.id]);
+  const other={...first,manifest:{...first.manifest,name:"Different"}};
+  assert.equal(vaultView([other,next],"rarity").guide.firstByForm.get(first.manifest.formId),other);
+});

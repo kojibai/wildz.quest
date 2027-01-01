@@ -13,7 +13,7 @@ function instrumentState(state: WildsWalletPresentationState) {
   if (state.status === "loading") return { tone: "pending", spoken: "verifying" };
   if (state.status === "authority-required" && state.edgeAuthorityVerified) return { tone: "verified", spoken: "balance projection unavailable" };
   if (state.status === "authority-required") return { tone: "secure", spoken: "authorization required" };
-  if (state.status === "offline-verified") return { tone: "offline", spoken: "offline verified" };
+  if (state.status === "offline-verified") return { tone: "offline", spoken: state.requestId !== null ? "checking current balance" : "last verified balance" };
   if (state.status === "failed" || state.status === "revoked") return { tone: "failed", spoken: "unavailable" };
   return { tone: "secure", spoken: "not yet verified" };
 }

@@ -525,10 +525,39 @@ self.addEventListener("periodicsync", (event) => {
   if (event.tag === "wildz-creature-care") event.waitUntil(notifyDueCreatureCare());
 });
 
+// A display selector only. Neither the payload nor this preference grants
+// access to chat. The signed-in client resolves membership on a click.
+const pushUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+async function pushOwner(recipient) {
+  try {
+    const cache = await caches.open("wildz-private-push-owner-v1");
+    const binding = await (await cache.match("/__wildz/push-owner"))?.json();
+    if (binding?.recipientUserId === recipient && pushUuid.test(recipient) && typeof binding.actorId === "string") return binding.actorId;
+  } catch { /* A missing selector cannot enable private routing. */ }
+  return null;
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     let payload;
     try { payload = event.data?.json(); } catch { return; }
+    if (payload?.source === "receiz.chat") {
+      const owner = await pushOwner(payload.recipientUserId);
+      const addressed = owner && payload.kind === "message" && pushUuid.test(payload.conversationId) && pushUuid.test(payload.messageId);
+      if (!addressed) {
+        await self.registration.showNotification("Receiz", { body:"Open Receiz to check your notifications.", tag:"receiz-update" });
+        return;
+      }
+      const data = {type:"wildz-message-open", recipientId:owner, recipientUserId:payload.recipientUserId,
+        conversationId:payload.conversationId, messageId:payload.messageId};
+      const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+      for (const client of windows) client.postMessage({type:"wildz-message",recipientId:owner});
+      await self.registration.showNotification("New message", {
+        body:"Open Wildz to read your message.", icon:"/icons/icon-192.png",
+        tag:"wildz-message:"+payload.messageId, data
+      });
+      return;
+    }
     if (payload?.type !== "wildz-message" || typeof payload.messageId !== "string"
       || typeof payload.recipientId !== "string" || typeof payload.peer?.id !== "string"
       || typeof payload.peer?.handle !== "string") return;
@@ -551,7 +580,19 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
     const data = event.notification.data;
     const url = new URL("/", self.location.origin);
-    if (isMessage) {
+    if (isMessage && data.conversationId) {
+      if (await pushOwner(data.recipientUserId) !== data.recipientId || !pushUuid.test(data.conversationId)) return;
+      const target = clients.find(client => new URL(client.url).origin === self.location.origin);
+      if (target) {
+        target.postMessage(data);
+        await target.focus();
+        return;
+      }
+      url.searchParams.set("messages","1");
+      url.searchParams.set("recipientId", data.recipientId);
+      url.searchParams.set("conversationId", data.conversationId);
+      url.searchParams.set("messageId", data.messageId);
+    } else if (isMessage) {
       url.searchParams.set("messages", "1");
       url.searchParams.set("recipientId", data.recipientId);
       url.searchParams.set("peerId", data.peer.id);

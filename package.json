@@ -73,7 +73,6 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "0.182.0",
-    "web-push": "^3.6.7",
     "web-worker": "1.2.0"
   },
   "devDependencies": {
@@ -85,7 +84,6 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.185.0",
-    "@types/web-push": "^3.6.4",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.0.0",
     "eslint-plugin-react-hooks": "5.2.0",

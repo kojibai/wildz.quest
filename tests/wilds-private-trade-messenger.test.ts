@@ -253,3 +253,62 @@ test("restore follows older private pages, fetching only matching gift originals
   }},fetcher);
   assert.equal(opens,2,"a tied timestamp can put acceptance on the final page");
 });
+
+test("Wildz registers Receiz push and sends one private chat Original which reopens by notification ID",async t=>{
+  const {POST}=await import("../app/api/wilds/messages/push/route");
+  const {sendWildzChatText,readWildzChatThread}=await import("../src/lib/receiz/wilds-private-trade-messenger");
+  const env = {...process.env};
+  process.env.RECEIZ_BASE_URL=origin;
+  process.env.RECEIZ_OAUTH_STATE_SECRET=secret;
+  t.after(()=>{process.env=env;});
+  const keyId="1".repeat(64);
+  const [viewer,peer]=conversation.members;
+  const proof=createWildzReceizIdProofSession({keyId,username:viewer!.username,displayName:null},secret);
+  const chat=retainWildzReceizChatSession({response:new Response(null,{headers:{"set-cookie":"receiz_session=chat_only; Secure; HttpOnly"}}),
+    baseUrl:origin,userId:viewer!.userId,keyId,profileHandle:proof.profileHandle},secret);
+  const headers={origin:"https://wildz.quest",cookie:`${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(proof,secret)}; ${WILDZ_RECEIZ_CHAT_SESSION_COOKIE}=${chat}; unwanted=blocked`};
+  const subscription={endpoint:"https://web.push.apple.com/notify",keys:{p256dh:Buffer.alloc(65,4).toString("base64url"),auth:Buffer.alloc(16,1).toString("base64url")}};
+  const req=(actorId:string)=>new NextRequest("https://wildz.quest/api/wilds/messages/push",{headers,method:"POST",body:JSON.stringify({subscription,actorId})});
+  const id="aaaaaaaa-1111-4111-8111-111111111111";
+  const receipt={scopeId:id,kind:"message",receizedBy:viewer!.userId,digest:"a".repeat(64),payloadDigest:"b".repeat(64),originDigest:"c".repeat(64)};
+  const message={id,senderUserId:viewer!.userId,senderKind:"user",body:"See you by the spring",conversationId:conversation.id,receipt};
+  const original={...message,primitive:"receiz.chat.message.original.v1",version:1,messageId:id,receiptDigest:receipt.digest,
+    payloadDigest:receipt.payloadDigest,originDigest:receipt.originDigest,walletTransfer:null,createdAt:new Date().toISOString()};
+  const row={...message,sealedOriginal:original};
+  let sends=0,binds=0;
+  t.mock.method(globalThis,"fetch",async (input:URL,init:RequestInit)=>{
+    const url=new URL(input);
+    assert.equal(url.origin,origin);
+    assert.equal(new Headers(init.headers).get("cookie"),"receiz_session=chat_only");
+    if(url.pathname==="/api/chat/notifications/push"){
+      binds++;assert.deepEqual(JSON.parse(String(init.body)),{subscription});return Response.json({ok:true});
+    }
+    if(url.pathname==="/api/chat/conversations")return Response.json({ok:true,conversation});
+    assert.equal(url.pathname,`/api/chat/conversations/${conversation.id}/messages`);
+    if(init.method==="POST"){sends++;assert.deepEqual(JSON.parse(String(init.body)),{body:row.body});return Response.json({ok:true,message:row});}
+    return Response.json({ok:true,conversation,messages:[row]});
+  });
+  assert.equal((await POST(req("other.receiz.id"))).status,403);
+  const request=req(proof.profileHandle);
+  const response=await POST(request);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).recipientUserId,viewer!.userId);
+  const recipient={handle:peer!.username+".receiz.id",id:peer!.username+".receiz.id"};
+  const draft={sender:{handle:proof.profileHandle,id:proof.profileHandle},recipient,body:row.body,clientMessageId:"hello-test"};
+  const {POST:postText} = await import("../app/api/wilds/messages/thread/route");
+  const post = (actorId:string) => postText(new NextRequest("https://wildz.quest/api/wilds/messages/thread",{
+    headers,method:"POST",body:JSON.stringify({action:"send", actorId, peer:recipient, message:draft.body, clientMessageId:draft.clientMessageId})
+  }));
+  assert.equal((await post("other.receiz.id")).status,401);
+  assert.equal(sends,0);
+  const [result,duplicate,throughRoute]=await Promise.all([sendWildzChatText(request,draft),sendWildzChatText(request,draft),post(proof.profileHandle)]);
+  assert.equal(throughRoute.status,200);
+  assert.equal((await throughRoute.json()).publication.mode,"receiz_synced");
+  assert.equal(result.message,duplicate.message);
+  assert.equal((await sendWildzChatText(request,draft)).message,result.message);
+  await assert.rejects(sendWildzChatText(request,{...draft,body:"Altered"}), /idempotency_conflict/);
+  assert.equal(result.message.nativeOriginal?.messageId,id);
+  assert.deepEqual(await readWildzChatThread(request,conversation.id),recipient);
+  await assert.rejects(readWildzChatThread(request,conversation.id,"another_player"));
+  assert.equal(sends,1);assert.equal(binds,1);
+});

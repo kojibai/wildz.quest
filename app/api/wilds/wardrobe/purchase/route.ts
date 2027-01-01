@@ -14,7 +14,7 @@ import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote
 import {exactStagedProjection} from "@/lib/receiz/wilds-wallet-route-handlers";
 import {assertStudioTransfer,readStudioSettlement,renewStudioReview,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
 import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions,studioLocatorKey,streamStudioOutfit} from "@/lib/receiz/wildz-studio-sale";
-import {pushRedis} from "@/lib/receiz/wilds-message-push";
+import {studioRedis} from "@/lib/receiz/wildz-studio-storage";
 import {reviewStudioCart,studioDigest} from "@/features/wardrobe/primary";
 import {tailor} from "@/features/wardrobe/styles";
 
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
     if(action==="quote"){
       message="Couldn’t check the selected editions. Try again before paying.";
       const [wallet,held]=await Promise.all([createAdapter(authority.accessToken).walletSummary(),
-        pushRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)]), prepareReceizKai()]);
+        studioRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)]), prepareReceizKai()]);
       if(!Array.isArray(held)||held.length!==terms.editions.length||held.some(Boolean))throw Error("edition_locked");
       const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     const bound=assertStudioTransfer(attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
       amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,
       currentKai:now});
-    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold,
+    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(studioRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold,
       cart.designs?.length && !cart.photo && !cart.beans ? studioLocatorKey(keyId) : undefined);
     if(action==="lock"){
       message="Couldn’t reserve the selected pieces. Check this order to retry the reservation.";

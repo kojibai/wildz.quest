@@ -286,3 +286,17 @@ describe("Wilds Receiz-ID messenger", () => {
     assert.match(readFileSync("src/features/play/use-wilds-messenger.ts", "utf8"), /admitConversationState\(current, result\.conversation\)/);
   });
 });
+
+it("places older chat Originals before the preview and skips a repeated inbox without dropping reaction changes", () => {
+  const sender = {id:"spring",handle:"spring"}, recipient = {id:"forest",handle:"forest"};
+  const insert = (id:string, now:string) => appendWildsDirectMessage({sender,recipient,body:id,clientMessageId:id,now,
+    nativeOriginal:{messageId:id,receiptDigest:"a".repeat(64)}}).conversation;
+  const preview = insert("later","2026-10-12T09:01:00.000Z");
+  const thread = insert("earlier","2026-10-12T09:00:00.000Z");
+  assert.deepEqual(thread.messages.map(m=>m.body),["earlier","later"]);
+  assert.equal(thread.updatedAt,preview.updatedAt);
+  assert.equal(mergeWildsConversations(thread,structuredClone(thread)),thread);
+  const reacted = structuredClone(thread);
+  reacted.messages[0]!.reactions.push({emoji:"👍",actorIds:[recipient.id]});
+  assert.equal(mergeWildsConversations(thread,reacted).messages[0]!.reactions.length,1);
+});

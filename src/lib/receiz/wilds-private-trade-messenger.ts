@@ -1,7 +1,7 @@
 import "server-only";
 import type { NextRequest } from "next/server";
 import type { WildsDirectMessage, WildsMessengerParticipant } from "@/features/play/wilds-messenger-core";
-import { appendWildsDirectMessage } from "@/features/play/wilds-messenger-ledger";
+import { appendWildsDirectMessage, getWildsConversation } from "@/features/play/wilds-messenger-ledger";
 import { canonicalPortableCardJson } from "@/features/play/portable-card";
 import { wildsWalletTradeMessageId } from "@/features/play/wallet/wilds-wallet-trade-messaging";
 import { wildzMarketOfferMessageId } from "@/features/market/wildz-market-offers";
@@ -54,7 +54,7 @@ function connection(request: NextRequest) {
 }
 
 type DirectThread = ReturnType<typeof directThread>;
-function readOriginal(value: unknown, thread: DirectThread) {
+function messageOriginal(value: unknown, thread: DirectThread) {
   const supplied = asObject(value);
   const original = asObject(supplied?.original);
   const receipt = asObject(supplied?.receipt);
@@ -67,17 +67,23 @@ function readOriginal(value: unknown, thread: DirectThread) {
     || receipt?.kind !== "message" || receipt.scopeId !== original.messageId || receipt.receizedBy !== sender.userId
     || typeof original.receiptDigest !== "string" || !digest.test(original.receiptDigest)
     || receipt.digest !== original.receiptDigest || receipt.payloadDigest !== original.payloadDigest || receipt.originDigest !== original.originDigest
-    || carrier?.kind !== carrierKind || typeof carrier.clientMessageId !== "string" || !isWildzPrivateTradeMessage(carrier.context)) return unavailable();
+    ) return unavailable();
   const recipient = sender === thread.viewer ? thread.peer : thread.viewer;
+  return {sender,recipient,carrier,original,body:original.body,createdAt:original.createdAt,
+    nativeOriginal:{messageId:original.messageId,receiptDigest:original.receiptDigest}};
+}
+
+function readOriginal(value: unknown, thread: DirectThread) {
+  const {sender,recipient,carrier,body,createdAt,nativeOriginal} = messageOriginal(value,thread);
+  if (carrier?.kind !== carrierKind || typeof carrier.clientMessageId !== "string" || !isWildzPrivateTradeMessage(carrier.context)) return unavailable();
   if (carrier.recipientUserId !== recipient.userId) return unavailable();
   return {
     sender: { id: sender.handle, handle: sender.handle },
     recipient: { id: recipient.handle, handle: recipient.handle },
-    body: original.body,
+    body,
     clientMessageId: carrier.clientMessageId,
     context: carrier.context as WildsDirectMessage["context"],
-    now: original.createdAt,
-    nativeOriginal: { messageId: original.messageId, receiptDigest: original.receiptDigest },
+    now: createdAt, nativeOriginal,
     nativeThread: thread,
   };
 }
@@ -208,12 +214,7 @@ export async function sendWildzPrivateTrade(request: NextRequest, input: {
     appendWildsDirectMessage(original);
     thread = original.nativeThread;
   } else {
-    const envelope = asObject(await port.client.request("/api/chat/conversations", {
-      method: "POST", bearerToken: null, body: { kind: "dm", participantUsernames: [recipient.actorId] },
-    }));
-    const conversation = asObject(envelope?.conversation);
-    if (envelope?.ok !== true || conversation?.kind !== "dm") return unavailable();
-    thread = directThread(conversation, port.session.userId, port.session.profileHandle, recipient.profileHandle);
+    thread = await openDirect(port, recipient);
   }
   const normalized = {
     ...input,
@@ -244,4 +245,102 @@ export async function sendWildzPrivateTrade(request: NextRequest, input: {
     || admitted.body !== prepared.message.body
     || canonicalPortableCardJson(admitted.context) !== canonicalPortableCardJson(normalized.context)) return unavailable();
   return appendWildsDirectMessage(admitted);
+}
+
+
+async function openDirect(port: ConversationConnection, recipient: NonNullable<ReturnType<typeof parseWildzPlayerCoordinate>>) {
+    const envelope = asObject(await port.client.request("/api/chat/conversations", {
+      method: "POST", bearerToken: null, body: { kind: "dm", participantUsernames: [recipient.actorId] },
+    }));
+    const conversation = asObject(envelope?.conversation);
+    if (envelope?.ok !== true || conversation?.kind !== "dm") return unavailable();
+    return directThread(conversation, port.session.userId, port.session.profileHandle, recipient.profileHandle);
+}
+
+// Ordinary DMs and the existing trade carrier share the same signed session
+// and membership check. Only the chat host emits a notification.
+function projectText(thread: DirectThread, value: unknown, outgoing?: {body:string; replyToId?:string|null}) {
+  const message = asObject(value);
+  if (!message || message.walletTransfer || message.senderKind !== "user") return;
+  const row = messageOriginal({original:message.sealedOriginal, receipt:message.receipt},thread);
+  if (row.original.walletTransfer != null || message.id !== row.nativeOriginal.messageId
+    || message.conversationId !== thread.conversationId || message.senderUserId !== row.sender.userId
+    || message.body !== row.body || (outgoing && (row.sender !== thread.viewer || outgoing.body !== row.body))) return unavailable();
+  return appendWildsDirectMessage({
+    sender:{id:row.sender.handle, handle:row.sender.handle}, recipient:{id:row.recipient.handle, handle:row.recipient.handle},
+    body:row.body, now:row.createdAt, clientMessageId:"receiz:"+row.nativeOriginal.messageId,
+    nativeOriginal:{...row.nativeOriginal,conversationId:thread.conversationId},replyToId:outgoing?.replyToId
+  });
+}
+
+function chatConnection(request: NextRequest) {
+  try { return connection(request); }
+  catch { throw Error("wildz_chat_session_required"); }
+}
+
+type ChatResult = ReturnType<typeof appendWildsDirectMessage>;
+const sending = new Map<string, { body: string; reply: string | null; operation: Promise<ChatResult> }>();
+// A local retry correlates to an already admitted Original. Never change
+// the native message ID or persist a second copy of its body.
+const sentDrafts = new WeakMap<NonNullable<WildsDirectMessage["nativeOriginal"]>, string>();
+
+export async function sendWildzChatText(request: NextRequest, input: Parameters<typeof appendWildsDirectMessage>[0]) {
+  const port = chatConnection(request);
+  const recipient = parseWildzPlayerCoordinate(input.recipient.handle);
+  if (!recipient || input.recipient.id !== recipient.profileHandle || input.sender.id !== port.session.profileHandle) return unavailable();
+  const key = JSON.stringify([port.session.userId, recipient.profileHandle, input.clientMessageId]);
+  const reply = input.replyToId ?? null;
+  const active = sending.get(key);
+  if (active) {
+    if (input.body !== active.body || reply !== active.reply) throw Error("wilds_message_idempotency_conflict");
+    return active.operation;
+  }
+  const conversation = getWildsConversation(input.sender, input.recipient);
+  const previous = conversation.messages.find(message => message.nativeOriginal && sentDrafts.get(message.nativeOriginal) === key);
+  if (previous) {
+    if (previous.body !== input.body || previous.replyToId !== reply) throw Error("wilds_message_idempotency_conflict");
+    return {conversation, message:previous};
+  }
+  const draft = appendWildsDirectMessage({...input,preview:true}).message;
+  const deliver = async () => {
+    const thread = await openDirect(port,recipient);
+    const value = asObject(await port.client.request(`/api/chat/conversations/${thread.conversationId}/messages`, {
+      method:"POST",bearerToken:null,body:{body:draft.body}
+    }));
+    if (value?.ok !== true) return unavailable();
+    const result = projectText(thread,value.message,draft) ?? unavailable();
+    sentDrafts.set(result.message.nativeOriginal!, key);
+    return result;
+  };
+  const operation = deliver().finally(() => sending.delete(key));
+  sending.set(key, {body:input.body, reply, operation});
+  return operation;
+}
+
+export async function readWildzChatThread(request:NextRequest, id:string, expectedPeer?:string) {
+  if (!uuid.test(id)) return unavailable();
+  const port = chatConnection(request);
+  const messageId = request.nextUrl.searchParams.get("messageId");
+  if (messageId && !uuid.test(messageId)) return unavailable();
+  const value = asObject(await port.client.request(`/api/chat/conversations/${id}/messages${messageId ? "?messageId="+messageId : ""}`,{bearerToken:null}));
+  if (value?.ok !== true || !Array.isArray(value.messages) || asObject(value.conversation)?.kind !== "dm") return unavailable();
+  const thread = directThread(value.conversation,port.session.userId,port.session.profileHandle,expectedPeer);
+  if (thread.conversationId !== id) return unavailable();
+  for (const item of value.messages) {
+    try { projectText(thread,item); } catch { /* A non-text or unavailable Original cannot replace existing history. */ }
+  }
+  return {id:thread.peer.handle,handle:thread.peer.handle};
+}
+
+export async function hydrateWildzChatPreviews(request:NextRequest) {
+  const port = chatConnection(request);
+  const value=asObject(await port.client.request("/api/chat/conversations",{bearerToken:null}));
+  if (value?.ok !== true || !Array.isArray(value.conversations)) return;
+  for (const item of value.conversations) {
+    const row=asObject(item);
+    if (row?.kind !== "dm" || !row.previewMessage || row.emailChannel) continue;
+    try {
+      projectText(directThread(row,port.session.userId,port.session.profileHandle),row.previewMessage);
+    } catch { /* Unsupported rooms and missing Originals never become Wildz text. */ }
+  }
 }

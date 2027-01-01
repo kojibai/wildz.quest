@@ -174,6 +174,30 @@ export function createWildsWalletControllerDriver(input: {
     void operation.finally(() => { if (refreshPromise === operation) refreshPromise = null; });
     return operation;
   };
+  // Opening, resuming and a background read can overlap the same one-use
+  // ticket. Share the entire recovery, including its single post-grant read.
+  let recovering: Promise<boolean> | null = null;
+  const refreshAuthorized = (authorize: () => Promise<boolean>, options: Readonly<{replace?:boolean}> = {}) => {
+    if (recovering && !options.replace) return recovering;
+    const revision = observationRevision;
+    const needsGrant = () => state.transportAuthorityRequired || state.status === "authority-required" || state.status === "revoked";
+    const run = async () => {
+      // A prior scope refusal already established the need for an exchange.
+      // A generation change alone is not a refusal; try its new cookies first.
+      if (!needsGrant() || !state.readFailureCode) await refresh(options);
+      if (revision !== observationRevision || !needsGrant()) return true;
+      const granted = await authorize();
+      if (revision !== observationRevision) return true;
+      if (!granted) return false;
+      await refresh();
+      return true;
+    };
+    const operation = run();
+    recovering = operation;
+    const finish = () => { if (recovering === operation) recovering = null; };
+    void operation.then(finish, finish);
+    return operation;
+  };
   const admitSourceAuthority = (response: WildsWalletReadResponse | null, expected = { identityKey: state.identityKey, authorityGeneration: state.authorityGeneration }) => {
     const { identityKey, authorityGeneration } = expected;
     if (identityKey !== state.identityKey || authorityGeneration !== state.authorityGeneration) return;
@@ -320,6 +344,12 @@ export function createWildsWalletControllerDriver(input: {
   };
   const markObservationPending = async () => {
     observationRevision++;
+    // The pre-submission read is now stale. Release its slot even if the
+    // transport hangs, without cancelling the exact transfer in flight.
+    runtime.cancelRefresh();
+    recovering = null;
+    refreshPromise = null;
+    state = {...state, requestId:null};
     cache.delete(cacheKey());
     if (!state.summary) return;
     const summary = state.summary;
@@ -446,9 +476,9 @@ export function createWildsWalletControllerDriver(input: {
     get sourceKey() { return sourceKey; },
     diagnostics: runtime.diagnostics,
     open() { publish({ type: "open" }); },
-    close() { runtime.cancelAll(); recipientRequest?.controller.abort(); recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null; publish({ type: "close" }); },
+    close() { recovering = null; observationRevision++; runtime.cancelAll(); recipientRequest?.controller.abort(); recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null; publish({ type: "close" }); },
     dispose() { sourceRevision++; sourcePromise = null; sourceSnapshot = null; this.close(); },
-    cancelPending() { runtime.cancelAll(); recipientRequest?.controller.abort(); recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null; publish({ type: "cancel-pending" }); },
+    cancelPending() { recovering = null; observationRevision++; runtime.cancelAll(); recipientRequest?.controller.abort(); recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null; publish({ type: "cancel-pending" }); },
     cancelForExclusiveOwner(owner: WorldOverlayOwner) { if (owner !== "none" && owner !== "wallet") {
       if (!state.open && !recipientRequest && state.receiveRequestId === null && state.transfer.requestId === null && state.transfer.authorizationPointerId === null) return;
       runtime.cancelInteractive(); recipientRequest?.controller.abort(); recipientRequest = null; receivePromise = null; transferPromise = null; signingPromise = null; publish({ type: "exclusive-owner-changed", owner }); } },
@@ -459,7 +489,7 @@ export function createWildsWalletControllerDriver(input: {
         sourceRevision++; sourcePromise = null; sourceSnapshot = null; sourceKey = localSourceKey ?? authorityGeneration;
       }
       const sameObservationScope = state.identityKey === identityKey && state.sourceKey === localSourceKey && state.incarnation === incarnation;
-      observationRevision++; observationPort = port ?? (sameObservationScope ? observationPort : undefined);
+      recovering = null; observationRevision++; observationPort = port ?? (sameObservationScope ? observationPort : undefined);
       cache.delete(cacheKey()); runtime.cancelAll(); recipientRequest?.controller.abort();
       recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null;
       state = renewWildsWalletControllerState(state, hydrateWildsWalletControllerState(identityKey, authorityGeneration, cache, localSourceKey, incarnation, observation));
@@ -483,6 +513,7 @@ export function createWildsWalletControllerDriver(input: {
     signAndAuthorizeTransfer,
     recoverTransfer,
     refresh,
+    refreshAuthorized,
     admitSourceAuthority,
     projectSourceAuthority,
     requestReceive

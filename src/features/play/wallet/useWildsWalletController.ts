@@ -102,25 +102,18 @@ export function useWildsWalletController(
     }
   }, [driver, options.readAuthorization, renewReadAuthority]);
   const refreshWithIdentityAuthority = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
-    const expected = { identityKey: driver.state.identityKey, authorityGeneration: driver.state.authorityGeneration };
-    await driver.refresh(refreshOptions);
-    if (driver.state.identityKey !== expected.identityKey || driver.state.authorityGeneration !== expected.authorityGeneration) return;
-    if (!wildsWalletStatusNeedsIdentityReadAuthority(driver.state.status, driver.state.transportAuthorityRequired)) {
-      const previous = readAuthorityErrorRef.current;
-      if (driver.state.status === "verified" && driver.state.balanceBasis === "current" && previous) {
-        readAuthorityErrorRef.current = null;
-        setOperationError(message => message === previous.message ? null : message);
-      }
-      return;
-    }
-    if (!options.readAuthorization) return;
-    const authorized = await renewReadAuthority();
-    if (driver.state.identityKey !== expected.identityKey || driver.state.authorityGeneration !== expected.authorityGeneration) return;
-    if (authorized) {
-      setOperationError(null);
-      await driver.refresh({ replace: true });
-    } else {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const expected = driver.state;
+    if (!options.readAuthorization) return driver.refresh(refreshOptions);
+    const renewed = await driver.refreshAuthorized(renewReadAuthority, refreshOptions);
+    const current = driver.state;
+    if (current.identityKey !== expected.identityKey || current.authorityGeneration !== expected.authorityGeneration
+      || current.sourceKey !== expected.sourceKey || current.incarnation !== expected.incarnation) return;
+    if (!renewed) {
       setOperationError(readAuthorityErrorRef.current?.message ?? "Wallet connection could not be renewed. Please retry.");
+    } else if (current.status === "verified" && current.balanceBasis === "current") {
+      readAuthorityErrorRef.current = null;
+      setOperationError(message => message?.startsWith("Wallet connection") || message?.includes("No transfer was submitted. Reference:") ? null : message);
     }
   }, [driver, options.readAuthorization, renewReadAuthority]);
   const admitSourceThenRefresh = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
@@ -137,7 +130,7 @@ export function useWildsWalletController(
   }, [driver, options.readAuthorization, refreshWithIdentityAuthority]);
   useEffect(() => {
     if (!backgroundReady) return;
-    const preloadKey = JSON.stringify([identityKey, authorityGeneration, sourceKey]);
+    const preloadKey = JSON.stringify([identityKey, authorityGeneration, sourceKey, options.incarnation]);
     if (!authorityGeneration || !options.readAuthorization || preloadGenerationRef.current === preloadKey) return;
     let disposed = false;
     const preload = () => {
@@ -149,7 +142,7 @@ export function useWildsWalletController(
     };
     void wildzGameplayBackground.run(preload, { timeoutMs: 1_500 }).catch(() => undefined);
     return () => { disposed = true; };
-  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, identityKey, options.readAuthorization, sourceKey]);
+  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, identityKey, options.readAuthorization, sourceKey, options.incarnation]);
   useEffect(() => {
     if (!backgroundReady) return;
     let disposed = false;
@@ -161,7 +154,7 @@ export function useWildsWalletController(
         if (current.identityKey !== identityKey || current.authorityGeneration !== authorityGeneration) return;
         if (current.status !== "verified" || current.balanceBasis === "saved"
           || wildsWalletStatusNeedsIdentityReadAuthority(current.status, current.transportAuthorityRequired)) {
-          return admitSourceThenRefresh({ replace: true });
+          return admitSourceThenRefresh();
         }
       }).catch(() => undefined);
     };
@@ -177,7 +170,7 @@ export function useWildsWalletController(
   // terminal is closed and only the world HUD needs the balance.
   useEffect(() => {
     if (!backgroundReady) return;
-    if (!authorityGeneration || !options.readAuthorization) return;
+    if (!authorityGeneration || !options.readAuthorization || state.status === "verified") return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -197,7 +190,7 @@ export function useWildsWalletController(
     };
     timer = setTimeout(retry, 2_000);
     return () => { disposed = true; clearTimeout(timer); };
-  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, driver, options.readAuthorization]);
+  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, driver, options.readAuthorization, state.status]);
   const openTerminal = useCallback(() => { driver.open(); void admitSourceThenRefresh(); }, [admitSourceThenRefresh, driver]);
   const displayState = driver.state;
   const visible = displayState.identityKey === identityKey && displayState.authorityGeneration === authorityGeneration && displayState.sourceKey === options.sourceKey && displayState.incarnation === (options.incarnation ?? "legacy") ? displayState

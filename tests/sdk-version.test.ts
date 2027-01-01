@@ -233,6 +233,7 @@ test("the production env template contains only standalone Wildz variables and a
     .filter((line) => line && !line.startsWith("#") && line.includes("="))
     .map((line) => line.slice(0, line.indexOf("=")));
 
+  assert.doesNotMatch(template, /WILDS_PUSH_VAPID/);
   assert.deepEqual(configuredNames, [
     "NEXT_PUBLIC_RECEIZ_MODE",
     "RECEIZ_BASE_URL",
@@ -248,9 +249,6 @@ test("the production env template contains only standalone Wildz variables and a
     "RECEIZ_CONNECT_ACCESS_TOKEN",
     "NEXT_PUBLIC_CHECKOUT_MODE",
     "RECEIZ_CHECKOUT_MODE",
-    "WILDS_PUSH_VAPID_PUBLIC_KEY",
-    "WILDS_PUSH_VAPID_PRIVATE_KEY",
-    "WILDS_PUSH_VAPID_SUBJECT",
     "WILDS_PUSH_REDIS_URL",
     "WILDS_PUSH_REDIS_TOKEN"
   ]);

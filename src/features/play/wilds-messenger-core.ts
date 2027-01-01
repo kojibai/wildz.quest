@@ -38,7 +38,7 @@ export type WildsDirectMessage = {
   deletedAt: string | null;
   replyToId: string | null;
   reactions: WildsDirectMessageReaction[];
-  nativeOriginal?: { messageId: string; receiptDigest: string };
+  nativeOriginal?: { messageId: string; receiptDigest: string; conversationId?:string };
   context?: WildzMarketOfferMessage | WildsWalletResourceSourceMessageV128 | WildsResourceOfferMessage | WildsWalletTradeMessage | WildsWalletStagedTradeMessage | WildsWalletBearerGiftMessage | {
     kind: "group-invite";
     roomId: string;
@@ -151,8 +151,21 @@ export function retainWildsMessages(messages:WildsDirectMessage[],count:number){
     (message.context && message.context.kind!=="group-invite"));
 }
 
+// These are JSON projections. A matching revision or message ID alone
+// misses updates such as reactions, read positions and restored Originals.
+function sameProjection(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v,i) => sameProjection(v,b[i]));
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key =>
+    Object.prototype.hasOwnProperty.call(b, key) && sameProjection((a as Record<string,unknown>)[key], (b as Record<string,unknown>)[key]));
+}
+
 export function mergeWildsConversations(left: WildsConversation, right: WildsConversation): WildsConversation {
   if (left.id !== right.id) throw new Error("wilds_conversation_mismatch");
+  if (left.revision === right.revision && sameProjection(left, right)) return left;
   const byId = new Map<string, WildsDirectMessage>();
   const revisionAt=(value:WildsDirectMessage)=>Math.max(Date.parse(value.createdAt),Date.parse(value.editedAt??value.createdAt),Date.parse(value.deletedAt??value.createdAt));
   for (const message of [...left.messages, ...right.messages]) {
@@ -168,7 +181,7 @@ export function mergeWildsConversations(left: WildsConversation, right: WildsCon
     if (value) readThrough[actorId] = value;
   }
   const newest = left.revision >= right.revision ? left : right;
-  return {
+  const merged = {
     ...newest,
     revision: Math.max(left.revision, right.revision),
     messages: retainWildsMessages([...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),1_000),
@@ -176,6 +189,7 @@ export function mergeWildsConversations(left: WildsConversation, right: WildsCon
     createdAt: earlierIso(left.createdAt, right.createdAt),
     updatedAt: laterIso(left.updatedAt, right.updatedAt)!
   };
+  return sameProjection(left,merged) ? left : merged;
 }
 
 /** An inbox is a retrieval window, not a replacement for admitted history.

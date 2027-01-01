@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { readWildzProofSessionCookie } from "@/lib/receiz/wildz-proof-session";
 import { readWildzReceizChatSessionForIdentity } from "@/lib/receiz/wildz-receiz-chat-session";
 
-import { pushRedis } from "@/lib/receiz/wilds-message-push";
+import { studioRedis } from "@/lib/receiz/wildz-studio-storage";
 import { studioLocatorKey } from "@/lib/receiz/wildz-studio-sale";
 
 const headers = {"cache-control":"private, no-store"};
@@ -30,7 +30,7 @@ export async function GET(request:NextRequest) {
     const key=studioLocatorKey(query.get("keyId")!);
     // Older installed clients expect all hints in one response. Updated
     // clients traverse the same set in small batches, ignoring duplicates.
-    const hints=discover ? pushRedis(cursor===null?["SMEMBERS",key]:["SSCAN",key,cursor,"COUNT",512])
+    const hints=discover ? studioRedis(cursor===null?["SMEMBERS",key]:["SSCAN",key,cursor,"COUNT",512])
       .then(result=>{
         const [next,ids]=cursor!==null && Array.isArray(result)?result:[null,result];
         const hints=Array.isArray(ids)?ids.filter(id=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id)):[];

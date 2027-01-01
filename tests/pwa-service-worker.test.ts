@@ -541,3 +541,32 @@ test("reopening checks field voice keys without opening cached audio responses",
   assert.equal(await (await worker.dispatchFetch(new Request(worker.fetchCalls[0].url))).response?.text(), "sample");
   assert.equal(responses, 1);
 });
+
+test("Receiz pushes route only to the bound Wildz player and never expose content or navigate a running game", async () => {
+  const messages:unknown[] = [];
+  const worker = createWorkerHarness();
+  const recipientUserId="11111111-1111-4111-8111-111111111111";
+  const data={source:"receiz.chat",kind:"message",recipientUserId,conversationId:"22222222-2222-4222-8222-222222222222",
+    messageId:"33333333-3333-4333-8333-333333333333",body:"Private text",url:"https://example.test"};
+  const bind = (owner:string)=>worker.putCached("wildz-private-push-owner-v1","/__wildz/push-owner",Response.json({recipientUserId:owner,actorId:"alice.receiz.id"}));
+  await bind(recipientUserId);
+  await worker.dispatchExtendable("push",{data:{json:()=>data}});
+  const notification=worker.notifications[0]!;
+  assert.equal(notification.title,"New message");
+  assert.doesNotMatch(JSON.stringify(notification),/Private text|example.test/);
+  const click = ()=>worker.dispatchExtendable("notificationclick",{notification:{...notification.options,close:()=>messages.push("closed")}});
+  await click();
+  assert.equal(new URL(worker.openedWindows[0]!).searchParams.get("conversationId"),data.conversationId);
+  const warm = createWorkerHarness({clients:[{url:"https://wildz.quest/", postMessage:value=>messages.push(value),
+    focus:async()=>{messages.push("focused");},navigate:async()=>{assert.fail("must not reload an active game");}}]});
+  await warm.putCached("wildz-private-push-owner-v1","/__wildz/push-owner",Response.json({recipientUserId,actorId:"alice.receiz.id"}));
+  await warm.dispatchExtendable("notificationclick",{notification:{...notification.options,close:()=>{}}});
+  assert.equal(messages.at(-1),"focused");
+  assert.equal((messages.at(-2) as {conversationId:string}).conversationId,data.conversationId);
+  assert.equal(warm.openedWindows.length,0);
+  await bind(data.conversationId);
+  await click();
+  assert.equal(worker.openedWindows.length,1);
+  await worker.dispatchExtendable("push",{data:{json:()=>data}});
+  assert.equal(worker.notifications[1]?.options.data,undefined);
+});

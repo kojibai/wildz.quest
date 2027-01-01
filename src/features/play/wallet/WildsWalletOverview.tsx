@@ -26,7 +26,9 @@ export function WildsWalletOverview({ fundingScope, resumeFunding, state, stewar
     {state.observationPending ? <p className="wilds-wallet-state-strip is-pending" role="status">Last observation · checking changes from your pending activity.</p> : null}
     {state.balanceBasis === "saved" ? <p className="wilds-wallet-state-strip" role="status">Balance carried by your Identity Record. Checking the current available amount…</p> : null}
     {stewardPhiAwards.length ? <p className="wilds-wallet-state-strip"><span>World earnings · <PhiNetworkAmount value={formatWildsPhiExact(earnedPhiMicro)} /></span><br />Lifetime rewards. Your available balance includes settled rewards and reflects spending.</p> : null}
-    {state.status === "offline-verified" ? <p className="wilds-wallet-state-strip is-offline" role="status">Offline · showing your last verified balance.</p> : null}
+    {state.status === "offline-verified" ? <p className="wilds-wallet-state-strip is-offline" role="status">{state.requestId !== null ? "Checking your current balance…" : state.transportAuthorityRequired
+      ? "Last verified balance. Wallet access needs to reconnect." : "Showing your last verified balance."}
+      {state.requestId === null && onRefresh && <button type="button" onClick={onRefresh}>Reconnect</button>}</p> : null}
     {summary.pendingCount ? <p className="wilds-wallet-state-strip is-pending" role="status">{summary.pendingCount} exact transfer {summary.pendingCount === 1 ? "attempt requires" : "attempts require"} recovery.</p> : null}
     <dl className="wilds-wallet-holdings-band">
       <div><dt>{inventoryCounts?.resourceUnitsPending ? "Last known resources" : "Resource units"}</dt><dd>{inventoryCounts?.resourceUnitsPending ? (summary.assetCountsStatus === "available" ? summary.transferableResourceCount : "—") : inventoryCounts?.resourceUnits.toLocaleString("en-US") ?? (summary.assetCountsStatus === "available" ? summary.transferableResourceCount : "—")}</dd></div>

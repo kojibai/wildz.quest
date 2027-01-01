@@ -62,11 +62,13 @@ export function readWildzReceizChatSession(request: NextRequest, expected: { own
   return session;
 }
 
-/** The public SDK request port is limited to the two existing cookie-authenticated chat routes. */
+/** The public SDK request port is limited to the supported cookie-authenticated chat operations. */
 export function createWildzReceizChatClient(session: WildzReceizChatSession, fetchImpl: typeof fetch = globalThis.fetch) {
   return createReceizClient({ baseUrl: session.origin, fetchImpl: async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== session.origin || url.protocol !== "https:" || !(url.pathname === "/api/chat/conversations" || /^\/api\/chat\/conversations\/[0-9a-f-]{36}\/messages$/i.test(url.pathname))) throw new Error("receiz_wallet_connect_chat_path_invalid");
+    const push = url.pathname === "/api/chat/notifications/push" && !url.search
+      && ["POST", "DELETE"].includes(init?.method ?? "GET");
+    if (url.origin !== session.origin || url.protocol !== "https:" || !(push || url.pathname === "/api/chat/conversations" || /^\/api\/chat\/conversations\/[0-9a-f-]{36}\/messages$/i.test(url.pathname))) throw new Error("receiz_wallet_connect_chat_path_invalid");
     const headers = new Headers(init?.headers);
     headers.delete("authorization"); headers.set("cookie", `receiz_session=${session.cookie}`);
     return fetchImpl(url, { ...init, headers, redirect: "error", cache: "no-store" });
