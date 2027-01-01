@@ -1,3 +1,5 @@
+import { exactHeldRow } from "./wilds-held-archive";
+
 // JSON framing only. A worker history can dwarf the rest of the PNG. Feed
 // the native parser complete values, never the concatenation of all blocks.
 // The importer still checks the full decoded player and every proof.
@@ -34,7 +36,10 @@ export const isPinnedVaultJson = (object: object) => pinned.has(object);
 export const isOrderedVaultJson = (node: object) => pinned.has(node) && !unordered.has(node);
 
 export function vaultJsonReader() {
-  // Share only immutable strings. Different events can carry identical data.
+  // A construction and its events may each carry the very same signed worker.
+  // Share only complete, equal cards within this read. Commands and events
+  // keep their own identity and positions even when they carry equal data.
+  const cards = new Map<string, object>();
   const ids = new Map<string, string>();
   function share(value: unknown, depth = 0): unknown {
     if (typeof value === "string" && value.length >= 8) {
@@ -63,9 +68,17 @@ export function vaultJsonReader() {
     Object.freeze(value);
     if (!sorted) unordered.add(value);
     if (depth < 3 || "schema" in value) pinned.add(value);
+    if ("manifest" in value && "proof" in value && value.proof && typeof value.proof === "object"
+      && "digest" in value.proof && typeof value.proof.digest === "string") {
+      const key = value.proof.digest;
+      const prior = cards.get(key);
+      if (prior && exactHeldRow(prior, value)) return prior;
+      cards.set(key, value);
+    }
     return value;
   }
-  return function read(input: Iterable<Uint8Array>): unknown {
+  function* steps(input: Iterable<Uint8Array>): Generator<void, unknown> {
+    let pageChanged = false;
     const decoder = new TextDecoder("utf-8", { fatal: true });
     function* pages() {
       for (const bytes of input)
@@ -83,6 +96,7 @@ export function vaultJsonReader() {
       if (i === text.length) {
         const page = source.next();
         if (page.done) return "";
+        pageChanged = true;
         text = page.value;
         i = 0;
       }
@@ -114,8 +128,14 @@ export function vaultJsonReader() {
         if (!peek()) return JSON.parse(prefix);
       }
     }
-    function value(): unknown {
+    function* value(): Generator<void, unknown> {
       const c = token();
+      // Yield only at complete value boundaries. Keep the decoder, inflater
+      // and parser position, including partial UTF-8 and escape sequences.
+      if (pageChanged) {
+        pageChanged = false;
+        yield;
+      }
       if (c !== "{" && c !== "[") {
         if (!c || !'"-0123456789ntf'.includes(c)) return invalid();
         return scalar();
@@ -134,14 +154,14 @@ export function vaultJsonReader() {
         fields: Record<string, unknown> = {};
       if (token() !== endToken)
         for (;;) {
-          if (array) result.push(value());
+          if (array) result.push(yield* value());
           else {
             if (token() !== '"') return invalid();
             const field = scalar();
             if (token() !== ":") return invalid();
             i++;
             Object.defineProperty(fields, field, {
-              value: value(),
+              value: yield* value(),
               writable: true,
               enumerable: true,
               configurable: true,
@@ -153,10 +173,17 @@ export function vaultJsonReader() {
         }
       i++;
 
-      return array ? result : fields;
+      return share(array ? result : fields);
     }
-    const result = value();
+    const result = yield* value();
     if (token()) return invalid();
     return share(result);
-  };
+  }
+  function read(input: Iterable<Uint8Array>) {
+    const reader = steps(input);
+    let step = reader.next();
+    while (!step.done) step = reader.next();
+    return step.value;
+  }
+  return Object.assign(read, {steps});
 }

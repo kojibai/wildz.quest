@@ -35,6 +35,19 @@ test("page boundaries preserve JSON values, native data properties and every rep
   assert.notEqual(first, altered);
 });
 
+test("a large history can pause between pages and resume without dropping repeated events", () => {
+  const events = Array.from({ length: 80 }, (_, index) => ({ index, notes: "🌱".repeat(2048) }));
+  const reader = vaultJsonReader().steps([utf8.encode(JSON.stringify(events))]);
+  let step = reader.next();
+  let pauses = 0;
+  while (!step.done) {
+    pauses++;
+    step = reader.next();
+  }
+  assert.ok(pauses > 2);
+  assert.deepEqual(step.value, events);
+});
+
 test("a partial UTF-8 sequence, an invalid escape or malformed page cannot end a valid read", () => {
   for (const text of [
     "[1,]",
@@ -104,4 +117,22 @@ test("only the exact imported identity can reuse its SDK projection", async () =
   assert.ok(Object.isFrozen(opened.keyFile.owner));
   assert.equal(await projectImportIdentity(opened.keyFile), opened.projection);
   assert.notEqual(await projectImportIdentity(structuredClone(opened.keyFile)), opened.projection);
+});
+
+test("a construction worker can share its exact card without sharing an event or trusting a digest", () => {
+  const read = vaultJsonReader();
+  const card = {manifest: {history: {events: [{eventId: "e1", value: 1}]}}, proof: {digest: "same"}};
+  const altered = structuredClone(card);
+  altered.manifest.history.events[0]!.value = 2;
+  const load = (body: typeof card) =>
+    read(bytes(JSON.stringify({eventId: "repeat", worker: body}))) as {worker: typeof card};
+  const event = load(card);
+  const copy = load(card);
+  assert.notEqual(event, copy);
+  assert.equal(event.worker, copy.worker);
+  assert.ok(Object.isFrozen(copy.worker.manifest.history.events));
+  const changed = load(altered);
+  assert.notEqual(changed.worker, event.worker);
+  assert.deepEqual(changed.worker, altered);
+  assert.notEqual(vaultJsonReader()(bytes(JSON.stringify(card))), event.worker);
 });

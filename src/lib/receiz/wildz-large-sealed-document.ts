@@ -64,11 +64,17 @@ export async function openPackedWildzPng(input: { bytes: Uint8Array; filename: s
 
 async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typeof verifyReceizOfflineSealedFile) {
   const verifier = verify ?? (await import("@receiz/sdk/offline")).verifyReceizOfflineSealedFile;
-  const result = await verifier({
+  // The shared source verifier can transfer its exact, already hashed
+  // plain PNG basis. Published v132 readers ignore the optional handoff.
+  // An injected reader never supplies a payload through this shortcut.
+  let handedOff: Uint8Array | undefined;
+  const request = {
     bytes,
     filename: name ?? "wildz.png",
     mimeType: "image/png",
-  });
+    ...(verify ? {} : {onVerifiedPngBasis: (payload: Uint8Array) => { handedOff = payload; }}),
+  };
+  const result = await verifier(request);
   if (!result.ok || !result.integrity.ok || result.errors.length || result.integrity.errors.length || result.denial)
     throw new Error(
       `wildz_artifact_verification_failed:${result.denial ? "denied" : "invalid"}:${result.denial?.code ?? "ARTIFACT_VERIFICATION_FAILED"}:bytes=${bytes.byteLength}`,
@@ -82,6 +88,9 @@ async function openPng(bytes: Uint8Array, name: string | undefined, verify?: typ
   const payloadSha256 = result.bundle?.artifactSha256Basis;
   if (typeof payloadSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payloadSha256))
     throw new Error("wildz_restore_binding_invalid");
+  if (handedOff) {
+    return { payloadBytes: handedOff, payloadFilename: name ?? "wildz.png", payloadMimeType: "image/png", payloadSha256 };
+  }
   const payloadBytes = extractWildzSealedPngBasis(bytes);
   if ((await wildzDocumentDigest(payloadBytes)) !== payloadSha256) throw new Error("wildz_restore_binding_invalid");
   return { payloadBytes, payloadFilename: name ?? "wildz.png", payloadMimeType: "image/png", payloadSha256 };

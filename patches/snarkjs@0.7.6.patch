@@ -1,25 +1,66 @@
 diff --git a/src/groth16_verify.js b/src/groth16_verify.js
 --- a/src/groth16_verify.js
 +++ b/src/groth16_verify.js
-@@ -37,3 +37,3 @@
+@@ -24,4 +24,6 @@
+ const {unstringifyBigInts} = utils;
+
++// Share only the initialized verifier engine, never a proof or its result.
++let bn128VerifierEngine;
+ export default async function groth16Verify(_vk_verifier, _publicSignals, _proof, logger) {
+ /*
+@@ -36,5 +38,10 @@
+     const publicSignals = unstringifyBigInts(_publicSignals);
 
 -    const curve = await curves.getCurveFromName(vk_verifier.curve);
-+    const curve = await curves.getCurveFromName(vk_verifier.curve, {singleThread: true});
++    const curve = await (vk_verifier.curve === "bn128"
++        ? (bn128VerifierEngine ??= curves.getCurveFromName(vk_verifier.curve, {singleThread: true}).catch(error => {
++            bn128VerifierEngine = undefined;
++            throw error;
++        }))
++        : curves.getCurveFromName(vk_verifier.curve, {singleThread: true}));
 
+     const IC0 = curve.G1.fromObject(vk_verifier.IC[0]);
 diff --git a/build/main.cjs b/build/main.cjs
 --- a/build/main.cjs
 +++ b/build/main.cjs
-@@ -1383,3 +1383,3 @@
+@@ -1370,4 +1370,6 @@
+ const {unstringifyBigInts: unstringifyBigInts$9} = ffjavascript.utils;
+
++// Share only the initialized verifier engine, never a proof or its result.
++let bn128VerifierEngine;
+ async function groth16Verify(_vk_verifier, _publicSignals, _proof, logger) {
+ /*
+@@ -1382,5 +1384,10 @@
+     const publicSignals = unstringifyBigInts$9(_publicSignals);
 
 -    const curve = await getCurveFromName(vk_verifier.curve);
-+    const curve = await getCurveFromName(vk_verifier.curve, {singleThread: true});
++    const curve = await (vk_verifier.curve === "bn128"
++        ? (bn128VerifierEngine ??= getCurveFromName(vk_verifier.curve, {singleThread: true}).catch(error => {
++            bn128VerifierEngine = undefined;
++            throw error;
++        }))
++        : getCurveFromName(vk_verifier.curve, {singleThread: true}));
 
+     const IC0 = curve.G1.fromObject(vk_verifier.IC[0]);
 diff --git a/build/browser.esm.js b/build/browser.esm.js
 --- a/build/browser.esm.js
 +++ b/build/browser.esm.js
-@@ -3481,4 +3481,4 @@
+@@ -3468,4 +3468,6 @@
+ const {unstringifyBigInts: unstringifyBigInts$9} = utils;
+
++// Share only the initialized verifier engine, never a proof or its result.
++let bn128VerifierEngine;
+ async function groth16Verify(_vk_verifier, _publicSignals, _proof, logger) {
+ /*
+@@ -3480,5 +3482,10 @@
+     const publicSignals = unstringifyBigInts$9(_publicSignals);
 
 -    const curve = await getCurveFromName(vk_verifier.curve);
-+    const curve = await getCurveFromName(vk_verifier.curve, {singleThread: true});
++    const curve = await (vk_verifier.curve === "bn128"
++        ? (bn128VerifierEngine ??= getCurveFromName(vk_verifier.curve, {singleThread: true}).catch(error => {
++            bn128VerifierEngine = undefined;
++            throw error;
++        }))
++        : getCurveFromName(vk_verifier.curve, {singleThread: true}));
 
      const IC0 = curve.G1.fromObject(vk_verifier.IC[0]);

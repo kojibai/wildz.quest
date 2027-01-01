@@ -78,9 +78,9 @@ export function vaultSourceIndex(count: number, digests: string[]) {
   return { encoding: "deflate", count, ...vaultSegmentMembership(digests) };
 }
 
-export function readVaultSourcePayload(chunks: readonly PngChunk[], data: Uint8Array) {
+export function* readVaultSourceSteps(chunks: readonly PngChunk[], data: Uint8Array) {
   const read = vaultJsonReader();
-  const header = read([data]) as {
+  const header = (yield* read.steps([data])) as {
     schema: "receiz.wilds_vault_png_proof.v2";
     imageDigest: string;
     vaultDigest: string;
@@ -90,15 +90,18 @@ export function readVaultSourcePayload(chunks: readonly PngChunk[], data: Uint8A
   if (header?.schema !== "receiz.wilds_vault_png_proof.v2" || typeof header.imageDigest !== "string"
     || typeof header.vaultDigest !== "string" || !header.player?.playState || "inventory" in header.player.playState
     || "assets" in header) throw Error("wilds_vault_proof_invalid");
-  const inventory = decodeRuns(chunks, header.sourceBlocks, read);
+  const inventory = yield* decodeRuns(chunks, header.sourceBlocks, read);
   return {header, inventory};
 }
 
 export function decodeVaultSources(chunks: readonly PngChunk[], index: unknown): PortableCardAsset[] {
-  return decodeRuns(chunks, index, vaultJsonReader());
+  const reader = decodeRuns(chunks, index, vaultJsonReader());
+  let step = reader.next();
+  while (!step.done) step = reader.next();
+  return step.value;
 }
 
-function decodeRuns(chunks: readonly PngChunk[], index: unknown, read: ReturnType<typeof vaultJsonReader>): PortableCardAsset[] {
+function* decodeRuns(chunks: readonly PngChunk[], index: unknown, read: ReturnType<typeof vaultJsonReader>): Generator<void, PortableCardAsset[]> {
   const blocks = chunks.filter(chunk => chunk.type === VAULT_SOURCE_CHUNK);
   if (!blocks.length || !index || typeof index !== "object") return invalid();
   const count = (index as { count: number }).count;
@@ -124,7 +127,7 @@ function decodeRuns(chunks: readonly PngChunk[], index: unknown, read: ReturnTyp
     return invalid();
   }
   while (next < blocks.length) {
-    const batch = read(run());
+    const batch = yield* read.steps(run());
     if (!Array.isArray(batch) || batch.length !== Math.min(VAULT_RUN, count - cards.length) || !batch.length) return invalid();
     cards.push(...batch);
   }

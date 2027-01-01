@@ -1,6 +1,6 @@
 // Pure PNG readers and writers shared by the export worker and the browser.
 // Keep browser downloads and signer worker creation out of this dependency graph.
-import { readVaultSourcePayload, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
+import { readVaultSourceSteps, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
 import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, verifyPortableCardChunks, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
@@ -354,7 +354,7 @@ function* expandVaultSteps(chunks: ReturnType<typeof parsePng>) {
   const headers = chunks.filter(chunk => chunk.type === VAULT_CHUNK_TYPE);
   if (headers.length !== 1 || chunks.some(chunk => chunk.type === WILDZ_PROOF_APPEND_CHUNK_TYPE || chunk.type === PROOF_CHUNK_TYPE))
     throw Error("wilds_vault_proof_invalid");
-  const { header, inventory } = readVaultSourcePayload(chunks, headers[0]!.data);
+  const { header, inventory } = yield* readVaultSourceSteps(chunks, headers[0]!.data);
   // All input views have now been decoded into immutable JSON.
   yield;
   const player = { ...header.player, playState: { ...header.player.playState, inventory } };
