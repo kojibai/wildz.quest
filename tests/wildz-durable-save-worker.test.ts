@@ -394,6 +394,7 @@ test("twelve moves reuse admitted cards and history in both worker directions an
   }
   assert.deepEqual(counts(), before);
   const reopened = await loadWildzRestoredOwnerState({ database: db, session });
+  assert.ok(reopened, "the saved owner must be available offline");
   assert.deepEqual(reopened.playState.actionHistory.slice(0, history.length), history);
   assert.deepEqual(reopened.playState.actionHistory, state.actionHistory);
   assert.deepEqual(reopened.playState.inventory, state.inventory);
