@@ -86,7 +86,7 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
     },
     async authenticateCurrent(current) {
       const source = sourceRecord(current.instance.instanceId);
-      return !!source && same(source, current.source) && source.instance.head === current.instance.head && source.command.definition.digest === current.definition.digest && source.command.planDigest === current.planDigest;
+      return !!source && (source === current.source || same(source, current.source)) && source.instance.head === current.instance.head && source.command.definition.digest === current.definition.digest && source.command.planDigest === current.planDigest;
     }
   });
   async function resolve(instanceId: string): Promise<CreationCurrentSource | null> {

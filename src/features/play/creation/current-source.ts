@@ -1,3 +1,4 @@
+import { isRetainedWorldProof } from '../immutable-proof-data';
 import { assertCreationData, parseCreationDefinition } from './definition';
 import { verifyCreationInstance, type CreationInstance } from './instance';
 import type { CreationDefinition } from './types';
@@ -44,7 +45,17 @@ export function createCreationCurrentSourcePort(rail?: CreationCurrentSourceRail
                     return unavailable('creation_current_source_query_invalid');
                 const raw = await rail.read(freezeConstructionProof({ ...query }));
                 assertCreationData(raw);
-                const source = freezeConstructionProof(JSON.parse(JSON.stringify(raw))) as CreationCurrentSource;
+                // Always issue a fresh rail-bound envelope. A private immutable
+                // construction row already has snapshot semantics.
+                const row = raw as CreationCurrentSource;
+                const held = Object.getOwnPropertyDescriptor(row, 'source');
+                let source: CreationCurrentSource;
+                if (held?.enumerable && isRetainedWorldProof(held.value)) {
+                    const envelope = JSON.parse(JSON.stringify({ ...row, source: null }));
+                    source = Object.freeze({ ...freezeConstructionProof(envelope), source: held.value });
+                } else {
+                    source = freezeConstructionProof(JSON.parse(JSON.stringify(raw)));
+                }
                 if (Object.keys(source).sort().join(',') !== 'definition,instance,planDigest,source,status' || source.status !== 'available' || !verifyCreationInstance(source.instance) || !validConstructionHead(source.planDigest) || source.instance.instanceId !== query.instanceId || source.instance.worldId !== query.worldId || source.instance.spaceId !== query.spaceId || parseCreationDefinition(source.definition).digest !== source.instance.definitionDigest || (await rail.authenticateCurrent(source)) !== true)
                     return unavailable('creation_current_source_unverified');
                 currentChecks.set(source, () => rail.authenticateCurrent(source));

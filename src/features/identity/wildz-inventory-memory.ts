@@ -11,7 +11,7 @@ import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import type { PlayState } from "../play/game-state";
 import { hasVerifiedWildsCard, rememberAdmittedWildsCardVerification, portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
-import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
+import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
 
 const SCHEMA = "receiz.wildz.inventory_memory.v1";
 // Bump when canonical card admission rules change. Old memories then take the full verifier path once.
@@ -321,8 +321,8 @@ export async function readWildzInventoryMemoryHead(database: WildzContinuityData
   } catch { return null; }
 }
 
-export async function studioReceiptReader(database: WildzContinuityDatabase, owner: Owner) {
-  const key = await database.read<unknown>("wrappingKeys", KEY).catch(() => null);
+export async function studioReceiptReader(database: WildzContinuityDatabase, owner: Owner, tx?: WildzContinuityTransaction) {
+  const key = await (tx ? tx.get<unknown>("wrappingKeys", KEY) : database.read<unknown>("wrappingKeys", KEY)).catch(() => null);
   return (source: unknown) => authenticateHead(source as Memory | null, key, owner, "studio-receipt");
 }
 

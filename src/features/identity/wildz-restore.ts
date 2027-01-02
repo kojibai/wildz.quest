@@ -1,4 +1,5 @@
 import { pinReceivedQuarantine, reuseArchive, type HeldArchive } from "../play/wilds-held-archive";
+import { prepareOpeningCreations } from "../play/creation/world-source";
 import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-immutability";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
 import { createAdmittedWildsInventory } from "../play/admitted-inventory";
@@ -465,6 +466,10 @@ export async function loadWildzRestoredOwnerState(input: {
     if (record.keyId === input.session.keyId && record.actorId === input.session.actorId
       && (record.schema === OWNER_STATE_SCHEMA || record.schema === LEGACY_OWNER_PLAY_STATE_SCHEMA)
       && Array.isArray(record.playState?.inventory)) {
+      // Pin private crews before the carried-card reader touches their descendants.
+      if (input.openingRead && record.playState.ownedWorldAdditions?.creations) {
+        await prepareOpeningCreations(record.playState.ownedWorldAdditions, input.session.actorId);
+      }
       const [remembered, carried] = await Promise.all([
         restoreWildzInventoryMemory(input.database, input.session, record.playState.inventory),
         restoreWildzCarriedCards(input.database, input.session, record.playState).catch(() => false),

@@ -1,6 +1,7 @@
 import {validOrigin,worldGridKey,type WorldPoint} from "./wilds-world-frame";
 import {regionForPosition, WILDS_REGION_SIZE} from "./multiplayer-core";
-import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+import { isRetainedWorldProof } from "./immutable-proof-data";
+import { backgroundDigest, canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
 export function constructionRegion(point: WorldPoint): WildsConstructionRegion {
   const local=regionForPosition(point);
@@ -31,7 +32,18 @@ function releaseReductionDigests() {
   reductionDigests.clear();
   retainedChars = 0;
 }
+// The cold reader owns these strict, immutable JSON rows. Only retain the
+// computed hash, never a claimed digest, encoded crew, or admission decision.
+const preparedCommands = new WeakMap<object,string>();
+export async function prepareConstructionCommandDigest(command: object) {
+  if (!isRetainedWorldProof(command) || preparedCommands.has(command)) return;
+  preparedCommands.set(command, await backgroundDigest(canonicalPortableCardJson(command)));
+}
 export function constructionProofDigest(value: unknown): string {
+  if (value && typeof value === "object") {
+    const prepared = preparedCommands.get(value);
+    if (prepared) return prepared;
+  }
   const text = canonicalPortableCardJson(value);
   if (typeof text !== 'string' || text.length < 256 || text.length > 65536 || typeof self === 'undefined')
     return sha256PortableBasis(text);

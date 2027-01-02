@@ -1,4 +1,4 @@
-import { canonicalPortableCardJson, canonicalEventWithReceipt, sha256PortableBasis } from "./portable-card";
+import { backgroundDigest, canonicalPortableCardJson, canonicalEventWithReceipt, sha256PortableBasis } from "./portable-card";
 import { isRetainedWorldProof } from "./immutable-proof-data";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 
@@ -241,7 +241,11 @@ function buildWorldEvent<T>(input: WildsWorldEventInput<T>, receipt?: { payload?
   validateInput(input);
   const basis = eventBasis(input);
   const text = receipt ? canonicalEventWithReceipt(basis,receipt) : canonicalPortableCardJson(basis);
-  const digestHex = sha256PortableBasis(text).slice("sha256:".length);
+  return sealEventBasis(basis, sha256PortableBasis(text));
+}
+
+function sealEventBasis<T>(basis: ReturnType<typeof eventBasis<T>>, digest: string) {
+  const digestHex = digest.slice("sha256:".length);
   return {
     ...basis,
     eventId: `wve:${digestHex}`,
@@ -249,28 +253,51 @@ function buildWorldEvent<T>(input: WildsWorldEventInput<T>, receipt?: { payload?
   };
 }
 
+function carriedEventInput(event: CompatibleWildsWorldEvent) {
+  return {
+    kind: event.kind,
+    actorId: event.actorId,
+    causeId: event.causeId,
+    pulse: event.pulse,
+    kaiKlok: event.kaiKlok,
+    occurredAt: event.occurredAt,
+    previousEventId: event.previousEventId,
+    payload: event.payload
+  };
+}
+
+// Materialize exactly the same v4 basis and payload as the synchronous
+// verifier. Only pinned JSON can survive the await. All envelope, digest,
+// predecessor and construction checks still run in the ordinary verifier.
+const preparedReceipts = new WeakMap<WildsWorldEvent, { rebuilt: WildsWorldEvent; payload: string }>();
+export async function prepareWorldEventReceipt(event: WildsWorldEvent) {
+  if (!isRetainedWorldProof(event) || event.schema !== "receiz.wilds_world_event.v4" || preparedReceipts.has(event)) return;
+  const input = { ...carriedEventInput(event), uPulse: event.uPulse };
+  validateInput(input);
+  const basis = eventBasis(input);
+  const receipt: {payload?:string} = {};
+  const digest = await backgroundDigest(canonicalEventWithReceipt(basis, receipt));
+  if (receipt.payload !== undefined) {
+    preparedReceipts.set(event, { rebuilt: sealEventBasis(basis, digest), payload: await backgroundDigest(receipt.payload) });
+  }
+}
+
 export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous?: CompatibleWildsWorldEvent | null,
   onReceiptDigest?: (digest:string)=>void) {
   const receipt: {payload?:string} | undefined = onReceiptDigest ? {} : undefined;
+  let preparedPayload: string | undefined;
   const errors: string[] = [];
   try {
-    const input = {
-      kind: event.kind,
-      actorId: event.actorId,
-      causeId: event.causeId,
-      pulse: event.pulse,
-      kaiKlok: event.kaiKlok,
-      occurredAt: event.occurredAt,
-      previousEventId: event.previousEventId,
-      payload: event.payload
-    };
+    const input = carriedEventInput(event);
     if (event.schema === "receiz.wilds_world_event.v3") {
       validateInput(input);
       const digestHex = sha256PortableBasis(canonicalPortableCardJson(legacyEventBasis(input))).slice("sha256:".length);
       if (event.schema !== "receiz.wilds_world_event.v3" || event.worldId !== WILDS_WORLD_ID) errors.push("wilds_world_schema_invalid");
       if (event.eventId !== `wve:${digestHex}` || event.digest !== `sha256:${digestHex}`) errors.push("wilds_world_digest_invalid");
     } else if (event.schema === "receiz.wilds_world_event.v4") {
-      const rebuilt = buildWorldEvent({ ...input, uPulse: event.uPulse },receipt);
+      const prepared = receipt && preparedReceipts.get(event);
+      const rebuilt = prepared?.rebuilt ?? buildWorldEvent({ ...input, uPulse: event.uPulse },receipt);
+      preparedPayload = prepared?.payload;
       if (event.schema !== rebuilt.schema || event.worldId !== rebuilt.worldId) errors.push("wilds_world_schema_invalid");
       if (event.uPulse !== rebuilt.uPulse
         || event.sequence !== event.kaiKlok
@@ -291,7 +318,8 @@ export function verifyWildsWorldEvent(event: CompatibleWildsWorldEvent, previous
         || compareWildsWorldEvents(previous, event) >= 0) errors.push("wilds_world_previous_event_invalid");
     }
   }
-  if (!errors.length && receipt?.payload !== undefined) onReceiptDigest?.(sha256PortableBasis(receipt.payload));
+  if (!errors.length && preparedPayload !== undefined) onReceiptDigest?.(preparedPayload);
+  else if (!errors.length && receipt?.payload !== undefined) onReceiptDigest?.(sha256PortableBasis(receipt.payload));
   return { ok: errors.length === 0, errors: [...new Set(errors)] };
 }
 

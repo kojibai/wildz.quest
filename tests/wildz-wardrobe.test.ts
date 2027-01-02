@@ -1296,6 +1296,36 @@ test("nearby published original outfits and portrait changes invalidate the visu
   assert.equal(fieldLookHint({portrait}),fieldLookHint({portrait:JSON.parse(JSON.stringify(portrait))}));
 });
 
+test("cold opening projects exact admitted clothing without replaying its native proof",async()=>{
+  const {artifacts,encode}=await fixture();
+  const original=await encode(await styleDocument(first,{
+    state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(first).cents,
+    purchaseId:"market:purchase:"+first.id,transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"b".repeat(64),amountPhiMicro:"3385"
+  }),first.id);
+  const db=createMemoryWildzContinuityDatabase();
+  const writer=wardrobeStore(db,artifacts);
+  const saved={keyId:alice.identityRef,characterDigest:alice.digest,originals:[original],selection:{outfit:first.id}};
+  await db.transaction(["meta"],"readwrite",await writer.prepareAppearance(scope,aliceHandle,saved));
+  let opens=0;
+  const cold=()=>wardrobeStore(db,{async verifyAndOpen(file){
+    opens++;return artifacts.verifyAndOpen(file);
+  }});
+  assert.deepEqual(await cold().readOpeningStyles(scope,aliceHandle),{outfit:first});
+  assert.deepEqual(await cold().readOpeningStyles(scope,aliceHandle),{outfit:first});
+  assert.equal(opens,0);
+  assert.deepEqual(await cold().readOpeningStyles(scope,bobHandle),{});
+  assert.equal(opens,1);
+  const [key]=db.dump().meta.find(([k])=>String(k).includes(":studio-receipt:"))!;
+  await db.transaction(["meta"],"readwrite",tx=>tx.delete("meta",key));
+  assert.deepEqual(await cold().readOpeningStyles(scope,aliceHandle),{outfit:first});
+  assert.deepEqual(await cold().readOpeningStyles(scope,aliceHandle),{outfit:first});
+  assert.equal(opens,2,"an older install learns its missing display record once");
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...original,exactBytesB64u:"bad"},
+    "wildz:styles:original:"+original.artifactSha256));
+  await assert.rejects(cold().readOpeningStyles(scope,aliceHandle));
+});
+
 test("restored Studio receipts reuse only the exact device-admitted original on cold Ledger open",async()=>{
   const {artifacts,encode}=await fixture();
   const purchased=await encode(await styleDocument(first,{

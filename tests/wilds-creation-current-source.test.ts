@@ -1,3 +1,4 @@
+import { freezePlainProof } from '../src/features/play/immutable-proof-data';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { creationOperationContextFixture } from './support/creation-operation-fixtures';
@@ -138,4 +139,22 @@ test('draft verification sends no state, and the real worker still rejects a mod
     scope.onmessage({data:structuredClone(request)});
     assert.deepEqual(replies[1].projection,projectCreationPhysical(f.instance,f.context.definition,f.plan));
     assert.equal(f.store.snapshot().projections.length,0);
+});
+
+test('current creation reuses only pinned rows and still checks each live rail', async () => {
+    const f = fixture(), raw = f.row();
+    freezePlainProof(raw.source);
+    let active = true;
+    const port = createCreationCurrentSourcePort({read: async () => raw, authenticateCurrent: async () => active});
+    const first = await port.read(f.query);
+    assert.equal(first.status, 'available');
+    if (first.status !== 'available') return;
+    assert.equal(first.source, raw.source);
+    assert.notEqual(first, await port.read(f.query));
+    active = false;
+    assert.equal(await verifyCurrentCreationSource(first), false);
+    const mutable = f.row();
+    const copy = await createCreationCurrentSourcePort({read: async () => mutable, authenticateCurrent: async () => true}).read(f.query);
+    assert.equal(copy.status, 'available');
+    if (copy.status === 'available') assert.notEqual(copy.source, mutable.source);
 });

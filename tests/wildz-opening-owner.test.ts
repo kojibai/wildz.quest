@@ -214,3 +214,21 @@ test("large histories never accumulate into a single 64-card opening page", () =
   for (const frame of frames.slice(0,-1)) receive(frame);
   assert.deepEqual(receive(frames.at(-1)!)?.value,held);
 });
+
+test("owner transport shares only byte-equivalent creation records and preserves every alias and revision", () => {
+  const original = { crew: [{ history: ["held", 3] }], at: 0 };
+  for (const body of [structuredClone(original), { ...original, at: -0 }, { ...original, crew: [] },
+    { at: 0, crew: original.crew }, { ...original, media: new Uint8Array([9]) }]) {
+    const event = { payload: { record: body } };
+    const world = { creations: { hut: original }, creationEvents: { hut: event, history: event } };
+    const input = { ...source, playState: { ...source.playState, ownedWorldAdditions: world } };
+    const receive = receiveOwnerPages(() => {});
+    const result = pages(input).map(receive).at(-1)?.value as typeof input;
+    assert.deepEqual(result, input);
+    const restored = result.playState.ownedWorldAdditions;
+    assert.equal(restored.creationEvents.hut, restored.creationEvents.history);
+    assert.equal(restored.creations.hut === restored.creationEvents.hut.payload.record,
+      Object.is(body.at,0) && JSON.stringify(original) === JSON.stringify(body));
+    assert.notEqual(world.creations.hut, world.creationEvents.hut.payload.record);
+  }
+});

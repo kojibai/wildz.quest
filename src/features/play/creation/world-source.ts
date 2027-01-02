@@ -1,12 +1,13 @@
 import { exactHeldRow } from "../wilds-held-archive";
-import { isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
+import { yieldWildzForeground } from "../../../lib/performance/wildz-foreground-yield";
+import { freezePlainProof, isRetainedWorldProof, isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
 import type {WorldPoint} from "../wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./frame";
 import { WILDS_BUILDING_CLEARANCE_RULE_HEAD, type WildsBuildingClearanceSourceCheckpoints } from '../wilds-building-clearance';
 import {CREATION_WORLD_GEAR_ACTION_RULE_HEAD,verifyWorldCreationActionRecord,type WildsCreationActionRecord} from './world-action';
 import { emptyAdventureCondition, validateAdventureCondition, type AdventureCardCondition } from '../adventure/card-condition';
 import { verifyAnyWildsCard, type PortableCardAsset } from '../portable-card';
-import { constructionProofDigest, freezeConstructionProof, validConstructionHead, validConstructionId, validConstructionKai } from '../wilds-construction-project';
+import { prepareConstructionCommandDigest, constructionProofDigest, freezeConstructionProof, validConstructionHead, validConstructionId, validConstructionKai } from '../wilds-construction-project';
 import { checkpointWildsWorld, wildsMaterialCustodian, type WildsWorldProjection } from '../wilds-world-state';
 import { assertCreationData, parseCreationDefinition } from './definition';
 import { compileCreation, type CreationCompileContext, type CreationPlan } from './compiler';
@@ -24,7 +25,7 @@ import { admitWildsOriginalDiscoveryPhysicalNeighborhood } from '../wilds-discov
 import { composeWildsBurrowPhysical } from '../wilds-burrow';
 import { composeWildsInteriorConstruction } from '../wilds-construction-physics';
 import type { CreationDefinition } from './types';
-import { verifyWildsWorldEvent, type WildsWorldEvent } from '../wilds-world-event';
+import { prepareWorldEventReceipt, verifyWildsWorldEvent, type WildsWorldEvent } from '../wilds-world-event';
 import { verifyWildsMaterialLot } from '../wilds-steward-construction';
 import { sameWildzPlayerCoordinate } from '../../../lib/receiz/wildz-player-coordinate';
 import { CREATURE_CREATION_TECHNIQUE_RULE_V1 } from '../creature-capability-identity';
@@ -127,6 +128,24 @@ function creationPayloadDigest(event: WildsWorldEvent) {
   const digest = constructionProofDigest(event.payload);
   if (isDeeplyFrozenPlainProofData(event)) eventPayloadDigests.set(event, digest);
   return digest;
+}
+
+/** Private IndexedDB rows only. Keep a single command or receipt in flight.
+ * Mutable, malformed and older records retain the synchronous verifier. */
+export async function prepareOpeningCreations(input: CreationPersistenceInput, ownerId: string) {
+  for (const [id, source] of Object.entries(input.creations ?? {})) {
+    try {
+      freezePlainProof(source);
+      if (!isRetainedWorldProof(source) || source.instance.instanceId !== id ||
+          (source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId))) continue;
+      const event = input.creationEvents?.[source.actions?.[0]?.priorEventId ?? id];
+      if (!event) continue;
+      freezePlainProof(event);
+      await prepareConstructionCommandDigest(source.command);
+      await prepareWorldEventReceipt(event);
+    } catch { /* Ordinary projection owns rejection and legacy recovery. */ }
+    await yieldWildzForeground();
+  }
 }
 
 export function projectWildsCreationPersistence(input: CreationPersistenceInput, ownerId?: string): WildsCreationPersistence {

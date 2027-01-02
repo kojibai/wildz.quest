@@ -34,6 +34,40 @@ function jsonTree(value: unknown, depth = 0): boolean {
   return true;
 }
 
+// The private IDB clone contains a current building and its complete event
+// record. Structured clone can carry both references with one body. Compare
+// every plain field in wire order, including signed zero. Leave binary data,
+// unknown shapes and any differing revision in their original positions.
+function identicalRow(left: unknown, right: unknown, depth = 0): boolean {
+  if (Object.is(left, right)) return true;
+  if (depth > 64) return false;
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+  } else if (!record(left) || !record(right)) return false;
+  const keys = Object.keys(left), other = Object.keys(right);
+  if (keys.length !== other.length) return false;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    if (key !== other[i] || !identicalRow((left as Fields)[key], (right as Fields)[key], depth + 1)) return false;
+  }
+  return true;
+}
+
+function shareCreationBodies(state: Fields) {
+  const world = state.ownedWorldAdditions;
+  if (!record(world) || !record(world.creations) || !record(world.creationEvents)) return state;
+  let shared: Fields | undefined;
+  for (const [id, source] of Object.entries(world.creations)) {
+    const event = world.creationEvents[id];
+    if (!record(source) || !record(event) || !record(event.payload)) continue;
+    const body = event.payload.record;
+    if (source === body || !identicalRow(source, body)) continue;
+    shared ??= { ...world.creations };
+    shared[id] = body;
+  }
+  return shared ? { ...state, ownedWorldAdditions: { ...world, creations: shared } } : state;
+}
+
 export function* ownerPages(value: unknown): Generator<Frame> {
   const state = record(value) && value.playState;
   if (!record(value) || !record(state) || !Array.isArray(state.inventory) || state.inventory.length < 64 ||
@@ -48,7 +82,7 @@ export function* ownerPages(value: unknown): Generator<Frame> {
     adventureConditions: Object.entries(state.adventureConditions),
     hearttreeConditions: Object.entries(state.hearttreeConditions)
   };
-  yield { kind: "start", value: { ...value, playState: { ...state, inventory: [], adventureConditions: {},
+  yield { kind: "start", value: { ...value, playState: { ...shareCreationBodies(state), inventory: [], adventureConditions: {},
     hearttreeConditions: {}, ...(progress && { livingProgress: {} }) } },
     counts: { inventory: tables.inventory.length, livingProgress: tables.livingProgress.length, adventureConditions: tables.adventureConditions.length,
       hearttreeConditions: tables.hearttreeConditions.length } };

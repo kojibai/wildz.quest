@@ -14,7 +14,7 @@ import { createWildsWorldEvent } from '../src/features/play/wilds-world-event';
 import { prepareReceivedWildsWorldProofs } from '../src/features/play/wilds-received-proof-immutability';
 import { cloneWildsWorldWorkerInput, decodeWildsWorldWorkerResult, encodeWildsWorldWorkerResult } from '../src/features/play/wilds-world-worker-transfer';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
-import { resolveWorldCreationBuild, createWorldCreationSourceCompiler, creationWorldSourceHead, creationWorldAvailability, compileWorldCreationSource, projectWildsCreationPersistence, resolveWorldCreationLivestockShelter, isWorldCreationSuccessor, type WildsCreationConstructCommand, type WildsCreationEvolveCommand, type WildsCreationBuildCommand } from '../src/features/play/creation/world-source';
+import { prepareOpeningCreations, resolveWorldCreationBuild, createWorldCreationSourceCompiler, creationWorldSourceHead, creationWorldAvailability, compileWorldCreationSource, projectWildsCreationPersistence, resolveWorldCreationLivestockShelter, isWorldCreationSuccessor, type WildsCreationConstructCommand, type WildsCreationEvolveCommand, type WildsCreationBuildCommand } from '../src/features/play/creation/world-source';
 import { createCreationDefinition } from '../src/features/play/creation/definition';
 import { compileCreation, type CreationCompileContext, type CreationPlan } from '../src/features/play/creation/compiler';
 import { selectCreationResources } from '../src/features/play/creation/resources';
@@ -781,4 +781,25 @@ test('durable walking saves transfer held building histories once, return no dup
   const cold = await loadWildzRestoredOwnerState({database,session});
   assert.deepEqual(cold?.playState.ownedWorldAdditions.creations,owned.creations);
   assert.deepEqual(cold?.playState.ownedWorldAdditions.creationEvents,owned.creationEvents);
+});
+
+test('cold construction hashes preserve the exact receipt and cannot admit changed crews, events or owners', async () => {
+  const f = fixture(), result = new WildsWorldService({ checkpoint: checkpointWildsWorld(f.world) }).execute(f.command, authority);
+  const expected = projectWildsCreationPersistence(result.projection, actorId);
+  const id = f.command.instanceId;
+  assert.ok(expected.creations[id]);
+  const cold = structuredClone(expected);
+  await prepareOpeningCreations(cold, actorId);
+  assert.ok(Object.isFrozen(cold.creations[id].command.workerSources[0].card));
+  const project = (rows: typeof cold, owner = actorId) => projectWildsCreationPersistence({ ...result.projection, ...rows }, owner);
+  assert.deepEqual(project(cold), expected);
+  assert.equal(project(cold, 'other').creations[id], undefined);
+  for (const mutation of ['crew','event','payload']) {
+    const changed = structuredClone(cold);
+    if (mutation === 'crew') (changed.creations[id].command.workerSources[0].condition as {fatigue:number}).fatigue = 100;
+    if (mutation === 'event') changed.creationEvents[id] = { ...changed.creationEvents[id], digest: 'sha256:' + '0'.repeat(64) };
+    if (mutation === 'payload') changed.creationEvents[id] = { ...changed.creationEvents[id], payload: {} };
+    await prepareOpeningCreations(changed, actorId);
+    assert.equal(project(changed).creations[id], undefined);
+  }
 });

@@ -133,13 +133,13 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   }
 
   // The same device memory as carried inventory. Each address holds one
-  // verified edition. Its recipe can project a Ledger row only, never title.
+  // verified edition. Its recipe projects display data only, never title.
   const receiptKind="studio-receipt";
   const receiptKey=(keyId:string,actorId:string,sha:string)=>
     wildzInventoryMemoryKey({keyId,actorId},receiptKind)+":"+sha;
   const receiptDigest=(original:unknown)=>sha256ReceizBytes(serializeReceizCompositeCanonical(original));
   async function receiptCoordinates(actorId:string,{item,original,purchase,acceptedKai,derived}:VerifiedStyle){
-    if(purchase?.buyer!==actorId || derived.appendCount)return;
+    if(purchase?.buyer!==actorId || derived.appendCount || derived.ownerReceizId!==actorId)return;
     const digest=await receiptDigest(original);
     return [item.id,original.artifactSha256,digest,JSON.stringify([item.origin,item.category,item.pattern,acceptedKai,purchase])];
   }
@@ -177,7 +177,9 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
           const [origin,category,pattern,acceptedKai,purchase]=JSON.parse(memory.coordinates[3]!) as
             [string,Piece["category"],number,string,StudioSettlement];
           const item=piece(origin,category,pattern);
-          if(item.id===id && purchase.buyer===actorId)return {item,purchase,acceptedKai,derived:{appendCount:0}};
+          // openStyle binds the settlement buyer to genesis. Only the
+          // untransferred original can have this device display record.
+          if(item.id===id && purchase.buyer===actorId)return {item,purchase,acceptedKai,derived:{appendCount:0,ownerReceizId:actorId}};
         }
       } catch { /* The ordinary SDK reader handles any unrecognized carrier. */ }
     }
@@ -187,6 +189,14 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       if(row)learn.push(row);
     }
     return source;
+  }
+
+  async function rememberMissing(keyId:string,handle:string,rows:string[][]|undefined,signal?:AbortSignal){
+    if(!rows?.length || signal?.aborted)return;
+    const write=await prepareReceiptWrites(keyId,handle,rows);
+    if(signal?.aborted)return;
+    try { await database.transaction(["meta"],"readwrite",tx=>write(tx)); }
+    catch { /* A closing database cannot invalidate the original just opened. */ }
   }
 
   // Rebuild receipts from the same held originals used by Owned. A five-piece
@@ -225,10 +235,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     }
     // Earlier installations have originals but no receipt checkpoints.
     // Upgrade only verified misses, once, on the full Ledger read.
-    if(learn?.length && !signal?.aborted){
-      const write=await prepareReceiptWrites(keyId,handle,learn);
-      if(!signal?.aborted)await database.transaction(["meta"],"readwrite",tx=>write(tx)).catch(()=>{});
-    }
+    await rememberMissing(keyId,handle,learn,signal);
     return Array.from(orders.values());
   }
 
@@ -459,25 +466,34 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return {pieces,unavailable};
   }
 
-  async function readSelected(scope:string,handle:string,requested?:Selection,exclude:readonly string[]=[]) {
+  async function readSelected(scope:string,handle:string,requested?:Selection,exclude:readonly string[]=[],opening=false) {
+    const keyId=scope.slice(0,scope.lastIndexOf("/"));
     // One consistent read for the selection, its heads and only the worn
     // originals. Keep SDK work outside the IndexedDB transaction.
-    const held=await database.transaction(["meta"],"readonly",async tx=>{
+    const held=await database.transaction(opening ? ["meta","wrappingKeys"] : ["meta"],"readonly",async tx=>{
       const selection=requested??await tx.get<Selection>("meta",lookKey(scope));
       if(!selection)return null;
       const heads=await findHeads(tx,closetKey(scope),Object.values(selection));
+      const reader=opening ? studioReceiptReader(database,{keyId,actorId:handle},tx) : undefined;
       const rows=await Promise.all(styleSlots.map(async slot=>{
         const id=selection[slot], sha=id && !exclude.includes(id) && heads[id];
-        if(id && sha)return {id,sha,original:await tx.get("meta",sourceKey(sha))};
+        if(!id || !sha)return;
+        const [original,checkpoint]=await Promise.all([tx.get("meta",sourceKey(sha)),
+          opening && !displayed.has(sha) ? tx.get("meta",receiptKey(keyId,handle,sha)) : undefined]);
+        return {id,sha,original,checkpoint};
       }));
-      return {selection,heads,rows};
+      return {selection,heads,rows,read:await reader};
     });
     if(!held)return null;
+    const learn:string[][]=[];
     const pieces=await Promise.all(held.rows.map(async row=>{
       if(!row)return [];
-      const source=await (requested ? verifyHead(row.id,row.sha,row.original) : displayHead(row.id,row.sha,row.original));
+      const source=requested ? await verifyHead(row.id,row.sha,row.original)
+        : held.read ? await receiptSource(handle,row.id,row.sha,row.original,row.checkpoint,held.read,learn)
+        : await displayHead(row.id,row.sha,row.original);
       return source.derived.ownerReceizId===handle ? [source.item] : [];
     }));
+    if(learn.length)await rememberMissing(keyId,handle,learn);
     return {selection:held.selection,heads:held.heads,pieces:pieces.flat()};
   }
 
@@ -589,9 +605,10 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       const pass=await database.read("meta",passKey(keyId));
       if(pass && await openPhotoPass(pass,keyId,handle,undefined,artifacts))return fit;
     };
-    const [look,portrait]=await Promise.all([
-      readEquipped(scope,handle),localPortrait().catch(()=>undefined)
+    const [held,portrait]=await Promise.all([
+      readSelected(scope,handle,undefined,[],true),localPortrait().catch(()=>undefined)
     ]);
+    const look=held ? resolveLook(held.selection,held.pieces) : {};
     return portrait?{...look,portrait}:look;
   }
 

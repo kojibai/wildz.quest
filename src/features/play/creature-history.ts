@@ -2,7 +2,7 @@ import { applyAdventureConditionDelta, validateAdventureCondition } from "./adve
 import { applyGrowthEvent, growthReferences } from "./growth-engine";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse } from "./kai-klok-moment";
 import { freezeProofData, isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
-import { canonicalPortableCardJson, sha256PortableBasis, canonicalHistoryParts, carriedHistoryDigestSteps, digestCarriedHistory, dialogueStreamingThreshold } from "./portable-card";
+import { backgroundDigest, canonicalPortableCardJson, sha256PortableBasis, canonicalHistoryParts, carriedHistoryDigestSteps, digestCarriedHistory, dialogueStreamingThreshold } from "./portable-card";
 import {
   CREATURE_HISTORY_NAMESPACE,
   type CreateCreatureHistoryAdmissionInput,
@@ -948,17 +948,6 @@ function replayEncoder() {
     const at = index + marker.length - 1;
     return shell.slice(0,at) + body + shell.slice(at);
   };
-}
-
-// The native operation is available offline. Keep only one digest in flight,
-// with the same portable algorithm if Web Crypto is unavailable or rejected.
-async function backgroundDigest(json: string) {
-  try {
-    const hash = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
-    return "sha256:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
-  } catch {
-    return sha256PortableBasis(json);
-  }
 }
 
 /** Both restore and synchronous admission consume these same exact checks. */
