@@ -1,3 +1,4 @@
+import { projectImportIdentity } from "./wildz-import-identity";
 import { nativeSnapshotBytes } from "./wildz-native-snapshot";
 import { createWildzWalletObservationStore } from "./wildz-wallet-observation";
 import { projectWildsWalletFromIdentityAccount } from "../../features/play/wallet/wilds-wallet-source-authority";
@@ -5,7 +6,6 @@ import { projectWildsWalletSummary } from "./wilds-wallet-projections";
 import {
   createReceizIdIdentity,
   parseReceizIdentityArtifactText,
-  projectReceizIdentityAccount,
   receizBase64UrlDecode,
   receizBase64UrlEncode,
   serializeReceizIdentityArtifact,
@@ -351,7 +351,7 @@ export function createWildzIdentityRepository(options: {
       return database.transaction(["meta"], "readonly", activeFromTransaction);
     },
     async prepare(keyFile: ReceizKeyFile) {
-      const projection = await projectReceizIdentityAccount(keyFile);
+      const projection = await projectImportIdentity(keyFile);
       if (projection.portableStateStatus === "invalid") throw new Error("wildz_identity_portable_state_invalid");
       const session = { ...sessionFromProjection(projection, keyFile.issuedAt), walletObservationEpoch: webCrypto.randomUUID() };
       const summary = projectWildsWalletFromIdentityAccount(projection)?.summary;

@@ -1,31 +1,32 @@
+import { retainWildzOriginal } from "../../lib/receiz/wildz-sealed-document-store";
 import { pinReceivedQuarantine, reuseArchive, type HeldArchive } from "../play/wilds-held-archive";
 import { prepareOpeningCreations } from "../play/creation/world-source";
-import { retainReceivedWildsWorldProofs } from "../play/wilds-received-proof-immutability";
+import { retainReceivedWorldSteps } from "../play/wilds-received-proof-immutability";
 import { yieldOpeningPaint } from "../play/schedule-after-paint";
-import { createAdmittedWildsInventory } from "../play/admitted-inventory";
+import { createAdmittedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
 import { prepareWildsIncomingInventory } from "../play/wilds-incoming-inventory";
-import { restoreWildzCarriedCards, retainWildzCarriedCards, wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
+import { retainWildzRestoredMemory, restoreWildzCarriedCards, retainWildzCarriedCards, wildzInventoryMemoryKey, restoreWildzInventoryMemory, retainWildzInventoryMemory } from "./wildz-inventory-memory";
 import { projectWildzContinuityExplorer } from "../play/wildz-explorer-proof";
 import { wardrobeHandle } from "../wardrobe/appearance";
 import { hasLaterWildsPlayerLedger, retainWildsExploration, wildsPlayerLedgerPulse } from "../play/wilds-play-state-source";
 import { normalizeWildsExplorationAtlas } from "../play/wilds-exploration-atlas";
 import { isVerifiedWildzCardDescendant } from "../../lib/receiz/wildz-card-descendant";
 import { verifiedWildzUploadAdditions } from "../../lib/receiz/wildz-upload-ownership";
-import { admitWildzUploadClaimCrewCustody, readWildzArtifactCrewCustody, restoreWildzCrewCustodyMemory, transferredWildzCrewAssetIds, wildzCrewOwnershipWitnesses, mergeWildzCrewCustody, wildzCrewCustodySources, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
+import { admitWildzUploadClaimCrewCustody, readWildzArtifactCrewCustody, restoreWildzCrewCustodyMemory, transferredWildzCrewAssetIds, wildzCrewOwnershipWitnesses, mergeWildzCrewCustody, wildzCrewCustodySources, wildzAdmittedCrewMemory, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { normalizeWildzCrewCustodySources, wildzCrewCustodySourceKey } from "../../lib/receiz/wildz-crew-custody-source";
 import {
   applyWildsInput,
   createOwnerBoundInitialPlayState,
   initialPlayState,
   normalizeWildsRuntimePlayState,
-  prepareOpeningWorldAdditions,
+  finishWildsProjection,
   type PlayState
 } from "../play/game-state";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "./wildz-genesis";
 import { canonicalPortableCardJson, verifyAnyWildsCard, type PortableCardAsset } from "../play/portable-card";
 import {
   createWildsPlayerVault,
-  normalizeWildsPlayerVaultInput,
+  normalizeWildsPlayerVaultInputSteps,
   mergeWildsRemotePlayerPlayState,
   reconcileWildsPlayerVault,
   takeImportedWildsPlayState,
@@ -276,6 +277,25 @@ export function advanceHeldWildzCompanions(local: PlayState, incoming: PlayState
 }
 
 export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, assets: readonly PortableCardAsset[]) {
+  const imported = takeImportedWildsPlayState(player);
+  // The importer normalized this exact player once. The extracted cards
+  // can arrive in a different order. Match each unique admitted object by
+  // reference, keeping signed player order. A migration, clone, omission
+  // or substitution must still go through independent normalization.
+  if (imported && imported.inventory.length === assets.length && player.playState.inventory.length === assets.length) {
+    const remaining = new Map<string, PortableCardAsset>();
+    for (const [index, card] of imported.inventory.entries()) {
+      if (player.playState.inventory[index] !== card || !isAdmittedWildsCard(card)) break;
+      remaining.set(card.id, card);
+    }
+    if (remaining.size === assets.length) {
+      for (const card of assets) {
+        if (!card || remaining.get(card.id) !== card) break;
+        remaining.delete(card.id);
+      }
+      if (!remaining.size) return imported;
+    }
+  }
   // A fresh array keeps migration and causal merge enabled. Only exact
   // admitted objects can skip the raw upload verifier inside normalization.
   const normalizedExpected = normalizeWildsRuntimePlayState({
@@ -283,7 +303,7 @@ export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, ass
     inventory: [...assets]
   }, player.playerId).inventory;
   const expected = new Map(normalizedExpected.map(asset => [asset.id, asset]));
-  const restored = takeImportedWildsPlayState(player) ?? normalizeWildsRuntimePlayState(player.playState, player.playerId);
+  const restored = imported ?? normalizeWildsRuntimePlayState(player.playState, player.playerId);
   if (restored.inventory.length !== expected.size) throw new Error("wildz_restore_binding_invalid");
   for (const asset of restored.inventory) {
     const source = expected.get(asset.id);
@@ -349,7 +369,7 @@ export function mergePlayerContinuity(
   };
 }
 
-function normalizedPlayerContinuity(
+function* normalizedPlayerContinuity(
   session: WildzIdentitySession,
   playState: PlayState,
   source: WildzPlayerContinuity | WildsPlayerVaultPayload | null | undefined,
@@ -359,7 +379,7 @@ function normalizedPlayerContinuity(
     throw new Error("wildz_restore_owner_mismatch");
   }
   const continuity = source ?? defaultPlayerContinuity();
-  const normalized = normalizeWildsPlayerVaultInput({
+  const normalized = yield* normalizeWildsPlayerVaultInputSteps({
     playerId: session.actorId,
     exportedAt,
     playState,
@@ -386,7 +406,15 @@ export function createStoredWildzPlayState(
   updatedAt = new Date().toISOString(),
   character?: WildzCharacterGenesis | null
 ): StoredWildzPlayState {
-  const normalized = normalizedPlayerContinuity(session, playState, player, updatedAt);
+  return finishWildsProjection(storedPlaySteps(session, playState, player, updatedAt, character));
+}
+
+function* storedPlaySteps(
+  session: WildzIdentitySession, playState: PlayState,
+  player: WildzPlayerContinuity | WildsPlayerVaultPayload | null,
+  updatedAt: string, character?: WildzCharacterGenesis | null
+): Generator<void, StoredWildzPlayState> {
+  const normalized = yield* normalizedPlayerContinuity(session, playState, player, updatedAt);
   const requestedCharacter = character === undefined && player && "playerId" in player ? player.character : character;
   const normalizedCharacter = requestedCharacter === null || requestedCharacter === undefined
     ? null
@@ -404,6 +432,10 @@ export function createStoredWildzPlayState(
 }
 
 function storedOwnerState(value: unknown, session: WildzIdentitySession, runtimeInventory?: PlayState["inventory"], archive?: HeldArchive): StoredWildzOwnerState | null {
+  return finishWildsProjection(storedOwnerSteps(value, session, runtimeInventory, archive));
+}
+
+function* storedOwnerSteps(value: unknown, session: WildzIdentitySession, runtimeInventory?: PlayState["inventory"], archive?: HeldArchive): Generator<void, StoredWildzOwnerState | null> {
   if (!value || typeof value !== "object") return null;
   const record = value as Partial<StoredWildzOwnerState> & { schema?: unknown };
   if (record.keyId !== session.keyId || record.actorId !== session.actorId || !record.playState) return null;
@@ -416,7 +448,8 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   const restored = reuseArchive(record.playState,archive);
   pinReceivedQuarantine(restored);
   const world = restored.ownedWorldAdditions;
-  if (world) retainReceivedWildsWorldProofs(world);
+  if (world) yield* retainReceivedWorldSteps(world);
+  yield;
   const storedInventory = record.playState.inventory;
   const knownInventory = runtimeInventory && createAdmittedWildsInventory(runtimeInventory, session.actorId)
     && Array.isArray(storedInventory) && storedInventory.length === runtimeInventory.length
@@ -426,7 +459,7 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
   try {
     if (record.schema === OWNER_STATE_SCHEMA) {
       if (!record.settings || !record.personalEvents || !record.canonicalCursor || !record.receipts) return null;
-      return createStoredWildzPlayState(session, playState, {
+      return yield* storedPlaySteps(session, playState, {
         settings: record.settings,
         personalEvents: record.personalEvents,
         canonicalCursor: record.canonicalCursor,
@@ -434,7 +467,7 @@ function storedOwnerState(value: unknown, session: WildzIdentitySession, runtime
       }, typeof record.updatedAt === "string" ? record.updatedAt : new Date(0).toISOString(), record.character ?? null);
     }
     if (record.schema === LEGACY_OWNER_PLAY_STATE_SCHEMA) {
-      return createStoredWildzPlayState(
+      return yield* storedPlaySteps(
         session,
         playState,
         null,
@@ -487,12 +520,19 @@ export async function loadWildzRestoredOwnerState(input: {
       // On large cold starts, leave a frame between authenticating the
       // ordered inventory and rebuilding every condition and growth row.
       if (input.openingRead && inventory.length >= 2048) await yieldOpeningPaint();
-      if (input.openingRead && record.playState.ownedWorldAdditions?.creations) {
-        try {
-          await prepareOpeningWorldAdditions(record.playState.ownedWorldAdditions, input.session.actorId);
-        } catch { /* Normalization below handles unsupported legacy rows. */ }
+      // Project the private clone once. Complete every step before publishing
+      // the owner, with paint opportunities only on the cold browser path.
+      const steps = storedOwnerSteps({ ...record, playState: { ...record.playState, inventory } }, input.session);
+      let started = performance.now();
+      let step = steps.next();
+      while (!step.done) {
+        if (input.openingRead && performance.now() - started >= 8) {
+          await yieldOpeningPaint();
+          started = performance.now();
+        }
+        step = steps.next();
       }
-      const stored = storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
+      const stored = step.value;
       if (!stored) return null;
       if (!carried) await retainWildzCarriedCards(input.database, input.session, stored.playState).catch(() => undefined);
       const state = await withoutTransferredCards(input.database, input.session.actorId, stored.playState);
@@ -863,7 +903,7 @@ export async function restoreWildzArtifactForSurface(input: {
         const inventory = importingWithQuarantine ? next.inventory : next.inventory.filter(card => !quarantinedIds.has(card.id));
         next = projectWildzQuarantinedInventory(next, inventory, quarantinedAssets, importingWithQuarantine);
         // Exact source survives independently of the gameplay projection.
-        await tx.put("meta", { bytes: input.bytes.slice(), mimeType: input.mimeType, name: input.name },
+        await tx.put("meta", { ...retainWildzOriginal(inspection,input.bytes), mimeType: input.mimeType, name: input.name },
           `wildz:retirement-quarantine:v1:${scope}:${quarantinedAssets.map(card => card.proof.digest).join(":")}`);
       }
       // The signed player still binds the complete original inventory. Filter
@@ -909,7 +949,7 @@ export async function restoreWildzArtifactForSurface(input: {
       const admittedSources = keepLaterLocalLedger && !shouldMergeIntoActiveVault ? [] : wildzCrewCustodySources(crewCustody);
       if (verifiedIdentity && admittedSources.length) {
         for (const source of admittedSources) await tx.put("meta", {
-          bytes: input.bytes.slice(), mimeType: input.mimeType
+          ...retainWildzOriginal(inspection,input.bytes), mimeType: input.mimeType
         }, `wildz:crew-seal-source:v1:${source.artifactSha256}`);
       }
       const previousSources = normalizeWildzCrewCustodySources(await tx.get("meta", sourceKey));
@@ -927,11 +967,8 @@ export async function restoreWildzArtifactForSurface(input: {
   }
   if (!committedOwnerState) throw new Error("wildz_restore_storage_failed");
   const committed = committedOwnerState as StoredWildzOwnerState;
-  await Promise.all([
-    retainWildzInventoryMemory(input.database, session, committed.playState.inventory).catch(() => undefined),
-    retainWildzCarriedCards(input.database, session, committed.playState).catch(() => undefined)
-  ]);
-  await retainWildzCrewCustodyMemory(input.database, session, crewCustody, committed.playState.inventory).catch(() => undefined);
+  const crew = wildzAdmittedCrewMemory(session, crewCustody, committed.playState.inventory);
+  await retainWildzRestoredMemory(input.database, session, committed.playState, crew).catch(() => undefined);
   const playerContinuity = continuityFromOwner(committed);
   if (additions.length) {
     // Pass the immutable SDK-verified instances to the upload index. Restored

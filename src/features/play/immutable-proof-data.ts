@@ -1,3 +1,4 @@
+import { isPinnedVaultJson } from "./vault-json";
 // Immutability is an eligibility check, never verification or admission.
 // Weak membership only avoids walking descendants already proved immutable.
 const immutablePlainObjects = new WeakSet<object>();
@@ -19,7 +20,7 @@ export function pinPlainProofData(value: unknown): boolean {
 function checkPlainData(value: unknown, seen: object[] | WeakSet<object>, pin: boolean): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value !== "object") return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-  if (immutablePlainObjects.has(value) || retainedProofs.has(value)) return true;
+  if (immutablePlainObjects.has(value) || retainedProofs.has(value) || isPinnedVaultJson(value)) return true;
   if (pin) Object.freeze(value);
   else if (!Object.isFrozen(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -111,6 +112,23 @@ export const isRetainedWorldProof = (value:unknown) =>
 
 export function freezePlainProof(value: unknown) {
   if (value && typeof value === "object" && retainedProofs.has(value)) return;
+  if (value && typeof value === "object" && isPinnedVaultJson(value)) {
+    // Dense, acyclic data properties are guaranteed by the private parser.
+    // Preserve the stricter world checks without indexing every descendant.
+    function valid(node: unknown, depth: number): boolean {
+      if (!node || typeof node !== "object") return typeof node !== "number" || Number.isFinite(node);
+      if (depth > 64) return false;
+      if (Array.isArray(node)) {
+        for (const child of node) if (!valid(child, depth + 1)) return false;
+      } else {
+        for (const key of Object.keys(node))
+          if (key === "toJSON" || !valid((node as Record<string,unknown>)[key], depth + 1)) return false;
+      }
+      return true;
+    }
+    if (valid(value, 0)) retainedProofs.add(value);
+    return;
+  }
   const objects = new Set<object>(), active = new Set<object>();
   const inspect = (item: unknown, depth: number): boolean => {
     if (item === null || typeof item === "string" || typeof item === "boolean") return true;

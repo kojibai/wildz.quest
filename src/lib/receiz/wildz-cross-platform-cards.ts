@@ -1,7 +1,7 @@
 import { yieldWildzForeground } from "../performance/wildz-foreground-yield";
 import { isVerifiedWildzCardDescendant, sameLivingOrigin } from "./wildz-card-descendant";
 import { admitLocallySealedWildsInventory } from "../../features/play/admitted-inventory";
-import { playerVaultAppends, readWildzRestoreSections } from "../../features/play/portable-vault-png";
+import { playerVaultAppends, readPrivateRestoreSections, readWildzRestoreSections } from "../../features/play/portable-vault-png";
 import {
   canonicalPortableCardJson, canonicalHistoryParts,
   portableCardBaseProofAsset,
@@ -81,6 +81,7 @@ function isCardLike(value: unknown): value is PortableCardAsset {
 }
 
 type ExtractionInput = {
+  onPlayerSectionsRead?: () => void;
   pngBasis: Uint8Array | null;
   verifiedPortableSnapshot: unknown | null;
   restoredVaultFiles: readonly RestoredReceizVaultFile[];
@@ -306,7 +307,8 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
     const basesById = new Map<string, string>();
     let sections: ReturnType<typeof readWildzRestoreSections>;
     try {
-      sections = readWildzRestoreSections(bytes);
+      sections = primary && input.onPlayerSectionsRead
+        ? yield* readPrivateRestoreSections(bytes) : readWildzRestoreSections(bytes);
     } catch {
       throw new Error("wildz_restore_card_proof_invalid");
     }
@@ -321,6 +323,8 @@ function* extractCardSteps(input: ExtractionInput, cooperative: boolean, isolate
     }
 
     const verified = sections.vault;
+    if (primary && verified.ok && verified.vaultDigest && playerVaultAppends(sections.appends).length === 1)
+      input.onPlayerSectionsRead?.();
     const vaultDigest = verified.vaultDigest;
     // Standalone cards carry no vault section. Every other error is fatal.
     if (verified.ok || verified.errors[0] !== "wilds_vault_proof_missing") {

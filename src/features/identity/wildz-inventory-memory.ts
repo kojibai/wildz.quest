@@ -255,6 +255,40 @@ export async function restoreWildzCarriedCards(database: WildzContinuityDatabase
   return complete;
 }
 
+// One activation has three independently authenticated heads. Prepare the
+// exact same v1 records outside IDB, then save the successful heads and
+// the first local key together. A failed optional memory never rolls back
+// the already committed player or grants admission to another group.
+export async function retainWildzRestoredMemory(database: WildzContinuityDatabase, owner: Owner, state: PlayState,
+  crew?: { cards: PortableCardAsset[]; coordinates: string[] }) {
+  const existing = await database.read<unknown>("wrappingKeys", KEY);
+  const key = existing === null ? await crypto.subtle.generateKey(
+    { name:"HMAC",hash:"SHA-256",length:256 },false,["sign","verify"]) : existing;
+  if (!isKey(key)) throw Error("wildz_inventory_memory_key_invalid");
+  const groups: { cards: readonly PortableCardAsset[]; options?: Parameters<typeof prepareMemory>[3] }[] = [
+    { cards:state.inventory }
+  ];
+  const carried = carriedCards(state);
+  if (carried.length) groups.push({cards:carried,options:{kind:carriedKind}});
+  if (crew) groups.push({cards:crew.cards,options:{kind:"crew-custody",coordinates:crew.coordinates}});
+  const writes: { memory: Memory; cards: readonly PortableCardAsset[] }[] = [];
+  for (const {cards,options} of groups) {
+    const memory = await prepareMemory(database,owner,cards,options,key).catch(() => null);
+    if (memory) writes.push({memory,cards});
+  }
+  if (!writes.length) return;
+  const saved = await database.transaction(["meta","wrappingKeys"],"readwrite",async tx => {
+    if (existing === null) {
+      // Another tab may have won first enrollment. Never overwrite its key.
+      if (await tx.get("wrappingKeys", KEY) !== null) return false;
+      await tx.put("wrappingKeys",key,KEY);
+    }
+    for (const {memory} of writes) await tx.put("meta",memory,wildzInventoryMemoryKey(owner,memory.kind));
+    return true;
+  });
+  if (saved) for (const {memory,cards} of writes) rememberWrite(database,memory,cards);
+}
+
 async function memoryKey(database: WildzContinuityDatabase, create: boolean) {
   let key = await database.read<unknown>("wrappingKeys", KEY);
   if (key === null && create) {
@@ -290,11 +324,11 @@ async function signMemory<T extends Omit<Memory, "signature">>(key: CryptoKey, b
 }
 
 async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
-  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }) {
+  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }, localKey?: CryptoKey) {
   const carried = options?.kind === carriedKind;
   if (!Array.isArray(inventory) || !inventory.every(carried ? hasVerifiedWildsCard : isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
   const captured = Object.freeze([...inventory]);
-  const key = await memoryKey(database, true);
+  const key = localKey ?? await memoryKey(database, true);
   const coordinates: string[] = [];
   const checkpoint = carried ? { coordinates } : options ?? historyCheckpoint(captured);
   // Only an exact, independently verified frozen chain may be remembered.

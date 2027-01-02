@@ -1,7 +1,7 @@
 "use client";
 
 import type { WildzWalletObservation, WildzWalletObservationPort } from "../../../lib/receiz/wildz-wallet-observation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gateWildsWalletClientCapabilities, hydrateWildsWalletControllerState, renewWildsWalletControllerState, type WildsWalletControllerState, type WildsWalletPage, type WildsWalletReadResponse } from "./wilds-wallet-controller";
 import { createWildsWalletControllerDriver, type WildsWalletControllerDriver, wildsWalletSharedSessionCache } from "./wilds-wallet-controller-driver";
 
@@ -116,9 +116,14 @@ export function useWildsWalletController(
       setOperationError(message => message?.startsWith("Wallet connection") || message?.includes("No transfer was submitted. Reference:") ? null : message);
     }
   }, [driver, options.readAuthorization, renewReadAuthority]);
+  const preloadKey = useMemo(() => JSON.stringify([identityKey, authorityGeneration, sourceKey, options.incarnation]),
+    [identityKey, authorityGeneration, sourceKey, options.incarnation]);
   const admitSourceThenRefresh = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
     const expected = { identityKey: driver.state.identityKey, authorityGeneration: driver.state.authorityGeneration };
     const authorization = options.readAuthorization;
+    // Any actual read satisfies a queued preload for this exact source.
+    // Scheduling alone never counts as reading, even under Strict Mode.
+    if (authorization && expected.authorityGeneration) preloadGenerationRef.current = preloadKey;
     if (authorization?.projectSource) {
       void driver.projectSourceAuthority(() => authorization.projectSource!())
         .catch(() => { /* Failed projection grants no source authority; retry the read below. */ });
@@ -127,22 +132,18 @@ export function useWildsWalletController(
     // hold the live balance request behind a large imported proof archive.
     if (driver.state.identityKey !== expected.identityKey || driver.state.authorityGeneration !== expected.authorityGeneration) return;
     await refreshWithIdentityAuthority(refreshOptions);
-  }, [driver, options.readAuthorization, refreshWithIdentityAuthority]);
+  }, [driver, options.readAuthorization, preloadKey, refreshWithIdentityAuthority]);
   useEffect(() => {
     if (!backgroundReady) return;
-    const preloadKey = JSON.stringify([identityKey, authorityGeneration, sourceKey, options.incarnation]);
     if (!authorityGeneration || !options.readAuthorization || preloadGenerationRef.current === preloadKey) return;
     let disposed = false;
     const preload = () => {
-      if (disposed || document.visibilityState !== "visible") return;
-      // Mark only when the callback actually runs. Effect cleanup can cancel a
-      // scheduled preload (including Strict Mode's initial cleanup).
-      preloadGenerationRef.current = preloadKey;
+      if (disposed || preloadGenerationRef.current === preloadKey || document.visibilityState !== "visible") return;
       void admitSourceThenRefresh();
     };
     void wildzGameplayBackground.run(preload, { timeoutMs: 1_500 }).catch(() => undefined);
     return () => { disposed = true; };
-  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, identityKey, options.readAuthorization, sourceKey, options.incarnation]);
+  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, options.readAuthorization, preloadKey]);
   useEffect(() => {
     if (!backgroundReady) return;
     let disposed = false;

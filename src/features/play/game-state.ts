@@ -14,7 +14,6 @@ import {projectWildsClearanceHistory} from './wilds-building-clearance';
 import {resolveCreationMovement,resolveCreationFlight,creationFloorSupportAt,creationPositionIsClear,prepareCreationNavigation,type CreationNavigation} from './creation/navigation';
 import {createPlayerBreaths,restorePlayerBreaths,isPlayerBreaths,advancePlayerBreaths,recordPlayerExertion,playerBreathEnergy,recoverPlayerBreaths} from "./player-breath-energy";
 import { canSleepInCreationBed, type CreationBedSource } from './creation/bed';
-import { yieldOpeningPaint } from "./schedule-after-paint";
 import { compileWorldCreationSource, creationPersistenceSteps, type WildsCreationSourceRecord } from './creation/world-source';
 import { projectCreationPhysical } from './creation/projection';
 import { initialWildsWorldProjection } from './wilds-world-state';
@@ -646,6 +645,16 @@ export function parseWildsCheckpoint(serialized: string) {
  * Parsed uploads/storage have no runtime admission and take the full verifier path.
  */
 export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: string): PlayState {
+  return finishWildsProjection(normalizeWildsRuntimePlayStateSteps(state, ownerReceizId));
+}
+
+export function finishWildsProjection<T>(steps: Generator<void, T>): T {
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+export function* normalizeWildsRuntimePlayStateSteps(state: PlayState, ownerReceizId: string): Generator<void, PlayState> {
   const admitted = createAdmittedWildsInventory(state.inventory, ownerReceizId);
   // A convergence array is new even when its exact immutable cards are already
   // admitted. Preserve those objects while still running normal migration and
@@ -712,7 +721,8 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     if (adventure) source.state.adventureConditions = state.adventureConditions;
     if (hearttree) source.state.hearttreeConditions = state.hearttreeConditions;
   }
-  const result = restorePlayStateSource(
+  yield;
+  const result = yield* restorePlayStateSteps(
     source,
     ownerReceizId,
     admitted ?? undefined,
@@ -720,6 +730,7 @@ export function normalizeWildsRuntimePlayState(state: PlayState, ownerReceizId: 
     state.explorationAtlas,
     true
   );
+  yield;
   // These are new maps from the normal projector. Only its own immutable
   // output can avoid a later JSON round trip. Recheck ownership and event
   // eligibility on every projection, including after inventory changes.
@@ -792,29 +803,6 @@ function sameOwnedWorldActor(left: string, right: string) {
 // Exact field order, custody, additional namespaces and owner all matter.
 type ProjectedWorld={owner:string;input:object;source:object;result:WildsOwnedWorldAdditions};
 let lastProjectedWorld:WeakRef<ProjectedWorld>|undefined;
-/** Cold IDB clone only. Pin before yielding, then reuse the usual exact
- * input snapshot on the synchronous player read. No untrusted key is used. */
-export async function prepareOpeningWorldAdditions(world:WildsOwnedWorldAdditions, owner:string) {
-  if (!world.creations || !Object.keys(world.creations).length || typeof WeakRef === "undefined") return;
-  retainReceivedWildsWorldProofs(world);
-  if (!pinPlainProofData(world)) return;
-  const steps = ownedWorldSteps(world,owner);
-  let start = performance.now();
-  for (let step = steps.next(); !step.done; step = steps.next()) {
-    if (performance.now() - start >= 8) {
-      await yieldOpeningPaint();
-      start = performance.now();
-    }
-  }
-}
-
-function normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):WildsOwnedWorldAdditions {
-  const steps = ownedWorldSteps(value, ownerReceizId);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
-}
-
 function* ownedWorldSteps(value:unknown, ownerReceizId?:string):Generator<void, WildsOwnedWorldAdditions> {
   const held=lastProjectedWorld?.deref();
   // Never substitute another worker's independently cloned source. The
@@ -873,9 +861,11 @@ function* projectOwnedWorld(value: unknown, ownerReceizId?: string): Generator<v
   const materialState = (value: Record<string, string> | undefined) => Object.fromEntries(Object.entries(value ?? {})
     .filter(([lotId, targetId]) => ownedLotIds.has(lotId) && typeof targetId === "string" && targetId.length > 0)
     .sort(([left], [right]) => left.localeCompare(right)));
+  yield;
   const construction = projectWildsConstructionPersistence(input, ownerReceizId);
   const consumedMaterialLots = materialState(input.consumedMaterialLots);
   const creation = yield* creationPersistenceSteps({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
+  yield;
   return {
     ...projectWildsResourcePackagePersistence(input, ownerReceizId),
     ...projectWildsClearanceHistory(input),
@@ -974,10 +964,7 @@ export function restorePlayState(
 // Normal gameplay, imports and legacy readers remain synchronous. Only the
 // opening reader schedules pauses, while it still owns the private snapshot.
 function restorePlayStateSource(...args: Parameters<typeof restorePlayStateSteps>): PlayState {
-  const steps = restorePlayStateSteps(...args);
-  let result = steps.next();
-  while (!result.done) result = steps.next();
-  return result.value;
+  return finishWildsProjection(restorePlayStateSteps(...args));
 }
 
 function* restorePlayStateSteps(
@@ -1114,7 +1101,7 @@ function* restorePlayStateSteps(
       adventureConditions[asset.id] = condition;
       if (!Object.hasOwn(hearttreeConditions, asset.id) || !hearttreeConditions[asset.id]) hearttreeConditions[asset.id] = adventureConditionToHearttree(condition);
     }
-    if (projected >= 256) yield;
+    yield;
     for (const receipt of restoredHearttreeReceipts) {
       for (const [assetId, consequence] of Object.entries(receipt.consequences.cards)) {
         if (!Object.hasOwn(adventureConditions, assetId)) continue;
@@ -1154,7 +1141,9 @@ function* restorePlayStateSteps(
     const restoredPlayer = readWorldPoint(saved.player) ?? fallback.player;
     // Only the private JSON parse above is eligible. Keep the same immutable
     // rows through admission and later previews, just as for worker transfers.
-    const restoredWorldAdditions = normalizeOwnedWorldAdditions(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
+    yield;
+    const restoredWorldAdditions = yield* ownedWorldSteps(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
+    yield;
     const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z },restoredPlayer.origin);
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);

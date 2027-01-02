@@ -64,6 +64,7 @@
     "@react-three/fiber": "^9.6.1",
     "@receiz/sdk": "132.0.0",
     "fflate": "0.8.3",
+    "hash-wasm": "4.12.0",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "kokoro-js": "1.2.1",

@@ -3,7 +3,7 @@ import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yie
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
 import { WILDS_WORLD_TRANSFER_PROOF_MAPS } from "./wilds-held-archive";
-import { freezePlainProof, isRetainedWorldProof } from "./immutable-proof-data";
+import { freezePlainProof, isDeeplyFrozenPlainProofData, isRetainedWorldProof } from "./immutable-proof-data";
 export { WILDS_WORLD_TRANSFER_PROOF_MAPS };
 
 /** Copy only the mutable index. Retained rows are already deeply frozen plain
@@ -133,9 +133,24 @@ export async function prepareReceivedWildsWorldProofs<T>(projection: T, options:
 /** Freeze private JSON/worker proof rows once after transfer. This grants no
  * authority: normal admission still validates every proof before using it.
  * Projection maps stay mutable, and caller-owned input must not enter here. */
+const retainedWorlds = new WeakSet<object>();
 export function retainReceivedWildsWorldProofs<T>(projection: T): T {
+  const steps = retainReceivedWorldSteps(projection);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// A private opening snapshot may yield between rows, never inside a proof.
+export function* retainReceivedWorldSteps<T>(projection: T): Generator<void, T> {
   if (!projection || typeof projection !== "object") return projection;
-  for (const row of receivedRows(projection)) freezePlainProof(row);
+  if (retainedWorlds.has(projection)) return projection;
+  for (const row of receivedRows(projection)) {
+    freezePlainProof(row);
+    yield;
+  }
+  // A shallow freeze still permits replacing a row in a nested table.
+  if (Object.isFrozen(projection) && isDeeplyFrozenPlainProofData(projection)) retainedWorlds.add(projection);
   return projection;
 }
 
