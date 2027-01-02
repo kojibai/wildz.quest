@@ -9,7 +9,7 @@ export { savePreparedWildzIdentityPlayerVault, type WildzPreparedIdentityPlayerV
 import { mergeWildzCrewCustody, restoreWildzCrewCustodyMemory, retainWildzCrewCustodyMemory, type WildzCrewCustody } from "./wildz-artifact-codec";
 import { reopenWildzCrewCustodyOffThread } from "./wildz-crew-custody-client";
 import { reopenWildzStoredCrewCustody } from "./wildz-crew-custody-local";
-import { readOpeningOwner } from "../storage/wildz-opening-owner";
+import { readOpeningOwner, type OpeningReader } from "../storage/wildz-opening-owner";
 import { prepareOpeningCards } from "../../features/identity/wildz-inventory-memory";
 import { defaultContinuityDatabase, defaultIdentityRepository } from "./wildz-active-identity";
 import { wildzDurablePlayStateSaver } from "../performance/wildz-durable-save";
@@ -453,13 +453,19 @@ export async function bootstrapWildzContinuity(
       );
     }
     onProgress?.("identity", session);
+    let openingWorker: { reader: OpeningReader; version: string } | undefined;
     const [restoredOwner, walletPresentation] = await Promise.all([
       loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session,
         openingRead: (scope, read) => {
           const opening = {};
-          return readOpeningOwner(scope, read, rows => prepareOpeningCards(rows, opening));
+          return readOpeningOwner(scope, read, rows => prepareOpeningCards(rows, opening), undefined,
+            (reader, version) => { openingWorker = { reader, version }; });
+        },
+        onOpened: state => {
+          if (openingWorker && wildzDurablePlayStateSaver.adoptOpening(openingWorker.reader, session, openingWorker.version, state))
+            openingWorker = undefined;
         }
-      }),
+      }).finally(() => openingWorker?.reader.terminate()),
       loadWildzWalletPresentation(defaultContinuityDatabase, session)
     ]);
     let ownerState = restoredOwner;
@@ -543,6 +549,7 @@ export async function createNamedWildzIdentity(
     await database.transaction(["identities", "meta"], "readwrite", (tx) =>
       repository.writePrepared(tx, prepared, true)
     );
+    wildzDurablePlayStateSaver.close();
     continuityRestoreEpoch += 1;
     return resetWildzIdentityContinuity(prepared.session, continuityRestoreEpoch);
   });
@@ -590,6 +597,7 @@ export async function restoreWildzFileForSurface(
     });
     const crewCustody = mergeWildzCrewCustody(outcome.session.actorId,
       [current.crewCustody, outcome.crewCustody], outcome.playState.inventory);
+    if (!sameOwner(current.session, outcome.session)) wildzDurablePlayStateSaver.close();
     continuityRestoreEpoch += 1;
     return { ...outcome, crewCustody, walletPresentation: await loadWildzWalletPresentation(defaultContinuityDatabase, outcome.session), restoreEpoch: continuityRestoreEpoch };
   });
@@ -599,6 +607,7 @@ export function resumePendingWildzVault(resumeId: string) {
   return enqueueContinuityOperation(async () => {
     await defaultPendingVaultRepository.purgeExpired().catch(() => 0);
     const outcome = await defaultVaultLoginCoordinator.resume(resumeId);
+    wildzDurablePlayStateSaver.close();
     continuityRestoreEpoch += 1;
     return { status: "committed" as const, restore: { ...outcome.restore, walletPresentation: await loadWildzWalletPresentation(defaultContinuityDatabase, outcome.restore.session), restoreEpoch: continuityRestoreEpoch } };
   });

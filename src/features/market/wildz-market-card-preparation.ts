@@ -65,7 +65,7 @@ function taskCache<T>(pinned:(key:string)=>boolean=()=>false){
 }
 
 class ChangedMarketArtwork extends Error {
- constructor(readonly imageUrl:string){super('This exact card revision has changed.');}
+ constructor(readonly imageUrl:string, readonly currentDigest?:string){super('This exact card revision has changed.');}
 }
 const readCache=taskCache<PortableCardAsset>();
 export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>{
@@ -89,7 +89,9 @@ export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSigna
    const preview=await response.json();assertActive(workSignal);
    if(preview?.error==='wildz_public_card_revision_changed'&&preview.assetId===card.assetId&&
       typeof preview.artwork==='string'&&preview.artwork.startsWith('<svg')){
-    throw new ChangedMarketArtwork(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.artwork)}`);
+    throw new ChangedMarketArtwork(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.artwork)}`,
+      typeof preview.currentDigest==='string'&&/^sha256:[a-f0-9]{64}$/.test(preview.currentDigest)&&preview.currentDigest!==card.proofDigest
+        ?preview.currentDigest:undefined);
    }
   }
   if(!response.ok)throw Error('This exact card revision could not be loaded.');
@@ -150,7 +152,7 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
  // collection (even a price-only change) or any changed front invalidates it.
  let snapshots:WeakMap<readonly WildzMarketOwnedCard[],ReadonlyMap<string,PreparedWildzMarketGalleryCard>>|undefined;
  // Read-only fronts must never enter the exact card, price or trade caches.
- const previews=new Map<string,string>();
+ const previews=new Map<string,{imageUrl:string;currentDigest?:string}>();
  const api={retryPreviews(){previews.clear();},preview(card:WildzMarketOwnedCard){return previews.get(wildzMarketCardKey(card));},retainGallery(cards:readonly WildzMarketOwnedCard[]){
   galleryKeys=new Set(cards.map(wildzMarketCardKey));
   for(const key of previews.keys())if(!galleryKeys.has(key))previews.delete(key);
@@ -193,7 +195,7 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
       if(cause instanceof ChangedMarketArtwork){
        const front=await createGalleryImage(cause.imageUrl,workSignal);
        assertActive(workSignal);
-       if(!galleryKeys||galleryKeys.has(key))previews.set(key,front);
+       if(!galleryKeys||galleryKeys.has(key))previews.set(key,{imageUrl:front,currentDigest:cause.currentDigest});
       }
       throw cause;
      });assertActive(workSignal);

@@ -37,6 +37,7 @@ import {WildsRarityGuide} from "./WildsRarityGuide";
 import {oddsLabel} from "./wilds-rarity";
 import {evolutionAvailable} from "./wilds-evolution-odds";
 import {WildsCollectionGuide} from "./WildsCollectionGuide";
+import {isPinnedWildsInventory} from "./admitted-inventory";
 import {indexVaultCollection} from "./wilds-collection-guide";
 import {trailCard,trailRoster,type TrailFilter} from "./trail-roster";
 import {TrailFavorites,useTrailStars} from "./TrailRosterControls";
@@ -74,6 +75,21 @@ import type {
   WildzCommittedArtifactRestore
 } from "@/features/identity/wildz-restore";
 import { friendlyWildzRestoreError } from "@/features/identity/wildz-restore";
+
+// The exact admitted roster may outlive a panel. Cache only its current
+// display order and index. Conditions and filters remain live on every visit.
+function indexRoster(inventory: PlayState["inventory"], cardOrder: WildzCardSort) {
+  const orderedInventory = sortWildzCards(inventory, cardOrder);
+  return { order: cardOrder, orderedInventory, guide: indexVaultCollection(orderedInventory) };
+}
+const rosters = new WeakMap<PlayState["inventory"], ReturnType<typeof indexRoster>>();
+function vaultRoster(inventory: PlayState["inventory"], order: WildzCardSort) {
+  const prior = rosters.get(inventory);
+  if (prior?.order === order) return prior;
+  const result = indexRoster(inventory, order);
+  if (isPinnedWildsInventory(inventory)) rosters.set(inventory, result);
+  return result;
+}
 
 export function WildsInventory({
   initialBreeding = false, buyBeans,
@@ -114,7 +130,7 @@ export function WildsInventory({
   playerVault: (asset?: PlayState["inventory"][number]) => WildsPlayerVaultPayload;
   playerVaultInput?: (asset?: PlayState["inventory"][number]) => Parameters<typeof createWildsPlayerVault>[0];
   vaultAdmission: WildzVaultCardAdmission;
-  onPrepareCard: (asset: PlayState["inventory"][number], player: WildsPlayerVaultPayload | Parameters<typeof createWildsPlayerVault>[0], options?: { speculative?: boolean }) => Promise<WildzPreparedIdentityOwnedCard>;
+  onPrepareCard: (asset: PlayState["inventory"][number], player: WildsPlayerVaultPayload | Parameters<typeof createWildsPlayerVault>[0], options?: { speculative?: boolean; allowPrompt?: boolean }) => Promise<WildzPreparedIdentityOwnedCard>;
   onExportCard: (asset: PlayState["inventory"][number], player: (asset?: PlayState["inventory"][number]) => WildsPlayerVaultPayload, prepared?: WildzPreparedIdentityOwnedCard) => Promise<unknown>;
   onExportVault: () => Promise<unknown>;
   onPrepareVault?: () => Promise<unknown>;
@@ -163,20 +179,17 @@ export function WildsInventory({
   const sendInFlight = useRef(false);
   const giftAttempt = useRef<{key:string; id:string} | null>(null);
   const cardSaveInFlight = useRef(false);
-  const lastPreviewId = useRef<string | undefined>(undefined);
+  const [turned, setTurned] = useState<PlayState["inventory"][number] | null>(null);
+  const saveOwner = useRef(ownerReceizId);
+  saveOwner.current = ownerReceizId;
   const preparedIdentityCard = useRef<WildzPreparedIdentityOwnedCard | null>(null);
   const previousFocusedAssetId = useRef(focusedAssetId);
-  const playerVaultRef = useRef(playerVaultInput ?? playerVault);
   const selectedCardRef = useRef<PlayState["inventory"][number] | undefined>(undefined);
-  // The shell prepares exports in a worker independently of this overlay.
-  const prepareCardRef = useRef(onPrepareCard);
-  prepareCardRef.current = onPrepareCard;
   const preparedCardArtifacts = useMemo(
     () => createPreparedCardArtifactCache(preparePortableCardArtifact),
     []
   );
-  const orderedInventory = useMemo(() => sortWildzCards(state.inventory, cardOrder), [cardOrder, state.inventory]);
-  const guide = useMemo(() => indexVaultCollection(orderedInventory), [orderedInventory]);
+  const { orderedInventory, guide } = useMemo(() => vaultRoster(state.inventory, cardOrder), [cardOrder, state.inventory]);
   const inventoryIds = guide.inventoryIds;
   const stars=useTrailStars(ownerReceizId);
   const [group,setGroup]=useState<TrailFilter>("All");
@@ -204,7 +217,6 @@ export function WildsInventory({
   const liveShare = share && selected?.id === share.id && selected.proof.digest === share.digest ? share : null;
   const qr = liveShare?.qr ?? "";
   const profile = parseWildzPlayerCoordinate(ownerReceizId);
-  playerVaultRef.current = playerVaultInput ?? playerVault;
   selectedCardRef.current = selected;
   const selectedForm = selected ? creatureForm(selected.manifest.formId) : null;
   const selectedRetired = Boolean(selected && (
@@ -254,11 +266,14 @@ export function WildsInventory({
     setPage(inventoryPageForAsset(inventoryIds, focusedAssetId, pageSize));
   }, [focusedAssetId, inventoryIds, pageSize]);
 
+  const showingBack = !!selected && turned === selected && !fusionOpen && !state.lineageReveal;
   useEffect(() => {
-    setShare(undefined);
+    // The public QR is only on the back. Viewing the roster requires
+    // neither a publication attempt nor a round trip for the held card.
+    if (!showingBack) return;
     setPublicLinkStatus("");
     const asset = selectedCardRef.current;
-    if (!asset) return;
+    if (!asset || liveShare) return;
     let active = true;
     let running = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -308,7 +323,7 @@ export function WildsInventory({
     window.addEventListener("online", wake);
     const cancelPreparation = scheduleAfterPaint(() => void prepare());
     return () => { cancelPreparation(); active = false; controller?.abort(); if (retry) clearTimeout(retry); window.removeEventListener("online", wake); };
-  }, [ownerReceizId, selected?.id, selected?.proof.digest, crewCustody, admittedProofObjects]);
+  }, [showingBack, liveShare, ownerReceizId, selected?.id, selected?.proof.digest, crewCustody, admittedProofObjects]);
 
   useEffect(() => {
     setCardSaveState("idle");
@@ -333,39 +348,10 @@ export function WildsInventory({
 
   useEffect(() => {
     preparedIdentityCard.current = null;
+    setTurned(null);
+    setShare(undefined);
+    setPublicLinkStatus("");
   }, [ownerReceizId, selected, selectedRetired]);
-
-  const breeding = fusionOpen || Boolean(state.lineageReveal);
-  const automaticLeader = automaticPreview && selected?.id === focusedAssetId;
-  useEffect(() => {
-    const selectedCard = selectedCardRef.current;
-    if (!selectedCard || selectedRetired || breeding || preparedIdentityCard.current) {
-      return;
-    }
-    // A direct card visit warms immediately. A menu visit merely displays
-    // the leader while the player decides what to do. Save bypasses this timer.
-    const switched = lastPreviewId.current !== undefined && lastPreviewId.current !== selectedCard.id;
-    lastPreviewId.current = selectedCard.id;
-    // A prolific parent's file carries every revision and can be many MB.
-    // Let quick visits pass without starting a speculative full export.
-    const deepHistory = isLivingCardAsset(selectedCard) && selectedCard.manifest.revisions.length >= 32;
-    let active = true;
-    const cancelPreparation = scheduleAfterPaint(() => {
-      if (!active || cardSaveInFlight.current || selectedCardRef.current?.id !== selectedCard.id) return;
-      // Pass raw state so exact artifact reuse precedes payload normalization/hash.
-      // Keep cold preparation outside the overlay's opening frame.
-      void Promise.resolve().then(() => prepareCardRef.current(selectedCard, playerVaultRef.current(selectedCard), { speculative: true }))
-        .then((artifact) => {
-          if (!active || artifact.assetId !== selectedCard.id) return;
-          preparedIdentityCard.current = artifact;
-        })
-        .catch(() => {
-          // Encrypted identities and transient preparation failures retain the
-          // original click-time export rail.
-        });
-    }, window, deepHistory || automaticLeader ? 2_000 : switched ? 360 : 0);
-    return () => { cancelPreparation(); active = false; };
-  }, [ownerReceizId, selected, selectedRetired, breeding, automaticLeader]);
 
   useEffect(() => () => {
     if (saveResetTimer.current !== null) window.clearTimeout(saveResetTimer.current);
@@ -475,13 +461,23 @@ export function WildsInventory({
         setCardSaveState("saving");
         setDownloadMessage(usesMobileFilePicker()?cardSavePresentation("saving").message:"Preparing your card…");
       });
-      const prepared = preparedIdentityCard.current?.assetId === asset.id
+      let prepared = preparedIdentityCard.current?.assetId === asset.id
         && preparedIdentityCard.current.cardFingerprint === cardArtifactFingerprint(asset)
         ? preparedIdentityCard.current
         : undefined;
       // Cold preparation can hash a large player snapshot. Paint the first tap's
       // feedback before that work; ready files retain synchronous user activation.
-      if (!prepared) await new Promise<void>(resolve => { scheduleAfterPaint(resolve); });
+      if (!prepared) {
+        await new Promise<void>(resolve => { scheduleAfterPaint(resolve); });
+        if (saveOwner.current !== ownerReceizId || selectedCardRef.current !== asset) return;
+        // Pass the raw selected-card input. The existing export reader can
+        // reuse its exact artifact before building a player payload.
+        prepared = await onPrepareCard(asset, (playerVaultInput ?? playerVault)(asset), { allowPrompt: true });
+        if (saveOwner.current !== ownerReceizId || selectedCardRef.current !== asset) return;
+        if (prepared.assetId !== asset.id || prepared.cardFingerprint !== cardArtifactFingerprint(asset))
+          throw Error("wildz_identity_card_export_invalid");
+        preparedIdentityCard.current = prepared;
+      }
       await onExportCard(asset, playerVault, prepared);
       emitWildsPlaytestEvent("card-save", "success");
       setCardSaveState("success");
@@ -675,7 +671,7 @@ export function WildsInventory({
           <aside className={`wilds-inventory-detail${selectedRetired ? " is-retired" : ""}`}>
             <div className={`wilds-selected-card-stage${cardSaveState === "success" ? " is-secured" : ""}`}>
               <VaultCardStage defer={compact && automaticPreview} name={selected.manifest.name}>
-                {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack tapToFlip /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack tapToFlip />}
+                {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack tapToFlip flipped={showingBack} onFlippedChange={back => setTurned(back ? selected : null)} /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack tapToFlip flipped={showingBack} onFlippedChange={back => setTurned(back ? selected : null)} />}
               </VaultCardStage>
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
@@ -696,7 +692,7 @@ export function WildsInventory({
               {downloadMessage ? <p aria-live="polite">{downloadMessage}</p> : null}
               <Link className={styles.openCard} prefetch={false} href={liveShare?.path ?? `${profile ? "/u/" + profile.actorId : ""}/cards/${encodeURIComponent(selected.id)}`} onClick={() => { rememberStandaloneWildzCard(selected); }}>Open standalone card page</Link>
             </div>
-            {publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}
+            {showingBack && publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}
             <WildsCardFamily key={`family:${selected.id}`} card={selected} inventory={orderedInventory} onInspect={inspectHeldCard} />
             <WildsGrowthPanel
               key={`growth:${selected.id}`} asset={selected} retired={selectedRetired}

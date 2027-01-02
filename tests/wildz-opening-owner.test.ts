@@ -257,3 +257,27 @@ test("opening digest snapshots UTF-8, including large and overlapping rows, with
     assert.deepEqual(results[i], await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   }
 });
+
+test("the complete private opening may transfer its reader exactly once without another owner read", async () => {
+  const frames = pages(source);
+  let transferred = 0, stopped = 0;
+  const worker = {
+    terminate() { stopped++; }, onmessage: null, onerror: null, onmessageerror: null,
+    postMessage() {
+      const frame = frames.shift()!;
+      const data = frame.kind === "end" ? { ...frame, version: "private-read" } : frame;
+      queueMicrotask(() => (this as unknown as Worker).onmessage!(new MessageEvent("message", {data})));
+    }
+  };
+  const result = await readOpeningOwner("scope", async () => assert.fail(), prepareOpeningCards, () => worker,
+    (reader, version) => {
+      assert.equal(reader, worker);
+      assert.equal(reader.onmessage, null);
+      assert.equal(version, "private-read");
+      transferred++;
+    });
+  assert.deepEqual(result, source);
+  assert.equal(frames.length, 0);
+  assert.equal(stopped, 0);
+  assert.equal(transferred, 1);
+});

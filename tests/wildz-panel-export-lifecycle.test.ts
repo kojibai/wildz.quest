@@ -31,7 +31,7 @@ function panelFixture() {
     onPrepareVault: async () => { count.vaultPreparation++; },
     onPrepareCard: async (asset, player) => {
       count.cardPreparation++;
-      assert.equal(player.playState.inventory.length,1,"a selected-card warmup must not clone the 68-card account");
+      assert.equal(player.playState.inventory.length,1,"an explicit card Save must not clone the 68-card account");
       return {assetId:asset.id,bytes:Uint8Array.of(1,2,3),filename:'synthetic-transport-only.png',mimeType:'image/png',ownerReceizId:owner,
         cardFingerprint:cardArtifactFingerprint(asset)};
     },
@@ -81,17 +81,17 @@ function panelFixture() {
   };
 }
 
-test("opening a 68-card Vault prepares only its selected-card file and does not repeat work on presentation renders", async () => {
+test("opening and rerendering a 68-card Vault prepares no files or player snapshots", async () => {
   const f = panelFixture();
   try {
     f.panel.render(f.props); f.panel.flushEffects(); await f.afterPaint();
-    assert.deepEqual(f.count, { vaultPreparation: 0, cardPreparation: 1, playerSnapshots: 1, vaultSave: 0, cardSave: 0, listings: 0 });
+    assert.deepEqual(f.count, { vaultPreparation: 0, cardPreparation: 0, playerSnapshots: 0, vaultSave: 0, cardSave: 0, listings: 0 });
     f.panel.render(f.props);
     f.panel.flushEffects(); await f.afterPaint();
     f.panel.render({...f.props,state:{...f.props.state,player:{...f.props.state.player,x:1}}});
     f.panel.flushEffects(); await f.afterPaint();
-    assert.equal(f.count.cardPreparation, 1);
-    assert.equal(f.count.playerSnapshots, 1);
+    assert.equal(f.count.cardPreparation, 0);
+    assert.equal(f.count.playerSnapshots, 0);
   } finally { f.restore(); }
 });
 
@@ -109,12 +109,16 @@ test("a prepared card Save invokes the platform handoff in the tap task without 
     const saveIndex = elements.findIndex(element => element.props["aria-label"] === "Save verified card");
     const nextButton = elements.slice(saveIndex + 1).find(element => element.type === "button");
     assert.match(String(nextButton?.props.children), /^(Set as active deck leader|Active deck leader)$/);
+    click("Save verified card");
+    assert.equal(f.count.cardSave,0);
+    await f.afterPaint();
+    assert.equal(f.count.cardSave,1);
     click("Save verified vault");
     click("Save verified card");
-    assert.equal(f.count.cardSave,1,"the prepared Save must reach its platform adapter before another frame or promise turn");
+    assert.equal(f.count.cardSave,2,"the prepared Save must reach its platform adapter before another frame or promise turn");
     await f.afterPaint();
     await click("Verify + list on Exchange");
-    assert.deepEqual(f.count, { vaultPreparation: 0, cardPreparation: 1, playerSnapshots: 1, vaultSave: 1, cardSave: 1, listings: 1 });
+    assert.deepEqual(f.count, { vaultPreparation: 0, cardPreparation: 1, playerSnapshots: 1, vaultSave: 1, cardSave: 2, listings: 1 });
   } finally { f.restore(); }
 });
 
@@ -140,7 +144,7 @@ test("a cold Vault Save exports once and reports completion only after the expor
   } finally { finish(); f.restore(); }
 });
 
-test("an unavailable warmup preserves the explicit cold Save instead of saving an unverified file", async () => {
+test("an unavailable seal on Save never hands off unverified bytes and permits a retry", async () => {
   const f=panelFixture();
   try {
     const props={...f.props,onPrepareCard:async()=>{f.count.cardPreparation++;throw Error('offline_seal_enrollment_required');}};
@@ -149,8 +153,12 @@ test("an unavailable warmup preserves the explicit cold Save instead of saving a
     assert.ok(button);(button.props.onClick as ()=>void)();
     assert.equal(f.count.cardSave,0,'a missing verified file must retain explicit preparation');
     await f.afterPaint();
+    assert.equal(f.count.cardSave,0);
+    assert.equal(f.count.playerSnapshots,1);
+    const retry=panelElements(f.panel.render(f.props)).find(element=>element.props['aria-label']==='Retry save');
+    assert.ok(retry);(retry.props.onClick as ()=>void)();
+    await f.afterPaint();
     assert.equal(f.count.cardSave,1);
-    assert.equal(f.count.playerSnapshots,2,'one warm snapshot and one explicit cold snapshot');
   }finally{f.restore();}
 });
 

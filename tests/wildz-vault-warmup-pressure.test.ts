@@ -3,7 +3,8 @@ import test from "node:test";
 import { WildsInventory } from "../src/features/play/WildsInventory";
 import { mountPanelComponent, panelElements } from "./support/panel-component-harness";
 import { initialPlayState } from "../src/features/play/game-state";
-import { sealCollectedCard } from "../src/features/play/portable-card";
+import {admitLocallySealedWildsInventory,admittedInventoryDiagnostics} from "../src/features/play/admitted-inventory";
+import { sealCollectedCard, wildsCardVerificationDiagnostics } from "../src/features/play/portable-card";
 import { admitLegacyCard } from "../src/features/play/living-card-proof";
 import { cardArtifactFingerprint } from "../src/features/play/prepared-card-artifact";
 import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
@@ -28,7 +29,7 @@ function setup() {
     playerVault: () => { hashes++; return createWildsPlayerVault(raw); },
     playerVaultInput: () => raw,
     vaultAdmission: {} as Parameters<typeof WildsInventory>[0]["vaultAdmission"],
-    onPrepareCard: async (_asset: unknown, player: unknown, options?: { speculative?: boolean }) => { preparations++; inputs.push(player); assert.equal(options?.speculative, true); return new Promise<WildzPreparedIdentityOwnedCard>(resolve => { finish = resolve; }); },
+    onPrepareCard: async (_asset: unknown, player: unknown, options?: { speculative?: boolean; allowPrompt?: boolean }) => { preparations++; inputs.push(player); assert.equal(options?.allowPrompt, true); assert.ok(!options?.speculative); return new Promise<WildzPreparedIdentityOwnedCard>(resolve => { finish = resolve; }); },
     onExportCard: async (_asset: unknown, _player: unknown, prepared?: WildzPreparedIdentityOwnedCard) => { saves++; preparedAtSave = prepared; },
     onExportVault: async () => {}, onInput: () => {}, onRestoreArtifact: async () => { throw new Error("unused"); }
   } satisfies Parameters<typeof WildsInventory>[0] & { playerVaultInput: () => typeof raw };
@@ -52,16 +53,23 @@ function platform() {
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test("Vault remounts pass raw current input without invoking the payload hasher", async () => {
+test("Vault browsing and remounts never prepare, sign or hash an export", async () => {
   const runtime = platform(), f = setup();
+  Object.freeze(admitLocallySealedWildsInventory(f.props.state.inventory));
+  const counts = () => [admittedInventoryDiagnostics().verifierCalls, wildsCardVerificationDiagnostics().executions];
+  const before = counts();
+  let requests = 0;
+  globalThis.fetch = async () => { requests++; throw Error("offline"); };
   try {
     for (let i = 0; i < 3; i++) {
       const panel = mountPanelComponent(WildsInventory);
       try { panel.render(f.props); panel.flushEffects(); runtime.paint(); runtime.task(); await flush(); f.finish(); await flush(); }
       finally { panel.unmount(); }
     }
-    assert.deepEqual(f.counts(), { hashes: 0, preparations: 3 });
-    assert.ok(f.inputs.every(input => input === f.raw));
+    assert.deepEqual(f.counts(), { hashes: 0, preparations: 0 });
+    assert.deepEqual(f.inputs, []);
+    assert.deepEqual(counts(), before);
+    assert.equal(requests, 0);
   } finally { runtime.restore(); }
 });
 
@@ -78,18 +86,19 @@ test("closing before the deferred warmup prevents any payload or export work", a
   } finally { runtime.restore(); }
 });
 
-test("an old-owner late warmup cannot become the new owner's prepared Save", async () => {
+test("an old-owner late Save cannot hand a file to the new owner", async () => {
   const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
   try {
     panel.render(f.props); panel.flushEffects(); runtime.paint(); runtime.task(); await flush();
-    const changed = { ...f.props, ownerReceizId: "other_keeper" };
-    const tree = panel.render(changed); panel.flushEffects();
-    f.finish(); await flush();
-    const save = panelElements(tree).find(element => element.type === "button" && element.props["aria-label"] === "Save verified card");
-    assert.ok(save);
-    (save.props.onClick as () => void)();
+    const first = panelElements(panel.render(f.props)).find(el => el.props["aria-label"] === "Save verified card");
+    assert.ok(first);
+    (first.props.onClick as () => void)();
     runtime.paint(); runtime.task(); await flush();
-    assert.equal(f.saves(), 1);
+    assert.equal(f.counts().preparations, 1);
+    const changed = { ...f.props, ownerReceizId: "other_keeper" };
+    panel.render(changed); panel.flushEffects();
+    f.finish(); await flush();
+    assert.equal(f.saves(), 0);
     assert.equal(f.saved(), undefined);
   } finally { panel.unmount(); runtime.restore(); }
 });
@@ -103,7 +112,12 @@ test("a warm exact prepared card reaches Save synchronously without another payl
     const save = panelElements(tree).find(element => element.type === "button" && element.props["aria-label"] === "Save verified card");
     assert.ok(save);
     (save.props.onClick as () => void)();
-    assert.equal(f.saves(), 1, "the Save gesture reaches the existing prepared-file rail before yielding");
+    runtime.paint(); runtime.task(); await flush(); f.finish(); await flush();
+    assert.equal(f.saves(), 1);
+    assert.equal(f.inputs[0], f.raw);
+    (save.props.onClick as () => void)();
+    assert.equal(f.saves(), 2, "the second Save reaches the prepared file before yielding");
+    assert.equal(f.counts().preparations, 1);
     assert.equal(f.saved(), f.artifact);
     assert.equal(f.counts().hashes, 0);
     await flush();
@@ -134,7 +148,7 @@ test("a focused Vault opens on the exact card and large page jumps keep its deta
   view.unmount();
 });
 
-test("rapid preview switches retire superseded card preparation before rendering a file", async () => {
+test("rapid preview switches never render an export file", async () => {
   const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
   const inventory = [f.asset, ...["second", "third"].map(encounterId => admitLegacyCard(sealCollectedCard({
     formId: "mintcub-1", ownerReceizId: "keeper", encounterId, capturedAt: occurredAt
@@ -158,7 +172,7 @@ test("rapid preview switches retire superseded card preparation before rendering
       runtime.paint();
     }
     runtime.task(); await flush();
-    assert.deepEqual(f.counts(), { hashes: 0, preparations: 2 });
+    assert.deepEqual(f.counts(), { hashes: 0, preparations: 0 });
     f.finish(); await flush();
   } finally { panel.unmount(); runtime.restore(); }
 });
@@ -167,20 +181,21 @@ test("briefly viewing a deep family skips speculative work while explicit Save s
   const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
   try {
     const asset = {...f.asset, manifest: {...f.asset.manifest, revisions: Array(40).fill(f.asset.manifest.revisions[0])}};
+    f.artifact.cardFingerprint = cardArtifactFingerprint(asset);
     const tree = panel.render({...f.props, state: {...f.props.state, inventory: [asset]}});
     panel.flushEffects(); runtime.paint(); runtime.task(500); await flush();
     assert.equal(f.counts().preparations, 0);
     const save = panelElements(tree).find(el => el.props["aria-label"] === "Save verified card");
     assert.ok(save);
     (save.props.onClick as () => void)();
-    runtime.paint(); runtime.task(0); await flush();
+    runtime.paint(); runtime.task(0); await flush(); f.finish(); await flush();
     assert.equal(f.saves(), 1);
     panel.unmount(); runtime.task(); await flush();
-    assert.equal(f.counts().preparations, 0);
+    assert.equal(f.counts().preparations, 1);
   } finally { runtime.restore(); }
 });
 
-test("a menu visit can go straight into breeding without signing a preview, then warm the settled card once", async () => {
+test("a menu visit can go straight into breeding without signing a preview, including repeated returns to the roster", async () => {
   const runtime = platform(), f = setup(), panel = mountPanelComponent(WildsInventory);
   const props = { ...f.props, automaticPreview: true };
   const render = () => {
@@ -201,14 +216,14 @@ test("a menu visit can go straight into breeding without signing a preview, then
     assert.equal(f.counts().preparations, 0);
     close();
     render(); runtime.task(); await flush();
-    assert.equal(f.counts().preparations, 1);
+    assert.equal(f.counts().preparations, 0);
     f.finish(); await flush();
     const reopen = render();
     reopen();
     const closeAgain = render();
     closeAgain();
     render(); runtime.task(); await flush();
-    assert.equal(f.counts().preparations, 1);
+    assert.equal(f.counts().preparations, 0);
   } finally { panel.unmount(); runtime.restore(); }
 });
 
@@ -221,7 +236,7 @@ test("opening the Vault for breeding still allows explicit Save on the first pai
     const save = panelElements(tree).find(el => el.props["aria-label"] === "Save verified card");
     assert.ok(save);
     (save.props.onClick as () => void)();
-    runtime.paint(); runtime.task(0); await flush();
+    runtime.paint(); runtime.task(0); await flush(); f.finish(); await flush();
     assert.equal(f.saves(), 1);
   } finally { panel.unmount(); runtime.restore(); }
 });

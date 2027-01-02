@@ -1,7 +1,7 @@
 import { yieldOpeningPaint } from "../../features/play/schedule-after-paint";
 import { receiveOwnerPages } from "./wildz-owner-pages";
 
-type Reader = Pick<Worker, "onmessage" | "onerror" | "onmessageerror" | "postMessage" | "terminate">;
+export type OpeningReader = Pick<Worker, "onmessage" | "onerror" | "onmessageerror" | "postMessage" | "terminate">;
 
 function createReader() {
   return new Worker(new URL("./wildz-owner-read.worker.ts", import.meta.url), { type: "module" });
@@ -38,9 +38,10 @@ function takeReader() {
 // selects an identity or authorizes a card. Retry the ordinary local read
 // on a missing offline chunk, unavailable worker IDB or interrupted transfer.
 export async function readOpeningOwner(scope: string, fallback: () => Promise<unknown>,
-  onCards: (cards: unknown[]) => void, create?: () => Reader): Promise<unknown> {
+  onCards: (cards: unknown[]) => void, create?: () => OpeningReader,
+  handoff?: (worker: OpeningReader, version: string) => void): Promise<unknown> {
   if (!create && (typeof window === "undefined" || typeof Worker === "undefined")) return fallback();
-  let reader: Reader | undefined;
+  let reader: OpeningReader | undefined;
   try {
     const worker = create ? create() : takeReader();
     reader = worker;
@@ -68,7 +69,14 @@ export async function readOpeningOwner(scope: string, fallback: () => Promise<un
           if (ahead) more();
           const result = receive(data);
           clearTimeout(timer);
-          if (result) return resolve(result.value);
+          if (result) {
+            if (handoff && data.kind === "end" && typeof data.version === "string" && data.version) {
+              worker.onmessage = worker.onerror = worker.onmessageerror = null;
+              handoff(worker, data.version);
+              reader = undefined;
+            }
+            return resolve(result.value);
+          }
           timer = setTimeout(fail, 2000);
           // Limit outstanding work even if a fast worker fills the entire
           // browser queue before the next animation callback.

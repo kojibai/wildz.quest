@@ -2,6 +2,7 @@
 
 import {housePrices,isWildzHouse,marketPriceInput} from './wildz-house-pricing';
 import {sameWildzMarketOfferOwner} from './wildz-market-offers';
+import Image from 'next/image';
 import {WildzCardDetail} from "./WildzCardDetail";
 import {useMemo,useRef,useState,type ReactNode} from 'react';
 import type {PortableCardAsset} from '../play/portable-card';
@@ -22,6 +23,21 @@ import styles from './WildzMarketSheet.module.css';
 type OfferRequest=Parameters<NonNullable<WildzMarketServiceV128['makeOffer']>>[0];
 // Keep the exact attempt through closing/reopening the mounted game's popover.
 const attempts=new WeakMap<WildzMarketServiceV128,Map<string,OfferRequest>>();
+
+// A preview supplies only a route to a separate exact read. It confers
+// neither ownership nor a current listing, price or offer capability.
+export function WildzMarketUpdatedDetail({card,digest,imageUrl,onBack}:{
+ card:WildzMarketOwnedCard;digest:string;imageUrl:string;onBack():void;
+}){
+ const source:WildzMarketOwnedCard={assetId:card.assetId,title:card.title,proofDigest:digest,
+  ownerHandle:'',artworkOwnerHandle:card.ownerHandle||card.artworkOwnerHandle,claimKaiUPulse:null,claimHead:null};
+ return <WildzCardDetail label="Creature details" kind="Updated card" title={source.title} share={source}
+  navigation={<button className={styles.backLink} type="button" onClick={onBack}><ArrowLeft size={19}/>Back to listings</button>}
+  media={onRead=><WildzMarketCardPreview card={source} full onRead={onRead}
+   front={<Image unoptimized src={imageUrl} alt={source.title} width={384} height={538} className={styles.cardArtwork}/>}/>}>
+  <p className={styles.seller}>Trading is unavailable for this revision.</p>
+ </WildzCardDetail>;
+}
 
 export function WildzMarketOwnedDetail({card,onAsset,service,busy,onBack,onOffer,onChart,onViewOwner,deferCardRead=false,backLabel='Back to listings',front,readCard,onReviewOffers}:{onReviewOffers?():void;card:WildzMarketOwnedCard;onAsset?(asset:PortableCardAsset):void;service:WildzMarketServiceV128|null;busy:boolean;onBack():void;onChart():void;onViewOwner?():void;deferCardRead?:boolean;onOffer(request:OfferRequest):Promise<WildzMarketResultV128|undefined>;backLabel?:string;front?:ReactNode;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
  const [price,setPrice]=useState(''),[version,setVersion]=useState(0);

@@ -1,5 +1,6 @@
 import { normalizeWildsActivityHistory, retainedHistory, restoreActivityTail, sharedActivityCount } from "../../features/play/wallet/wilds-activity-history";
 import { playerFieldBase, sharedPlayerFields, omitPlayerFields, restorePlayerFields, type PlayerFieldReuse, type PlayerFields, exactHeldRow, captureArchive, reuseArchive, pinReceivedQuarantine, type HeldArchive } from "../../features/play/wilds-held-archive";
+import { restoreWildzInventoryMemory, restoreWildzCarriedCards } from "../../features/identity/wildz-inventory-memory";
 import { admitWorkerCards, restoreWorkerInventory } from "./wildz-worker-inventory";
 import { worldProofBase, retainReceivedWildsWorldProofs, restoreWorldProofs, type WorldProofKey, sharedWorldProofs, omitWorldProofs } from "../../features/play/wilds-received-proof-immutability";
 import { applyInventoryDelta, type InventoryDelta } from "./wildz-inventory-delta";
@@ -43,9 +44,18 @@ export function wildzInventoryPinsMatch(pins: readonly WildzInventoryPin[], inve
   return pins.length === inventory.length && pins.every((pin, index) => pin.id === inventory[index]?.id && pin.digest === inventory[index]?.proof.digest);
 }
 
+export class OpeningUnavailable extends Error {}
+
+// Never accepted from postMessage. This is the private result of the owner
+// worker's own IndexedDB read, before sharing any pages with the window.
+export type OpenedSaveSource = {
+  keyId:string; actorId:string; version:string;
+  playState:Pick<PlayState,"inventory"|"actionHistory"|"ownedWorldAdditions"|"quarantinedInventory">;
+};
+
 /** The worker verifies changed source bytes, then saves through the existing
  * owner-state transaction. Cache only a committed, admitted exact inventory. */
-export function createWildzDurableSaveProcessor(database: WildzContinuityDatabase) {
+export function createWildzDurableSaveProcessor(database: WildzContinuityDatabase, opened?: OpenedSaveSource) {
   let cached: { fields:PlayerFields; scope: string; version: string; history:PlayState["actionHistory"]; archive: HeldArchive; held?: ReturnType<typeof worldProofBase>; inventory: PlayState["inventory"] } | null = null;
   let saving = false;
   return async (message: WildzDurableSaveMessage): Promise<Extract<WildzDurableSaveReply, { ok: true }>> => {
@@ -55,6 +65,25 @@ export function createWildzDurableSaveProcessor(database: WildzContinuityDatabas
       const input = message.input, scope = `${encodeURIComponent(input.session.keyId)}:${encodeURIComponent(input.session.actorId)}`;
       if (!message.id || !message.inventoryVersion || !Array.isArray(input.playState.inventory)) throw Error("wildz_durable_save_message_invalid");
       if (message.reuseInventory && message.inventoryDelta) throw Error("wildz_durable_save_inventory_invalid");
+      if (opened) {
+        const prior = opened;
+        opened = undefined;
+        if (message.baseInventoryVersion !== undefined) {
+          if (prior.keyId !== input.session.keyId || prior.actorId !== input.session.actorId ||
+              !prior.version || prior.version !== message.baseInventoryVersion)
+            throw Error("wildz_durable_save_opening_invalid");
+          const state = prior.playState;
+          const inventory = await restoreWildzInventoryMemory(database,input.session,state.inventory);
+          if (!inventory) throw new OpeningUnavailable("wildz_durable_save_opening_unavailable");
+          await restoreWildzCarriedCards(database,input.session,state).catch(()=>false);
+          retainReceivedWildsWorldProofs(state.ownedWorldAdditions);
+          pinReceivedQuarantine(state);
+          Object.freeze(inventory);
+          cached = {scope, version:prior.version, inventory:retainAdmittedWildsInventory(inventory),
+            history:normalizeWildsActivityHistory(state.actionHistory), held:worldProofBase(state.ownedWorldAdditions),
+            fields:playerFieldBase({quarantinedInventory:state.quarantinedInventory}), archive:captureArchive(state)};
+        }
+      }
       let world = input.playState.ownedWorldAdditions;
       if (message.creationBaseId !== undefined || message.reuseProofs !== undefined) {
         if (!cached?.held || cached.scope !== scope || cached.version !== message.creationBaseId || !message.reuseProofs)

@@ -12,11 +12,13 @@ type DurableSaveWorker = {
   onmessage: ((event: MessageEvent<WildzDurableSaveReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror?: ((event: MessageEvent) => void) | null;
-  postMessage(message: WildzDurableSaveMessage & { components?: ComponentTransfer }, ports?: MessagePort[]): void;
+  postMessage(message: WildzDurableSaveMessage & { components?: ComponentTransfer }): void;
+  postMessage(message: WildzDurableSaveMessage & { components?: ComponentTransfer }, ports: MessagePort[]): void;
   terminate(): void;
 };
 export type WildzDurablePlayStateSaver = {
   save(input: WildzDurableSaveInput, fallback: () => Promise<PlayState>): Promise<PlayState>;
+  adoptOpening(worker: DurableSaveWorker, owner: WildzDurableSaveInput["session"], version: string, state: PlayState): boolean;
   close(): void;
 };
 
@@ -39,11 +41,11 @@ export function createWildzDurablePlayStateSaver(options: {
     worker?.terminate(); worker = null; resetInventory();
     if (pending) { clearTimeout(pending.timer); pending.reject(Error("wildz_durable_save_outcome_unknown")); pending = null; }
   };
-  const ensureWorker = () => {
+  const ensureWorker = (opened?: DurableSaveWorker) => {
     if (worker || unavailable) return worker;
-    if (!options.createWorker && (typeof window === "undefined" || typeof Worker === "undefined")) return null;
+    if (!opened && !options.createWorker && (typeof window === "undefined" || typeof Worker === "undefined")) return null;
     try {
-      const created = options.createWorker ? options.createWorker() : new Worker(new URL("./wildz-durable-save.worker.ts", import.meta.url), { type: "module" }) as unknown as DurableSaveWorker;
+      const created = opened ?? options.createWorker?.() ?? new Worker(new URL("./wildz-durable-save.worker.ts", import.meta.url), { type: "module" }) as unknown as DurableSaveWorker;
       worker = created;
       const failWorker = () => { if (worker === created) { unavailable = true; close(); } };
       created.onerror = event => { event.preventDefault?.(); failWorker(); };
@@ -55,7 +57,12 @@ export function createWildzDurablePlayStateSaver(options: {
         clearTimeout(request.timer); pending = null;
         if (!reply.ok) {
           resetInventory();
-          if (reply.fallbackSafe === true && reply.error === "wildz_durable_save_worker_storage_unavailable") {
+          if (opened && reply.fallbackSafe && reply.error === "wildz_durable_save_opening_unavailable") {
+            // Only a pre-write miss can try the ordinary worker. A missing
+            // acknowledgement must never cause a second write.
+            close();
+            void saver.save(request.input, request.fallback).then(request.resolve, request.reject);
+          } else if (reply.fallbackSafe === true && reply.error === "wildz_durable_save_worker_storage_unavailable") {
             unavailable = true; created.terminate(); worker = null;
             void wildzGameplayBackground.run(request.fallback).then(request.resolve, request.reject);
           } else request.reject(Error(reply.error));
@@ -117,7 +124,21 @@ export function createWildzDurablePlayStateSaver(options: {
       return created;
     } catch { unavailable = true; return null; }
   };
-  return {
+  const saver: WildzDurablePlayStateSaver = {
+    // Both sides saw the same private opening read. Keep only immutable
+    // reference bases. The worker independently admits its own original bytes.
+    adoptOpening(opened, owner, version, state) {
+      if (pending || !version || !state.inventory.every(isAdmittedWildsCard)) return false;
+      close();
+      if (ensureWorker(opened) !== opened) return false;
+      lastScope = `${encodeURIComponent(owner.keyId)}:${encodeURIComponent(owner.actorId)}`;
+      lastVersion = version;
+      lastInventory = state.inventory.slice();
+      lastHistory = retainedHistory(state.actionHistory) ? state.actionHistory : [];
+      lastProofs = worldProofBase(state.ownedWorldAdditions);
+      lastFields = playerFieldBase({quarantinedInventory:state.quarantinedInventory});
+      return true;
+    },
     save(input, fallback) {
       if (pending) return Promise.reject(Error("wildz_durable_save_busy"));
       const activeWorker = ensureWorker();
@@ -168,6 +189,7 @@ export function createWildzDurablePlayStateSaver(options: {
     },
     close
   };
+  return saver;
 }
 
 export const wildzDurablePlayStateSaver = createWildzDurablePlayStateSaver();

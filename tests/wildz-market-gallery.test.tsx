@@ -214,3 +214,28 @@ test('revision conflicts keep artwork in place without a price, exact card, or p
  assert.equal(preparer.preview({...row,ownerHandle:'different.receiz.id'}),undefined);
  preparer.retainGallery([]);assert.equal(preparer.preview(row),undefined);
 });
+
+test('an updated public revision opens for inspection without pricing or replacing the collection source',async context=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'window');
+ Object.defineProperty(globalThis,'window',{configurable:true,value:{matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}})}});
+ context.after(()=>{if(original)Object.defineProperty(globalThis,'window',original);else Reflect.deleteProperty(globalThis,'window');});
+ const row={...owned(481),asset:undefined},currentDigest=owned(482).proofDigest;
+ let reads=0,prices=0,inspected='';
+ context.mock.method(globalThis,'fetch',async()=>{
+  reads++;
+  return Response.json({ok:false,error:'wildz_public_card_revision_changed',assetId:row.assetId,currentDigest,artwork:'<svg xmlns="http://www.w3.org/2000/svg"/>'},{status:409});
+ });
+ const preparer=createWildzMarketCardPreparer({readValue:()=>{prices++;}});
+ const view=await mountMutableReact(<WildzMarketDiscovery cardPreparer={preparer} collection={[row]} listings={[]} selection={initialMarketDiscovery} onChange={noOp} onView={noOp} onViewCard={id=>{inspected=id;}} loading={false} onRefresh={noOp} refreshing={false}/>);
+ context.after(()=>view.unmount());
+ for(let frame=0;frame<8;frame++)await view.flush();
+ const button=view.nodes().find(n=>n.props?.['aria-label']==='View creature · '+row.title);
+ assert.ok(button);
+ (button.props!.onClick as ()=>void)();
+ assert.equal(inspected,row.assetId);
+ assert.equal(preparer.preview(row)?.currentDigest,currentDigest);
+ assert.doesNotMatch(view.text(),/View listing|Review purchase|Make offer|Preview only/);
+ await assert.rejects(preparer.read(row),/revision has changed/);
+ assert.equal(reads,1);assert.equal(prices,0);
+ assert.equal(preparer.peekGallery([row]).size,0);
+});

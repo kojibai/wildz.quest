@@ -138,7 +138,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
       if (view === "market" && profile) {
         const { renderWildsCardSvg } = await import("@/features/play/card-svg");
         return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed",
-          assetId, artwork: renderWildsCardSvg(record.asset) },
+          assetId, currentDigest: record.asset.proof.digest, artwork: renderWildsCardSvg(record.asset) },
           { status: 409, headers: { "cache-control": "no-store" } });
       }
       return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed" }, { status: 409, headers: { "cache-control": "no-store" } });

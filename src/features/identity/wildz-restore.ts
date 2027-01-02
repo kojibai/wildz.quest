@@ -489,6 +489,7 @@ export async function withoutTransferredCards(database: WildzContinuityDatabase,
 
 export async function loadWildzRestoredOwnerState(input: {
   database: WildzContinuityDatabase;
+  onOpened?: (state: PlayState) => void;
   openingRead?: (scope: string, fallback: () => Promise<unknown>) => Promise<unknown>;
   session: WildzIdentitySession;
 }) {
@@ -536,6 +537,9 @@ export async function loadWildzRestoredOwnerState(input: {
       if (!stored) return null;
       if (!carried) await retainWildzCarriedCards(input.database, input.session, stored.playState).catch(() => undefined);
       const state = await withoutTransferredCards(input.database, input.session.actorId, stored.playState);
+      if (remembered && input.onOpened) input.onOpened({
+        ...record.playState, inventory: remembered, actionHistory: stored.playState.actionHistory
+      });
       return state === stored.playState ? stored : {...stored, playState: state};
     }
   }

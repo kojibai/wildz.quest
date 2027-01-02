@@ -275,10 +275,14 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
    // catalogue supplies the name. Only an exact prepared front enables trade.
    if(failedCount&&entry.card&&!card&&attempted.has(wildzMarketCardKey(entry.card))){
     const preview=preparer.preview(entry.card);
+    const {assetId,title}=entry.card;
+    const inspect=preview?.currentDigest&&onViewCard?()=>onViewCard(assetId):undefined;
+    const artwork=preview?<Image unoptimized loading="eager" src={preview.imageUrl} alt={title+' · public artwork'} width={384} height={538} className={styles.cardArtwork}/>:null;
     return <article key={wildzMarketCardKey(entry.card)} className={styles.featuredListing}>
-     {preview?<Image unoptimized loading="lazy" src={preview} alt={entry.card.title+' · public artwork'} width={384} height={538} className={styles.cardArtwork}/>:null}
-     <div className={styles.listingInfo}><div><h3>{entry.card.title}</h3>
-      <p>{preview?'Updated artwork · Preview only':'Card unavailable · Refresh listings to retry'}</p></div></div>
+     {inspect?<button type="button" className={styles.previewOpen} aria-label={`Open ${title}`} onClick={inspect}>{artwork}</button>:artwork}
+     <div className={styles.listingInfo}><div><h3>{title}</h3>
+      <p>{inspect?'Updated card':preview?'Updated artwork · Preview only':'Card unavailable · Refresh listings to retry'}</p></div></div>
+     {inspect&&<button type="button" className={styles.primary} aria-label={`View creature · ${title}`} onClick={inspect}>View creature<ChevronRight size={20}/></button>}
     </article>;
    }
    if(entry.card&&!card)return <article key={wildzMarketCardKey(entry.card)} className={styles.preparingCard} aria-busy="true">

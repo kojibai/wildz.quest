@@ -401,3 +401,55 @@ test("twelve moves reuse admitted cards and history in both worker directions an
   assert.deepEqual(reopened.playState.player, state.player);
   assert.deepEqual(counts(), before);
 });
+
+test("a cold Market checkpoint reuses only the same opened owner and carries the actual change",async()=>{
+  const {retainWildzInventoryMemory}=await import("../src/features/identity/wildz-inventory-memory");
+  const {admittedInventoryDiagnostics}=await import("../src/features/play/admitted-inventory");
+  const {normalizeWildsActivityHistory,appendWildsActivity}=await import("../src/features/play/wallet/wilds-activity-history");
+  const db=createMemoryWildzContinuityDatabase(), state=initial();
+  const add=(id:string)=>sealCollectedCard({formId:"mintcub-1",ownerReceizId:session.actorId,encounterId:id,capturedAt:"2026-10-07T00:00:00.000Z"});
+  const inventory=admitLocallySealedWildsInventory([...state.inventory,add("held"),add("removed")]);
+  const entry={id:"one",kind:"activity" as const,title:"Travel",detail:"Path",authority:"local" as const,uPulse:1};
+  const history=normalizeWildsActivityHistory([entry]);
+  const base={...state,inventory,actionHistory:history};
+  await retainWildzInventoryMemory(db,session,inventory);
+  const source=()=>structuredClone({keyId:session.keyId,actorId:session.actorId,playState:base,version:"opened"});
+  const fake=fakeWorker(), saver=createWildzDurablePlayStateSaver();
+  assert.ok(saver.adoptOpening(fake.worker,session,"opened",base));
+  const next={...base,inventory:[inventory[1]!,add("new"),inventory[0]!],actionHistory:appendWildsActivity(history,{...entry,id:"two",uPulse:2})};
+  const pending=saver.save({session,playState:next},async()=>assert.fail());
+  const packet=fake.messages[0]!;
+  assert.equal(packet.input.playState.inventory.length,0);
+  assert.deepEqual(packet.inventoryDelta?.changes.map(c=>c.index),[1]);
+  assert.equal(packet.actionCount,1);
+  assert.deepEqual(packet.input.playState.actionHistory.map(a=>a.id),["two"]);
+  const forged=source();forged.playState.inventory[0]!.manifest.name+="!";
+  await assert.rejects(createWildzDurableSaveProcessor(db,forged)(structuredClone(packet)),/opening/);
+  await assert.rejects(createWildzDurableSaveProcessor(db,{...source(),actorId:"other"})(structuredClone(packet)),/opening/);
+  await assert.rejects(createWildzDurableSaveProcessor(db,{...source(),version:"stale"})(structuredClone(packet)),/opening/);
+  const before=admittedInventoryDiagnostics().verifierCalls;
+  const result=await createWildzDurableSaveProcessor(db,source())(packet);
+  assert.equal(admittedInventoryDiagnostics().verifierCalls-before,1);
+  fake.reply(result);
+  const saved=await pending;
+  assert.deepEqual(saved.actionHistory,next.actionHistory);
+  assert.deepEqual(saved.inventory.map(c=>c.id),next.inventory.map(c=>c.id));
+  const reopened=await loadWildzRestoredOwnerState({database:db,session});
+  assert.deepEqual(reopened?.playState.actionHistory,saved.actionHistory);
+  assert.deepEqual(reopened?.playState.inventory.map(c=>c.id),saved.inventory.map(c=>c.id));
+});
+
+test("only a pre-commit opening miss retries the normal worker once, without a foreground save",async()=>{
+  const original=fakeWorker(), normal=fakeWorker(), db=createMemoryWildzContinuityDatabase();
+  const state={...initial(), inventory:[]};
+  const saver=createWildzDurablePlayStateSaver({createWorker:()=>normal.worker});
+  assert.ok(saver.adoptOpening(original.worker,session,"opened",state));
+  const pending=saver.save({session,playState:state},async()=>assert.fail());
+  original.reply({ok:false,id:original.messages[0]!.id,error:"wildz_durable_save_opening_unavailable",fallbackSafe:true});
+  assert.equal(original.terminated(),true);
+  assert.equal(normal.messages.length,1);
+  assert.equal(normal.messages[0]!.baseInventoryVersion,undefined);
+  normal.reply(await createWildzDurableSaveProcessor(db)(normal.messages[0]!));
+  await pending;
+  saver.close();
+});

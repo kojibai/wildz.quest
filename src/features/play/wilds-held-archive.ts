@@ -40,7 +40,7 @@ function exact(held:unknown, incoming:unknown, depth=0):boolean {
   return true;
 }
 
-export function captureArchive(state:PlayState):HeldArchive {
+export function captureArchive(state:Pick<PlayState,"ownedWorldAdditions"|"quarantinedInventory">):HeldArchive {
   const world=state.ownedWorldAdditions;
   const held:HeldArchive = {quarantinedInventory:state.quarantinedInventory};
   for (const name of WILDS_WORLD_TRANSFER_PROOF_MAPS) {
@@ -78,7 +78,7 @@ export function reuseArchive(state:PlayState, held:HeldArchive|undefined):PlaySt
   return {...state,...(quarantine?{quarantinedInventory:quarantine}:{}),ownedWorldAdditions:restored};
 }
 
-export function pinReceivedQuarantine(state:PlayState) {
+export function pinReceivedQuarantine(state:Pick<PlayState,"quarantinedInventory">) {
   if (Array.isArray(state.quarantinedInventory)) for (const card of state.quarantinedInventory) pinPlainProofData(card);
 }
 
