@@ -254,3 +254,52 @@ test('overlapping public gallery reads share one request, transaction reads and 
  await assert.rejects(browseWildzMarketCollection(fetcher),/offline/);
  assert.equal((await browseWildzMarketCollection(fetcher)).cards[0]?.assetId,'4');
 });
+
+test('public changes refresh only the gallery and preserve unchanged objects across insertions',async()=>{
+ const base=runtime().service;
+ let reads=0,messages=0,inventory=0,events=0;
+ let rows=[card];
+ const market=withWildzMarketCommunity(base,{currentIdentity:()=>base.binding,
+  readCollection:async()=>{reads++;return {cards:rows.map(row=>({...row})),transfers:[]};},
+  readOwnCards:()=>{inventory++;return [];},
+  readConversations:async()=>{messages++;return [];},publish:async()=>assert.fail('read only')});
+ const off=market.subscribe(()=>{events++;});
+ const original=(await market.read()).collection!;
+ const before=events;
+ const controller=new AbortController();
+ await market.refreshGallery!(controller.signal);
+ assert.equal(events,before);
+ assert.equal(market.snapshot().collection,original);
+ rows=[{...card,assetId:'new',title:'New arrival'},card];
+ await market.refreshGallery!(controller.signal);
+ assert.equal(market.snapshot().collection?.[1],original[0]);
+ assert.equal(market.snapshot().collection?.[0]?.assetId,'new');
+ assert.equal(events,before+1);
+ rows=[{...card,ownerHandle:'next.receiz.id',claimHead:'transfer'}];
+ await market.refreshGallery!(controller.signal);
+ assert.equal(market.snapshot().collection?.length,1);
+ assert.equal(market.snapshot().collection?.[0]?.ownerHandle,'next.receiz.id');
+ rows=[];
+ const late=market.refreshGallery!(controller.signal);
+ controller.abort();await late;
+ await market.refreshGallery!(controller.signal);
+ assert.equal(market.snapshot().collection?.length,1);
+ assert.equal(messages,1);assert.equal(inventory,0);assert.equal(reads,5);
+ off();
+});
+
+test('confirmed publications coalesce and closed or hidden panels do no work',async()=>{
+ const {marketCollectionPublished,marketPublicationVersion,watchMarketCollection}=await import('../src/features/market/market-publications');
+ let count=0,visible=true;
+ const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
+ const before=marketPublicationVersion();
+ marketCollectionPublished();
+ const watch=watchMarketCollection(async()=>{count++;},before,()=>visible);
+ watch.resume();watch.resume();
+ assert.equal(count,1);
+ marketCollectionPublished();marketCollectionPublished();
+ await turn();assert.equal(count,2);
+ visible=false;marketCollectionPublished();await turn();assert.equal(count,2);
+ visible=true;watch.resume();await turn();assert.equal(count,3);
+ watch.stop();marketCollectionPublished();watch.resume();await turn();assert.equal(count,3);
+});

@@ -1,3 +1,4 @@
+import { assertWildzPublicationIdentity } from "./wildz-publication-identity";
 import {
   canonicalizeReceizV122, receizBase64UrlDecode, receizBase64UrlEncode,
   sha256ReceizBytes, transportReceizSealedArtifactV124,
@@ -121,6 +122,7 @@ export function createWildzMarketPublicValuePublisherV129(input: Readonly<{
   const running = new Map<string, { basis: string; operation: Promise<WildzMarketPublicValueRecordV129> }>();
   function assertPublisher() {
     input.assertCurrent();
+    assertWildzPublicationIdentity(input.sourceAuthor.keyFile);
     const author = input.sourceAuthor;
     if (!author.grant.applicationId || author.grant.keyId !== author.keyFile.keyId
       || author.ownerReceizId !== `${author.keyFile.owner.username?.toLowerCase()}.receiz.id`)

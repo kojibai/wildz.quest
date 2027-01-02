@@ -1,3 +1,4 @@
+import { assertWildzPublicationIdentity } from "./wildz-publication-identity";
 import { createReceizAppStateFeed, createReceizClient, createReceizPublicStoreStateRecord, RECEIZ_PUBLIC_STORE_STATE_FEED_SCHEMA } from "@receiz/sdk";
 import type { JsonObject, ReceizKeyFile, ReceizPublicStoreSignedPublish } from "@receiz/sdk";
 import { canonicalPortableCardJson } from "../../features/play/portable-card";
@@ -33,6 +34,7 @@ export async function signWildzPlayerStatePublication(
   origin: string,
   keyFile: ReceizKeyFile
 ) {
+  assertWildzPublicationIdentity(keyFile);
   const owner = parseWildzPlayerCoordinate(actorId);
   const part = publication.part;
   if (part !== undefined && (typeof part !== "string" || !/^[a-f0-9]{64}$/.test(part))) throw Error("wildz_player_state_part_invalid");

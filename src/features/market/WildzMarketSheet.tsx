@@ -17,6 +17,7 @@ import type {WildzMarketPurchasePhaseV128,WildzMarketPurchaseReviewV128,WildzMar
 import {createWildzMarketUiActionRuntime,parseWildzMarketUsdInput,readWildzMarketListingUiAttempt,retainWildzMarketListingUiAttempt,releaseWildzMarketListingUiAttempt,type WildzMarketUiActionState,type WildzMarketListingUiAttempt} from './wildz-market-presentation';
 import {WildzPrice} from './WildzPrice';
 import {formatWildsPhiExact,formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
+import {marketPublicationVersion,watchMarketCollection} from './market-publications';
 import {getWildzMarketWarmup} from './wildz-market-warmup';
 import {shouldRefreshWildzMarket} from './market-refresh-policy';
 import {validateWildzCardCheckoutUrlV128} from '../../lib/receiz/wildz-card-checkout-url-v128';
@@ -189,11 +190,26 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   if(!service)return;
   let active=true;
   const unsubscribe=service.subscribe(next=>{if(active&&live.current.service===service)setView(previous=>previous.service===service&&previous.snapshot===next?previous:{service,snapshot:next});});
+  const version=marketPublicationVersion();
+  const warmed=service.snapshot().status==='ready'&&!arrival;
+  let watch:ReturnType<typeof watchMarketCollection>|undefined;
   // A direct card arrival needs the live trading snapshot, not the first
   // fifteen rows of gallery artwork. Browse prepares its visible rows on entry.
-  void (arrival?service.read():warmup!.ready()).then(()=>{if(active&&live.current.service===service)setView({service,snapshot:service.snapshot()});}).catch(()=>{if(active)runtime.notice(refreshFailure,true);});
+  void (arrival?service.read():warmup!.ready()).then(()=>{if(!active||live.current.service!==service)return;
+    setView({service,snapshot:service.snapshot()});
+    if(service.refreshGallery){
+     watch=watchMarketCollection(signal=>service.refreshGallery!(signal),version,()=>document.visibilityState!=='hidden');
+     document.addEventListener('visibilitychange',watch.resume);
+     window.addEventListener('online',watch.resume);
+     if(warmed)watch.resume();
+    }}).catch(()=>{if(active)runtime.notice(refreshFailure,true);});
   return()=>{
    active=false;
+   if(watch){
+    watch.stop();
+    document.removeEventListener('visibilitychange',watch.resume);
+    window.removeEventListener('online',watch.resume);
+   }
    unsubscribe();
    // A same-commit reattachment still owns this read. Only release the
    // service after a real close, disconnect, or change of Explorer.

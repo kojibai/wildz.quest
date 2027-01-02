@@ -1994,7 +1994,7 @@ function MountedCampaign({
         staged: {assetPort: walletAssetPort, readConversations: readTradeConversations, publish: sendStagedTrade,
           sendWalletAsset: async () => ({status: "failed", message: "Review the exact native asset in Market."}), ensureReady: ensureWalletTradeReady, observeSubmission: markWalletObservationPending}
       });
-      const community:WildzMarketServiceV128=withWildzMarketCommunity(base,{currentIdentity,readCollection:paint=>paint?browseWildzMarketCollection():readWildzMarketCollection(),readOwnCards:()=>{currentIdentity();return walletSourceLive.current.state.inventory;},readConversations:readTradeConversations,subscribeConversations:subscribeTradeConversations,publish:sendMarketOffer,
+      const community:WildzMarketServiceV128=withWildzMarketCommunity(base,{currentIdentity,readCollection:(paint,signal)=>paint&&!signal?browseWildzMarketCollection():readWildzMarketCollection(fetch,signal),readOwnCards:()=>{currentIdentity();return walletSourceLive.current.state.inventory;},readConversations:readTradeConversations,subscribeConversations:subscribeTradeConversations,publish:sendMarketOffer,
         value:createWildzMarketValueBrowserPortV129({current:()=>{currentIdentity();},
           card:async assetId=>{
             const selected=community.snapshot().collection?.find(card=>card.assetId===assetId);

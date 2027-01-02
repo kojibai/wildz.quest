@@ -1,3 +1,4 @@
+import {isAdmittedWildsCard} from '../play/admitted-inventory';
 import type {WildzMarketServiceV128,WildzMarketSnapshotV128,WildzMarketResultV128} from './wildz-market-service-v128';
 import type {WildzMarketOwnedCard,WildzMarketTransfer} from '../../lib/receiz/wildz-market-collection';
 import {admitWildzMarketOfferMessage,projectWildzMarketOffers,sameWildzMarketOfferOwner,type WildzMarketOfferMessage} from './wildz-market-offers';
@@ -22,11 +23,26 @@ export function continueMarketCollection(cards:readonly WildzMarketOwnedCard[]|u
  const next=cards.slice();next[index]=row;return next;
 }
 
+// Compare only display fields. A new body remains new input, regardless
+// of its claimed digest. Prices and continued cards live in the view only.
+export function sameMarketRow(a:WildzMarketOwnedCard|undefined,b:WildzMarketOwnedCard){
+ return !!a&&a.assetId===b.assetId&&a.proofDigest===b.proofDigest&&a.ownerHandle===b.ownerHandle&&
+  a.title===b.title&&a.claimHead===b.claimHead&&a.claimKaiUPulse===b.claimKaiUPulse&&
+  a.artworkOwnerHandle===b.artworkOwnerHandle&&a.artworkUrl===b.artworkUrl&&a.asset===b.asset;
+}
+export function sameMarketTransfers(a:readonly WildzMarketTransfer[],b:readonly WildzMarketTransfer[]){
+ return a.length===b.length&&a.every((item,i)=>{
+  const row=b[i]!;
+  return item.id===row.id&&item.assetId===row.assetId&&item.headReference===row.headReference&&
+   item.fromHandle===row.fromHandle&&item.toHandle===row.toHandle&&item.kaiUPulse===row.kaiUPulse;
+ });
+}
+
 class InvalidOffer extends Error {}
 
 export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Readonly<{
  currentIdentity():WildzMarketServiceV128['binding'];
- readCollection(paint:boolean):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>;
+ readCollection(paint:boolean,signal?:AbortSignal):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>;
  readOwnCards?():readonly PortableCardAsset[];
  readConversations():Promise<readonly WildsConversation[]>;
  subscribeConversations?(listener:(conversations:readonly WildsConversation[])=>void):()=>void;
@@ -55,21 +71,40 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
   return snapshot;
  };
  const emit=()=>{current();const next=project();for(const listener of listeners)listener(next);return next;};
- const refreshCommunity=async(paint=false)=>{
-  const collection=input.readCollection(paint).then(value=>{
+ let directory:readonly WildzMarketOwnedCard[]=[];
+ let generation=0;
+ const readDirectory=async(paint:boolean,signal?:AbortSignal)=>{
+   const request=++generation;
+   const value=await input.readCollection(paint,signal);
+   if(signal?.aborted||request!==generation){
+    if(!paint)throw Error('The market changed. Refresh the current owner.');
+    return;
+   }
    current();
-   const prior=new Map(cards.map(card=>[`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`,card.value]));
-   const held=new Map((input.readOwnCards?.()??[]).map(asset=>[`${asset.id}:${asset.proof.digest}`,asset]));
+   if(signal&&directory.length===value.cards.length&&value.cards.every((card,i)=>sameMarketRow(directory[i],card))&&
+     sameMarketTransfers(transfers,value.transfers))return;
+   let held:Map<string,PortableCardAsset>|undefined;
    cards=value.cards.map(card=>{
-    const value=prior.get(`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`),asset=sameWildzPlayerCoordinate(card.ownerHandle,base.binding.ownerHandle)?held.get(`${card.assetId}:${card.proofDigest}`):undefined;
-    return {...card,...(asset&&verifyAnyWildsCard(asset).ok?{asset}:{}),...(value?{value}:{})};
+    const i=cardIndex.get(card.assetId),prior=i===undefined?undefined:cards[i];
+    if(signal&&i!==undefined&&prior&&sameMarketRow(directory[i],card))return prior;
+    const price=prior&&prior.proofDigest===card.proofDigest&&prior.ownerHandle===card.ownerHandle?prior.value:undefined;
+    let asset:PortableCardAsset|undefined;
+    if(sameWildzPlayerCoordinate(card.ownerHandle,base.binding.ownerHandle)){
+     held??=new Map((input.readOwnCards?.()??[]).map(asset=>[asset.id,asset]));
+     const local=held.get(card.assetId);
+     if(local?.proof.digest===card.proofDigest&&(isAdmittedWildsCard(local)||verifyAnyWildsCard(local).ok))asset=local;
+    }
+    return {...card,...(asset?{asset}:{}),...(price?{value:price}:{})};
    });
+   directory=value.cards;
    projectedMessages=undefined;
    cardIndex.clear();
    cards.forEach((card,index)=>{if(!cardIndex.has(card.assetId))cardIndex.set(card.assetId,index);});
    transfers=value.transfers;communityLoaded=true;collectionMessage='';
    if(paint&&listeners.size)emit();
-  });
+ };
+ const refreshCommunity=async(paint=false)=>{
+  const collection=readDirectory(paint);
   const results=await Promise.allSettled([collection,input.readConversations()]);current();
   if(results[0].status==='rejected')collectionMessage=cards.length?'Showing saved collection. Refresh to check current owners.':'The owned creature collection could not refresh. Listings remain available.';
   if(results[1].status==='fulfilled')conversations=mergeWildsConversationHistory(conversations,results[1].value);
@@ -95,6 +130,9 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
   snapshot:()=>project(),
   releaseValue:()=>input.value?.release?.(),
   ...(base.readHistory?{async readHistory(){await base.readHistory!();current();return emit();}}:{}),
+  async refreshGallery(signal){
+   if(!signal.aborted&&!busy)await readDirectory(true,signal);
+  },
   showRevision(prior,row){
    current();
    const next=continueMarketCollection(cards,cardIndex.get(prior.assetId),prior,row);
@@ -196,8 +234,10 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
  return service;
 }
 
-export async function readWildzMarketCollection(fetcher:typeof fetch=fetch):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>{
- const response=await fetcher('/api/wilds/market/collection',{credentials:'omit',cache:'no-store',headers:{'x-wildz-market':'browse'}}),value=await response.json();
+export async function readWildzMarketCollection(fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>{
+ const response=await fetcher('/api/wilds/market/collection',{credentials:'omit',cache:'no-store',headers:{'x-wildz-market':'browse'},signal});
+ signal?.throwIfAborted();
+ const value=await response.json();
  if(!response.ok||value?.ok!==true||!Array.isArray(value.cards))throw Error('The owned creature collection is unavailable.');
  // Display transport only. Every offer refreshes, every sale re-admits source custody.
  return {cards:value.cards,transfers:Array.isArray(value.transfers)?value.transfers:[]};

@@ -1,3 +1,4 @@
+import { assertWildzPublicationIdentity } from "./wildz-publication-identity";
 import {parseWildzSignedUploadOwnershipClaim} from "./wildz-upload-ownership";
 import { createReceizClient, type JsonObject, type ReceizKeyFile } from "@receiz/sdk";
 import type { PortableCardAsset } from "../../features/play/portable-card";
@@ -24,12 +25,7 @@ export type WildzProfileSigningInput = {
 /** Pure SDK signing work; the browser runs verification, hashing and JSON in a worker. */
 export async function signWildzProfilePublication(input: WildzProfileSigningInput, admittedCards = false) {
   const { session, keyFile } = input;
-  // Disposable local identities from prepare-gameplay-soak must never
-  // sign a public profile or its companion Market publication.
-  const fixture = /^pressure-test(?:-([1-8]))?$/.exec(keyFile.owner.uid ?? "");
-  if (fixture && keyFile.owner.username === "keeper" + (fixture[1] ?? "")) {
-    throw new Error("wildz_local_fixture_publication_disabled");
-  }
+  assertWildzPublicationIdentity(keyFile);
   const owner = parseWildzPlayerCoordinate(input.profile.username);
   if (session.localAuthority !== "verified") throw new Error("wildz_profile_identity_seal_required");
   if (!owner || !sameWildzPlayerCoordinate(owner.actorId, session.actorId)

@@ -1,3 +1,4 @@
+import { marketCollectionPublished } from "../../features/market/market-publications";
 import { wildzJsonUploadBody } from "../performance/wildz-json-upload";
 import {verifyWildzPublishedOwnershipClaims} from "./wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims, admitWildzOwnerPublishedOwnershipClaims } from "./wildz-published-ownership";
@@ -49,5 +50,6 @@ export async function publishWildzProfileWithIdentityProof(profile: PublicWildzP
     throw new Error(result?.error ?? "wildz_public_profile_publication_unconfirmed");
   }
   if(options.publishMarketCollection&&result.collectionPublished!==true)throw Error('wildz_market_collection_sync_pending');
+  if(options.publishMarketCollection)marketCollectionPublished();
   return prepared.profile;
 }

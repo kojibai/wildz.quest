@@ -3,7 +3,7 @@ import type {WildzMarketSourceSnapshotV128} from '../../lib/receiz/wildz-market-
 import type {WildzMarketOwnedCard,WildzMarketTransfer} from '../../lib/receiz/wildz-market-collection';
 import {createWildzMarketPublicReadSourceV128} from '../../lib/receiz/wildz-market-public-read-v128';
 import {createWildzMarketPublicationSdkV128,readWildzMarketPublicationsV128,projectWildzMarketPublicationsV128} from '../../lib/receiz/wildz-market-publication-v128';
-import {browseWildzMarketCollection,continueMarketCollection} from './wildz-market-community-service';
+import {readWildzMarketCollection,browseWildzMarketCollection,continueMarketCollection,sameMarketRow,sameMarketTransfers} from './wildz-market-community-service';
 import {createWildzMarketValueBrowserPortV129} from './wildz-market-value-browser-v129';
 import {readWildzMarketCard} from './wildz-market-card-preparation';
 import {wildzMarketValueBadge,type WildzMarketValuePort} from './wildz-market-value';
@@ -23,6 +23,7 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
  const listeners=new Set<(snapshot:WildzMarketSnapshotV128)=>void>();
  let snapshot:WildzMarketSnapshotV128={status:'loading',message:'',listings:[],purchases:[],sellables:[],collection:[]};
  let pending:Promise<WildzMarketSnapshotV128>|null=null;
+ let directory:readonly WildzMarketOwnedCard[]=[],generation=0;
  const cardIndex=new Map<string,number>();
  const value=input.value??createWildzMarketValueBrowserPortV129({usdPerPhiMicrocents:input.usdPerPhiMicrocents,card:id=>{
   const card=snapshot.collection?.[cardIndex.get(id)??-1];return card?readWildzMarketCard(card):null;
@@ -32,6 +33,7 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
  return {binding:{keyId:'',ownerHandle:''},snapshot:()=>snapshot,subscribe(listener){listeners.add(listener);return()=>{listeners.delete(listener);};},
   read(){
    if(pending)return pending;
+   generation++;
    const operation=(async()=>{
     const results=await Promise.allSettled([
      input.readNative?.()??createWildzMarketPublicReadSourceV128().load(),
@@ -41,7 +43,7 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
     const native=results[0].status==='fulfilled'?results[0].value:null;
     const ads=results[1].status==='fulfilled'?results[1].value:null;
     const collection=results[2].status==='fulfilled'?results[2].value:null;
-    if(collection){cardIndex.clear();collection.cards.forEach((card,i)=>{if(!cardIndex.has(card.assetId))cardIndex.set(card.assetId,i);});}
+    if(collection){directory=collection.cards;cardIndex.clear();collection.cards.forEach((card,i)=>{if(!cardIndex.has(card.assetId))cardIndex.set(card.assetId,i);});}
     const listings={...ads?.state.listings,...native?.state.listings};
     snapshot={...snapshot,status:collection||native||ads?'ready':'unavailable',
      message:results.some(result=>result.status==='rejected')?'Some public listings could not refresh. Available cards remain browsable.':'',
@@ -53,6 +55,22 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
     return emit();
    })().finally(()=>{if(pending===operation)pending=null;});
    pending=operation;return operation;
+  },
+  async refreshGallery(signal){
+   if(signal.aborted||pending)return;
+   const request=++generation;
+   const result=await (input.readCollection?.()??readWildzMarketCollection(fetch,signal));
+   if(signal.aborted||request!==generation)return;
+   if(directory.length===result.cards.length&&result.cards.every((row,i)=>sameMarketRow(directory[i],row))&&
+     sameMarketTransfers(snapshot.transfers??[],result.transfers))return;
+   const collection=result.cards.map(row=>{
+    const index=cardIndex.get(row.assetId);
+    return index!==undefined&&sameMarketRow(directory[index],row)?snapshot.collection![index]!:row;
+   });
+   directory=result.cards;
+   cardIndex.clear();
+   collection.forEach((row,i)=>{if(!cardIndex.has(row.assetId))cardIndex.set(row.assetId,i);});
+   snapshot={...snapshot,collection,transfers:result.transfers};emit();
   },
   showRevision(prior,row){
    const next=continueMarketCollection(snapshot.collection,cardIndex.get(prior.assetId),prior,row);

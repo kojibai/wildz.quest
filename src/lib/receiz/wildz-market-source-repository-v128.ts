@@ -1,3 +1,4 @@
+import { assertWildzPublicationIdentity } from "./wildz-publication-identity";
 import {readWildsSourceReplayAfterV128} from './wilds-source-replay-recovery-v128';
 import {createReceizClient,canonicalizeReceizV122,parseReceizPortableAssetDocument,prepareReceizDomainReplaySegmentProofObjectCandidateV124,receizBase64UrlDecode,receizBase64UrlEncode,sha256ReceizBytes,transportReceizSealedArtifactV124,
  type ReceizClient,type ReceizAuthoritySessionV124,type ReceizPortableSealedArtifactV124,type ReceizDomainReplaySegmentProofCarrierV124,type ReceizDomainReplayProofSegmentChildV124,type ReceizDomainReplayAppendIndexValueV124} from '@receiz/sdk';
@@ -208,6 +209,7 @@ export async function readWildzMarketPublicSourceProofV128(sdk:ReceizClient,admi
 export function createWildzMarketPublicStoreLocatorV128(input:Readonly<{sdk:ReceizClient;authority:WildsResourceSourceAuthorV128;sourceUrl:string}>):WildzMarketSourceLocatorV128{
  const url=new URL(input.sourceUrl);if(url.toString()!==WILDZ_MARKET_SOURCE_URL_V128)fail('locator_invalid');
  const publish=async(sourceUrl:string,storeStateRecord:Record<string,unknown>,idempotencyKey:string,namespace=WILDZ_MARKET_SOURCE_NAMESPACE_V128)=>{
+  assertWildzPublicationIdentity(input.authority.keyFile);
   const signed=await input.sdk.publicStore.signPublish({tenantHost:url.host,merchantReceizId:input.authority.ownerReceizId,sourceUrl,namespace,title:'Wildz Player Market source Originals',platform:'Wildz',projectionState:'published',storeStateRecord:JSON.parse(canonicalizeReceizV122(storeStateRecord)),keyFile:input.authority.keyFile,...(input.authority.passphrase===undefined?{}:{passphrase:input.authority.passphrase})});
   // The published host bounds the complete signed request, which repeats the
   // feed inside its identity challenge. Measure those actual SDK bytes.

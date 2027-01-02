@@ -1,3 +1,4 @@
+import { assertWildzPublicationIdentity } from "./wildz-publication-identity";
 import {createReceizClient,createReceizAppStateFeed,createReceizPublicStoreStateRecord,RECEIZ_PUBLIC_STORE_STATE_FEED_SCHEMA,
  type JsonObject,type ReceizClient,type ReceizPublicStoreSignedPublish} from '@receiz/sdk';
 import {canonicalPortableCardJson,sha256PortableBasis} from '../../features/play/portable-card';
@@ -115,6 +116,7 @@ export function createWildzMarketPublicationSourceV128(input:Readonly<{
   if(retained){if(!same(parseSignedWildzMarketPublicationV128(retained),record))fail('attempt_conflict');}
   else{
    const signed=await input.repository.withKeyFile(input.keyId,async keyFile=>{
+    assertWildzPublicationIdentity(keyFile);
     current();if(keyFile.keyId!==input.keyId||session.remoteStatus!=='connected'&&!sameWildzPlayerCoordinate(keyFile.owner.username??'',input.ownerHandle))fail('identity_changed');
     return input.sdk.publicStore.signPublish({...publicationInput(record),keyFile});
    });current();parseSignedWildzMarketPublicationV128(signed);

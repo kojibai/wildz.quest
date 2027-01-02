@@ -70,6 +70,10 @@ export function createLazyWildzMarketServiceV128(input: Readonly<{
     },
     readHistory: () => run(next => next.readHistory ? next.readHistory() : Promise.resolve(next.snapshot())),
     readValue: id => run(next => next.readValue ? next.readValue(id) : Promise.resolve({status:'unavailable',message:'No verified valuation is available for this card yet.'})),
+    refreshGallery: async signal => {
+      current();
+      if (!signal.aborted) await service?.refreshGallery?.(signal);
+    },
     showRevision: (prior,next) => {current();service?.showRevision?.(prior,next);},
     releaseValue: () => service?.releaseValue?.(),
     list: request => mutate(next => next.list(request)),

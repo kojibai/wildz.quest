@@ -54,3 +54,17 @@ test('a public card beyond the former directory threshold remains discoverable',
  const result=await readWildzMarketCollection(sdk,undefined,{browse:true});
  assert.deepEqual(result.cards.map(row=>row.assetId),[asset.id]);
 });
+
+test('each local load-test seat is refused before independent card publication',async()=>{
+ const {signWildzCardPublication}=await import('../src/lib/receiz/wildz-card-signing');
+ const {assertWildzPublicationIdentity}=await import('../src/lib/receiz/wildz-publication-identity');
+ const {createReceizIdentityKeyFile}=await import('@receiz/sdk');
+ const {createPublicWildsCardRecord}=await import('../src/features/play/public-card-record');
+ const record=createPublicWildsCardRecord(initialPlayState.inventory[0]!,'https://wildz.quest','2026-10-12T12:00:00.000Z');
+ for(let i=0;i<=8;i++){
+  const username='keeper'+(i||'');
+  const {keyFile}=await createReceizIdentityKeyFile({owner:{uid:i?'pressure-test-'+i:'pressure-test',username}});
+  await assert.rejects(signWildzCardPublication({record,keyFile,merchantReceizId:username+'.receiz.id'}),/wildz_local_fixture_publication_disabled/);
+  assert.doesNotThrow(()=>assertWildzPublicationIdentity({...keyFile,owner:{...keyFile.owner,uid:'real-owner'}}));
+ }
+});
