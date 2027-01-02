@@ -266,44 +266,18 @@ export function carriedHistoryDigestSteps(value: unknown) {
   return digestSteps(historyParts(value, "", comparePortableFields));
 }
 
-function* digestSteps(parts: Iterable<string>): Generator<undefined,string> {
-  const hash = initialSha();
-  const encoder = new TextEncoder();
-  let buffer: Uint8Array | undefined;
-  let total = 0, used = 0, pending = "";
+function* digestSteps(parts: Generator<string>): Generator<undefined,string> {
+  let prefix = portableShaPrefix("");
+  let pending = "";
   for (const part of parts) {
     pending += part;
-    if (pending.length < 8192) continue;
-    buffer ??= new Uint8Array(32768);
-    while (pending) {
-      const {read, written} = encoder.encodeInto(pending, buffer.subarray(used));
-      used += written;
-      pending = pending.slice(read);
-      if (buffer.length - used < 4) {
-        const complete = used - used % 64;
-        sha256Blocks(buffer.subarray(0,complete), hash, total, false);
-        buffer.copyWithin(0,complete,used);
-        total += complete;
-        used -= complete;
-        yield;
-      }
+    if (pending.length >= 32768) {
+      prefix = prefix.append(pending);
+      pending = "";
+      yield;
     }
   }
-  if (!buffer) return sha256PortableBasis(pending);
-  if (pending) {
-    const tail = encoder.encode(pending);
-    if (used + tail.length > buffer.length) {
-      const complete = used - used % 64;
-      sha256Blocks(buffer.subarray(0,complete), hash, total, false);
-      buffer.copyWithin(0,complete,used);
-      used -= complete;
-      total += complete;
-    }
-    buffer.set(tail, used);
-    used += tail.length;
-  }
-  sha256Blocks(buffer.subarray(0, used), hash, total, true);
-  return hexSha(hash);
+  return prefix.finish(pending);
 }
 
 export function digestCarriedHistory(value: unknown) {
@@ -352,22 +326,8 @@ export async function backgroundDigest(json: string, opening?: object) {
   }
 }
 
-// The sync hash consumes the view before returning. Never retain the
-// encoded text or allocate a fresh byte array per projection.
-const portableEncoder = new TextEncoder();
-const portableUtf8 = new Uint8Array(32768);
 export function sha256PortableBasis(input: string) {
-  if (typeof input !== "string") return sha256PortableBytes(portableEncoder.encode(input));
-  if (input.length < portableUtf8.length) {
-    const { read, written } = portableEncoder.encodeInto(input, portableUtf8);
-    if (read === input.length) {
-      const digest = sha256PortableBytes(portableUtf8.subarray(0, written));
-      portableUtf8.fill(0, 0, written);
-      return digest;
-    }
-    portableUtf8.fill(0, 0, written);
-  }
-  return finishDigest(digestSteps([input]));
+  return sha256PortableBytes(new TextEncoder().encode(input));
 }
 
 const sha256Constants = new Int32Array([

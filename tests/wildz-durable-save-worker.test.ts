@@ -352,3 +352,51 @@ test("unchanged Vault replies omit all pins and reject an out-of-order acknowled
   await assert.rejects(second,/inventory_invalid/);
   saver.close();
 });
+
+test("twelve moves reuse admitted cards and history in both worker directions and on offline reopen", async () => {
+  const { normalizeWildsActivityHistory } = await import("../src/features/play/wallet/wilds-activity-history");
+  const { admittedInventoryDiagnostics } = await import("../src/features/play/admitted-inventory");
+  const { createFakeIndexedDb } = await import("./support/fake-indexed-db");
+  const { createWildzContinuityDatabase } = await import("../src/lib/storage/wildz-indexed-db");
+  const { factory } = createFakeIndexedDb();
+  const db = createWildzContinuityDatabase({ factory });
+  const process = createWildzDurableSaveProcessor(db), fake = fakeWorker();
+  const saver = createWildzDurablePlayStateSaver({ createWorker: () => fake.worker });
+  const history = normalizeWildsActivityHistory(Array.from({ length: 7929 }, (_, i) => ({
+    id: "event-" + i, kind: "activity", authority: "local", uPulse: i, title: "Visit", detail: "position " + i
+  })));
+  const commit = async (playState: PlayState, previous?: PlayState) => {
+    const pending = saver.save({ session, playState }, async () => { throw Error("unexpected fallback"); });
+    const request = fake.messages.at(-1)!;
+    const result = await process(request);
+    fake.reply(result);
+    const saved = await pending;
+    if (previous) {
+      // Consecutive Travel entries coalesce into the last row.
+      const prefix = history.length;
+      assert.equal(request.actionCount, prefix);
+      assert.equal(playState.actionHistory.length, prefix + 1);
+      assert.equal(request.input.playState.inventory.length, 0);
+      assert.equal(result.playState.inventory.length, 0);
+      assert.deepEqual(request.input.playState.actionHistory, playState.actionHistory.slice(prefix));
+      assert.equal(result.playState.actionHistory.length, 0);
+      assert.equal(request.reuseInventory, true);
+      assert.equal(result.includesInventory, false);
+    }
+    return saved;
+  };
+  let state = await commit({ ...initial(), actionHistory: history });
+  const counts = () => [wildsCardVerificationDiagnostics().executions, admittedInventoryDiagnostics().verifierCalls];
+  const before = counts();
+  for (let i = 0; i < 12; i++) {
+    const next = applyWildsInput(state, { type: "move", direction: "east", kaiUPulse: 10000 + i });
+    state = await commit(next, state);
+  }
+  assert.deepEqual(counts(), before);
+  const reopened = await loadWildzRestoredOwnerState({ database: db, session });
+  assert.deepEqual(reopened.playState.actionHistory.slice(0, history.length), history);
+  assert.deepEqual(reopened.playState.actionHistory, state.actionHistory);
+  assert.deepEqual(reopened.playState.inventory, state.inventory);
+  assert.deepEqual(reopened.playState.player, state.player);
+  assert.deepEqual(counts(), before);
+});
