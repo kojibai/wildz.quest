@@ -1,12 +1,13 @@
+import { isRetainedWorldProof } from "./immutable-proof-data";
 import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
-import { verifyWildsConstructionComponent, projectWildsConstructionProgress, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
+import { verifyHeldConstructionComponent, projectWildsConstructionProgress, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
 
 // Only deeply frozen plain data can be reused by identity. Mutable imported proofs
 // always go through the verifier; a proof head alone is never a cache key.
 const immutableData = new WeakSet<object>();
 export function deeplyImmutable(value: unknown, active = new Set<object>()): boolean {
   if (value === null || typeof value !== "object") return typeof value !== "function" && typeof value !== "symbol";
-  if (immutableData.has(value)) return true;
+  if (immutableData.has(value) || isRetainedWorldProof(value)) return true;
   if (active.size >= 64 || active.has(value) || !Object.isFrozen(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) return false;
@@ -43,7 +44,7 @@ export function projectWildsConstructionStageGeometry(component: WildsConstructi
       return JSON.parse(saved) as StageGeometry;
     }
   }
-  if (!verifyWildsConstructionComponent(component)) throw new Error("wilds_construction_geometry_lineage_invalid");
+  if (!verifyHeldConstructionComponent(component)) throw new Error("wilds_construction_geometry_lineage_invalid");
   const progress = projectWildsConstructionProgress(component, materials, work);
   const exact = component.kind === "stair" ? projectWildsConstructionStairs(component.placement) : component.placement.collisionSolids;
   const framed = component.kind === "room"

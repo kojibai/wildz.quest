@@ -2,7 +2,7 @@ import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
 import { admitWildsBurrows, type WildsBurrowV1 } from "./wilds-burrow";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { verifyWildsConstructionProject, verifyWildsConstructionChunk, validConstructionHead, type WildsConstructionProjectV1, type WildsConstructionChunkV1 } from "./wilds-construction-project";
-import { adjustWildsConstructionComponent, verifyWildsConstructionComponent, verifyWildsMaterialContribution, verifyWildsWorkContribution, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
+import { adjustWildsConstructionComponent, verifyHeldConstructionComponent, verifyHeldMaterialContribution, verifyHeldWorkContribution, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
 
 type Source = WildsConstructionProjectV1 | WildsConstructionChunkV1 | WildsConstructionComponentV1 | WildsConstructionMaterialContributionV1 | WildsConstructionWorkContributionV1;
 export type WildsConstructionPersistence = {
@@ -23,13 +23,13 @@ const proofCache = createWildsExactProofCache({ frozenIdentityOnly: true });
 const descriptors = {
   constructionProjects: ["projectId", proofCache.guard(verifyWildsConstructionProject), "wildz.construction-project.v1"],
   constructionChunks: ["chunkId", proofCache.guard(verifyWildsConstructionChunk), "wildz.construction-chunk.v1"],
-  constructionComponents: ["componentId", proofCache.guard(verifyWildsConstructionComponent), "wildz.construction-component.v1"],
-  constructionMaterialContributions: ["contributionId", proofCache.guard(verifyWildsMaterialContribution), "wildz.construction-material-contribution.v1"],
-  constructionWorkContributions: ["contributionId", proofCache.guard(verifyWildsWorkContribution), "wildz.construction-work-contribution.v1"]
+  constructionComponents: ["componentId", verifyHeldConstructionComponent, "wildz.construction-component.v1"],
+  constructionMaterialContributions: ["contributionId", verifyHeldMaterialContribution, "wildz.construction-material-contribution.v1"],
+  constructionWorkContributions: ["contributionId", verifyHeldWorkContribution, "wildz.construction-work-contribution.v1"]
 } as const;
 // Placement can reuse the very same verifier and budget as owner projection.
 // An unseen object, even one carrying a familiar head, still needs admission.
-export const verifyHeldConstructionComponent = descriptors.constructionComponents[1];
+export { verifyHeldConstructionComponent };
 const entries = (value: unknown): [string, unknown][] => value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
 const idOf = (value: Source, key: Key): string => (value as unknown as Record<string, string>)[descriptors[key][0]];
 const sameOwner = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase() || sameWildzPlayerCoordinate(a, b);

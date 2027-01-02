@@ -6,7 +6,6 @@ import { projectWildsWalletCapabilities, normalizeWildsWalletPublicUsername } fr
 import {
   admitWildsWalletStagedTransferResponse,
   admitWildsWalletTransferResponse,
-  admitWildsWalletReadResponse,
   admitWildsWalletRecipientResponse,
   classifyWildsWalletRefreshFailure,
   createWildsWalletRequestRuntime,
@@ -136,10 +135,9 @@ export function createWildsWalletControllerDriver(input: {
         const parallelDetails = hasCurrentTransport ? readDetails() : null;
         const summary = await summaryRead;
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
-        let response = admitWildsWalletReadResponse({ summary, capabilities: projectWildsWalletCapabilities(), ledger: null });
-        const publishResponse = (pendingDetails: boolean) => {
+        const publishResponse = (pendingDetails: boolean, capabilities?: unknown, ledger?: unknown) => {
+          const response = cache.writeLive(cacheKey(), summary, capabilities, ledger);
           cache.revive(stableScope());
-          cache.write(cacheKey(), response);
           runtime.recordCacheWrite();
           publish({ type: "refresh-resolved", pendingDetails, requestId: request.id, identityKey, authorityGeneration, response });
         };
@@ -148,14 +146,9 @@ export function createWildsWalletControllerDriver(input: {
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
         const [capabilities, ledger] = await (parallelDetails ?? readDetails());
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
-        // Optional endpoint failures must not hide a successfully admitted balance.
-        if (capabilities.status === "fulfilled") {
-          try { response = admitWildsWalletReadResponse({ ...response, capabilities: capabilities.value }); } catch { /* Keep conservative capabilities. */ }
-        }
-        if (ledger.status === "fulfilled") {
-          try { response = admitWildsWalletReadResponse({ ...response, ledger: ledger.value }); } catch { /* History can be retried independently of the balance. */ }
-        }
-        publishResponse(false);
+        publishResponse(false,
+          capabilities.status === "fulfilled" ? capabilities.value : undefined,
+          ledger.status === "fulfilled" ? ledger.value : undefined);
       } catch (cause) {
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
         const failure = cause && typeof cause === "object" && "status" in cause ? cause as { status: number | null; code: string | null } : { status: null, code: null };

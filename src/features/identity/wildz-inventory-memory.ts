@@ -1,3 +1,4 @@
+import { createWildzImportTextDigest } from "../../lib/receiz/wildz-document-digest";
 import {
   appendReceizCompositeMerkleLeaf, createEmptyReceizCompositeMerkleState,
   createReceizCompositeFibonacciState, digestReceizCompositeCanonical
@@ -49,7 +50,7 @@ async function digest(value: string) {
   for (let i = 0; i < hash.length; i++) result += hex[hash[i]];
   return result;
 }
-function cardDigest(card: PortableCardAsset, pinForRestore: boolean) {
+function cardDigest(card: PortableCardAsset, pinForRestore: boolean, hashText = digest) {
   let pending = cardDigests.get(card);
   if (!pending) {
     // A restore owns a fixed sequence of references. Pin each entire
@@ -57,7 +58,7 @@ function cardDigest(card: PortableCardAsset, pinForRestore: boolean) {
     // Ordinary comparisons of mutable upload copies must stay uncached.
     const immutable = pinForRestore ? pinPlainProofData(card) : isDeeplyFrozenPlainProofData(card);
     if (pinForRestore && !immutable) throw Error("wildz_inventory_memory_not_plain");
-    pending = digest((pinForRestore && immutable ? takeOpeningCardText(card) : undefined) ?? JSON.stringify(card));
+    pending = hashText((pinForRestore && immutable ? takeOpeningCardText(card) : undefined) ?? JSON.stringify(card));
     if (immutable) {
       cardDigests.set(card, pending);
       const captured = pending;
@@ -77,7 +78,7 @@ export function prepareOpeningCards(rows: unknown[]) {
   }
 }
 
-async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false, coordinates?: string[]) {
+async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false, coordinates?: string[], hashText = digest) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
   // Hash the same JSON sequence as v1, without retaining a second roster.
@@ -88,7 +89,7 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   let paintAt = started + 12;
   let paint: Promise<void> | undefined;
   for (const card of inventory) {
-    const pending = cardDigest(card, pinForRestore);
+    const pending = cardDigest(card, pinForRestore, hashText);
     batch.push(pending);
     if (batch.length >= 128 || count + batch.length === inventory.length || performance.now() - started >= 4) {
       const roots = await Promise.all(batch);
@@ -271,9 +272,10 @@ export async function retainWildzRestoredMemory(database: WildzContinuityDatabas
   const carried = carriedCards(state);
   if (carried.length) groups.push({cards:carried,options:{kind:carriedKind}});
   if (crew) groups.push({cards:crew.cards,options:{kind:"crew-custody",coordinates:crew.coordinates}});
+  const hashText = await createWildzImportTextDigest().catch(() => digest);
   const writes: { memory: Memory; cards: readonly PortableCardAsset[] }[] = [];
   for (const {cards,options} of groups) {
-    const memory = await prepareMemory(database,owner,cards,options,key).catch(() => null);
+    const memory = await prepareMemory(database,owner,cards,options,key,hashText).catch(() => null);
     if (memory) writes.push({memory,cards});
   }
   if (!writes.length) return;
@@ -324,7 +326,7 @@ async function signMemory<T extends Omit<Memory, "signature">>(key: CryptoKey, b
 }
 
 async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
-  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }, localKey?: CryptoKey) {
+  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }, localKey?: CryptoKey, hashText = digest) {
   const carried = options?.kind === carriedKind;
   if (!Array.isArray(inventory) || !inventory.every(carried ? hasVerifiedWildsCard : isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
   const captured = Object.freeze([...inventory]);
@@ -337,7 +339,7 @@ async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
     const result = await verifyCreatureHistoryCooperatively(history, { now: () => performance.now(), yield: yieldWildzForeground });
     if (!result.ok) throw Error("wildz_inventory_history_invalid");
   }
-  const contentDigest = await inventoryDigest(captured, false, carried ? coordinates : undefined);
+  const contentDigest = await inventoryDigest(captured, false, carried ? coordinates : undefined, hashText);
   const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
   const signed = await signMemory(key, basis);

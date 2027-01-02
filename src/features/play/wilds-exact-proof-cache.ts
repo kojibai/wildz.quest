@@ -1,3 +1,5 @@
+import { isRetainedWorldProof } from "./immutable-proof-data";
+
 /** Exact plain-data verification memo. A head alone is never a cache key. */
 export function createWildsExactProofCache(options: { maxEntries?: number; maxBytes?: number; frozenIdentityOnly?: boolean } = {}) {
   const maxEntries = options.maxEntries ?? 4096;
@@ -77,7 +79,11 @@ export function createWildsExactProofCache(options: { maxEntries?: number; maxBy
         entries.delete(immutableHit.key); entries.set(immutableHit.key, immutableHit);
         return immutableHit.result;
       }
-      const inspected = inspectDataKey(value);
+      // The strict world reader already inspected every data descriptor and
+      // froze the entire row. A private token needs no serialized key. The
+      // validator still runs on first use, including for an identical clone.
+      const retained = options.frozenIdentityOnly && object && isRetainedWorldProof(object);
+      const inspected = retained ? { immutable: true, key: "" } : inspectDataKey(value);
       if (inspected === null) return validator(value);
       const data = inspected.key;
       let validatorId = validators.get(validator);
@@ -87,7 +93,7 @@ export function createWildsExactProofCache(options: { maxEntries?: number; maxBy
       // the proof nor its serialized bytes are held by the token. Even an
       // identical clone has to pass full validation on first use.
       const exact = `${validatorId}:${data}`;
-      const key = options.frozenIdentityOnly && object && inspected.immutable && exact.length * 2 <= maxBytes
+      const key = retained || (options.frozenIdentityOnly && object && inspected.immutable && exact.length * 2 <= maxBytes)
         ? Symbol() : exact;
       const found = entries.get(key);
       const result = found ? found.result : validator(value);

@@ -367,6 +367,11 @@ export function admitWildsWalletReadResponse(value: unknown): WildsWalletReadRes
 export function createWildsWalletSessionCache(maxEntries: number) {
   const entries = new Map<string, { response: WildsWalletReadResponse; balanceBasis: "saved" | "current" | "observed"; pending?: boolean; origin?: WildzWalletObservation["origin"] }>();
   const retired = new Set<string>();
+  function store(key: string, response: WildsWalletReadResponse, balanceBasis: "saved" | "current" | "observed", pending?: boolean, origin?: WildzWalletObservation["origin"]) {
+    entries.delete(key);
+    entries.set(key, { response, balanceBasis, pending, origin });
+    while (entries.size > maxEntries) entries.delete(entries.keys().next().value!);
+  }
   return {
     retire(scope: string) { retired.add(scope); while (retired.size > 16) retired.delete(retired.values().next().value!); },
     revive(scope: string) { retired.delete(scope); },
@@ -377,9 +382,19 @@ export function createWildsWalletSessionCache(maxEntries: number) {
     write(key: string | null, value: unknown, balanceBasis: "saved" | "current" | "observed" = "current", pending?: boolean, origin?: WildzWalletObservation["origin"]) {
       if (!key || !Number.isSafeInteger(maxEntries) || maxEntries < 1) return;
       const response = admitWildsWalletReadResponse(value);
-      entries.delete(key);
-      entries.set(key, { response, balanceBasis, pending, origin });
-      while (entries.size > maxEntries) entries.delete(entries.keys().next().value!);
+      store(key, response, balanceBasis, pending, origin);
+    },
+    // Validate each live endpoint independently and publish the exact cached
+    // projection. Invalid optional details cannot suppress a valid balance.
+    writeLive(key: string | null, summary: unknown, capabilities?: unknown, ledger?: unknown): WildsWalletReadResponse {
+      if (!isSummary(summary)) throw new Error("wilds_wallet_projection_invalid");
+      const response = Object.freeze({
+        summary,
+        capabilities: isCapabilities(capabilities) ? capabilities : projectWildsWalletCapabilities(),
+        ledger: isLedger(ledger) ? ledger : null
+      });
+      if (key && Number.isSafeInteger(maxEntries) && maxEntries >= 1) store(key, response, "current");
+      return response;
     },
     delete(key: string | null) { if (key) entries.delete(key); }, clear() { entries.clear(); retired.clear(); }
   };

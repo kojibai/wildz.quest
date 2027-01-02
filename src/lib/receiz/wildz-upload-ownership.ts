@@ -1,3 +1,4 @@
+import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import {
   signReceizIdentityLoginProof, verifyReceizIdentityPublicKeyProjectionSignature,
   receizBase64UrlEncode, type ReceizKeyFile, type ReceizIdentityLoginProof
@@ -33,7 +34,16 @@ const ATTEMPT=/^[a-zA-Z0-9:_-]{1,160}$/;
 const exactKai=/^(?:0|[1-9][0-9]{0,39})$/;
 
 /** The immutable birth/base proof is the root; growth and republishing never create a claim. */
-export function wildzUploadCardRootDigest(card:PortableCardAsset){return portableCardBaseProofAsset(card).proof.digest;}
+// Proof admission is still owned by the portable card reader. A transfer
+// or append creates a new object, which must derive its own root.
+const admittedRoots = new WeakMap<PortableCardAsset,string>();
+export function wildzUploadCardRootDigest(card: PortableCardAsset) {
+  const known = admittedRoots.get(card);
+  if (known !== undefined) return known;
+  const root = portableCardBaseProofAsset(card).proof.digest;
+  if (isAdmittedWildsCard(card)) admittedRoots.set(card, root);
+  return root;
+}
 function parseSignedUploadClaim(value:unknown):WildzSignedUploadOwnershipClaim|null{
  if(record(value)&&verifiedProjections.has(value))return value as unknown as WildzSignedUploadOwnershipClaim;
  if(!record(value)||!closed(value,'schema,claim,proof')||value.schema!=='wildz.signed-identity-upload-claim.v1'||!record(value.claim)||!record(value.proof))return null;

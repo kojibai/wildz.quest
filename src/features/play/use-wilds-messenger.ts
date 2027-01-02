@@ -207,6 +207,7 @@ export function useWildsMessenger(input: {
       const params = new URLSearchParams({ guestId: input.guestId, ids: ids.join(",") });
       const result = await messengerRequest<{ rooms: WildsGroupRoom[] }>(`/api/wilds/messages/rooms?${params.toString()}`, { cache: "no-store" });
       if (hydratedActorRef.current !== input.selfId) return;
+      if (!result.rooms.length) return;
       setRooms((current) => {
         const byId = new Map(current.map((room) => [room.id, room]));
         for (const room of result.rooms) {
@@ -253,7 +254,7 @@ export function useWildsMessenger(input: {
       const result = await chatThread(`/api/wilds/messages/thread?${params.toString()}`, { cache: "no-store" });
       if (hydratedActorRef.current !== input.selfId) return null;
       setConversations((current) => admitConversationState(current, result.conversation));
-      setPending((current) => current.filter((item) => !result.conversation.messages.some((message) => message.clientMessageId === item.message.clientMessageId)));
+      setPending((current) => current.length ? current.filter((item) => !result.conversation.messages.some((message) => message.clientMessageId === item.message.clientMessageId)) : current);
       setError("");
       return result.conversation;
     } catch (cause) {
@@ -275,6 +276,13 @@ export function useWildsMessenger(input: {
     if (result.conversations.some(thread => !thread.participants.some(peer => peer.id === input.selfId))) return;
     for (const summary of result.summaries) rememberPeer(summary.peer);
     const previous = conversationsRef.current;
+    // An empty inbox delta still completes the poll and refreshes group rooms.
+    if (!result.conversations.length) {
+      inboxReadyRef.current = true;
+      void refreshRooms();
+      setError("");
+      return previous;
+    }
     const next = mergeWildsConversationHistory(previous, result.conversations);
     const changed = next.filter((thread,i) => thread !== previous[i]);
     const known = new Set(previous.flatMap((thread,i) => thread === next[i] ? [] : thread.messages.map(message => message.id)));

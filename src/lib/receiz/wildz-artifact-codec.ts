@@ -97,7 +97,9 @@ export function mergeWildzCrewCustody(owner: string, tokens: readonly (WildzCrew
     for (const entry of crewAdmissions.get(token) ?? []) {
       const card = cards.get(entry.card.id);
       if (!card || entry.ownershipWitness && !sameWildzPlayerCoordinate(entry.ownershipWitness.ownerReceizId, owner)) continue;
-      try {
+      // An identical admitted card cannot have a different base from itself.
+      // Never apply this shortcut to a clone or to a changed successor.
+      if (entry.card !== card || !isAdmittedWildsCard(card)) try {
         if (wildzUploadCardRootDigest(entry.card) !== wildzUploadCardRootDigest(card) || !crewEntryAdmitsCard(entry, card)) continue;
       } catch { continue; }
       // An upload is another admitted source, never a replacement for an exact

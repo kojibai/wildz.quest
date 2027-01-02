@@ -46,11 +46,22 @@ function normalizedEntry(entry:WildsActivityEntry) {
 }
 
 export function normalizeWildsActivityHistory(value: unknown): WildsActivityEntry[] {
+  const steps = normalizeWildsActivityHistorySteps(value);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// Keep the same ordered map across opening slices. In particular the last
+// occurrence of an ID replaces its value without moving the original slot.
+export function* normalizeWildsActivityHistorySteps(value: unknown): Generator<void, WildsActivityEntry[]> {
   if (!Array.isArray(value)) return [];
   if (retainedHistory(value)) return value;
   const entries = new Map<string, WildsActivityEntry>();
   let immutable = true;
+  let visited = 0;
   for (const entry of value) {
+    if (++visited % 256 === 0) yield;
     if (!entry || typeof entry.id !== "string" || entry.kind !== "activity" || typeof entry.title !== "string"
       || typeof entry.detail !== "string" || !Number.isSafeInteger(entry.uPulse)
       || (entry.authority !== "local" && entry.authority !== "world")) continue;

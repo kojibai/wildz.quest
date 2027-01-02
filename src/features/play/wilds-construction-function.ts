@@ -1,11 +1,9 @@
 import { projectWorldPoint, worldDistance, type WorldPoint } from "./wilds-world-frame";
 import { nearbyWildsConstruction } from "./wilds-construction-neighborhood";
 import { deeplyImmutable } from "./wilds-construction-geometry";
-import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
-import { projectWildsConstructionProgress, verifyWildsConstructionComponent, verifyWildsMaterialContribution, verifyWildsWorkContribution, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
+import { projectWildsConstructionProgress, verifyHeldConstructionComponent, verifyHeldMaterialContribution, verifyHeldWorkContribution, type WildsConstructionComponentV1, type WildsConstructionMaterialContributionV1, type WildsConstructionWorkContributionV1 } from "./wilds-construction-component";
 import { verifyWildsStructure, type WildsStewardWorkbenchV1, type WildsStructureV1 } from "./wilds-steward-construction";
 import type { WildsWorldProjection } from "./wilds-world-state";
-const admittedComponent = createWildsExactProofCache().guard(verifyWildsConstructionComponent);
 
 /** Evidence remains a component, never a fabricated legacy structure. */
 export type WildsConstructionFunctionSource = Readonly<{
@@ -23,13 +21,13 @@ export function verifyWildsConstructionFunctionSource(value: unknown, kind: "wor
   try {
     const source = value as WildsConstructionFunctionSource;
     const c = source.component;
-    if (source.schema !== "wildz.construction-function-source.v1" || !admittedComponent(c) || c.kind !== kind
+    if (source.schema !== "wildz.construction-function-source.v1" || !verifyHeldConstructionComponent(c) || c.kind !== kind
       || source.structureId !== c.componentId || source.head !== c.head || source.ownerReceizId !== c.ownerReceizId
       || source.position.x !== c.transform.position.x || source.position.y !== c.transform.position.y || source.position.z !== c.transform.position.z
       || !Array.isArray(source.materials) || !Array.isArray(source.work)) return false;
     const lineage = (proof: { componentId: string; componentHead: string; projectId: string }) => proof.componentId === c.componentId && proof.componentHead === c.head && proof.projectId === c.projectId;
-    if (source.materials.some((proof) => !verifyWildsMaterialContribution(proof) || !lineage(proof))
-      || source.work.some((proof) => !verifyWildsWorkContribution(proof) || !lineage(proof))) return false;
+    if (source.materials.some((proof) => !verifyHeldMaterialContribution(proof) || !lineage(proof))
+      || source.work.some((proof) => !verifyHeldWorkContribution(proof) || !lineage(proof))) return false;
     const progress = projectWildsConstructionProgress(c, source.materials, source.work);
     return (progress.stage === "functional" || progress.stage === "finished") && !progress.allocationConflicts.length && !progress.invalidWorkContributionIds.length;
   } catch { return false; }
@@ -39,7 +37,7 @@ export function verifyWildsCraftWorkstation(value: unknown): value is WildsCraft
 }
 function resolveWildsConstructionFunctionUncached(world: WildsWorldProjection, id: string, kind: "workshop" | "storage" | "bed"): WildsConstructionFunctionSource | null {
   const component = world.constructionComponents[id];
-  if (!admittedComponent(component) || component.kind !== kind || (kind !== "storage" && (world.constructionConditions?.[id]?.integrity ?? 100) < 50)) return null;
+  if (!verifyHeldConstructionComponent(component) || component.kind !== kind || (kind !== "storage" && (world.constructionConditions?.[id]?.integrity ?? 100) < 50)) return null;
   const source: WildsConstructionFunctionSource = { schema: "wildz.construction-function-source.v1", component,
     materials: Object.values(world.constructionMaterialContributions).filter((p) => p && p.componentId === id),
     work: Object.values(world.constructionWorkContributions).filter((p) => p && p.componentId === id),

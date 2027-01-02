@@ -94,3 +94,20 @@ test("a new journey keeps the completed prefix and ignores a superseded highest 
   assert.equal(change.length,3);
   assert.equal(extendsActivityHistory(corrected,change),false);
 });
+
+test("opening ledger slices preserve replacement order and complete every entry before publication", async () => {
+  const { normalizeWildsActivityHistorySteps, retainedHistory } = await import("../src/features/play/wallet/wilds-activity-history");
+  const rows = Array.from({ length: 801 }, (_, index) => ({
+    id: String(index), kind: "activity", title: "Entry", detail: String(index), uPulse: index, authority: "local"
+  }));
+  rows.push({ ...rows[3]!, title: "Later version" });
+  const steps = normalizeWildsActivityHistorySteps(rows);
+  let step = steps.next();
+  assert.equal(step.done, false);
+  while (!step.done) step = steps.next();
+  assert.equal(step.value.length, 801);
+  assert.equal(step.value[3]?.title, "Later version");
+  assert.deepEqual(step.value, normalizeWildsActivityHistory(rows));
+  assert.ok(retainedHistory(step.value));
+  assert.equal(Object.isFrozen(rows[3]), false);
+});

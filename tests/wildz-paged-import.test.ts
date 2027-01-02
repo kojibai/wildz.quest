@@ -111,3 +111,11 @@ test("only the exact imported identity can reuse its SDK projection", async () =
   assert.equal(await projectImportIdentity(opened.keyFile), opened.projection);
   assert.notEqual(await projectImportIdentity(structuredClone(opened.keyFile)), opened.projection);
 });
+
+test("one import encoder produces the original ordered inventory digest across UTF-8 page boundaries", async () => {
+  const { createWildzImportTextDigest } = await import("../src/lib/receiz/wildz-document-digest");
+  const digest = await createWildzImportTextDigest();
+  const texts = ["x".repeat(32767) + "🐾", "", "é".repeat(48000), "a".repeat(32768), "🐾", "\ud800"];
+  const actual = await Promise.all(texts.map(digest));
+  assert.deepEqual(actual, texts.map(text => createHash("sha256").update(text).digest("hex")));
+});

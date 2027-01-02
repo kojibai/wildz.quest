@@ -31,7 +31,7 @@ import { projectWildsResourcePackagePersistence } from "./wilds-resource-package
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { restoreWildsBurrowSpace } from "./wilds-burrow";
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-structure-support";
-import { appendWildsActivity, normalizeWildsActivityHistory, retainedHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
+import { appendWildsActivity, normalizeWildsActivityHistory, normalizeWildsActivityHistorySteps, retainedHistory, retainedActivity, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
 import { retainedProofIndex, retainReceivedWildsWorldProofs, WILDS_WORLD_TRANSFER_PROOF_MAPS } from "./wilds-received-proof-immutability";
@@ -1145,6 +1145,9 @@ function* restorePlayStateSteps(
     const restoredWorldAdditions = yield* ownedWorldSteps(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
     yield;
     const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z },restoredPlayer.origin);
+    // Terrain and the player's ledger are independent, complete opening
+    // steps. Do not put both in the last uninterrupted task before the HUD.
+    yield;
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);
     // Legacy player continuity is bound to its owner by the caller. A card's
@@ -1170,7 +1173,7 @@ function* restorePlayStateSteps(
       journeyJournal: sanitizeWildsJourneyJournal(saved.journeyJournal, ownerReceizId),
       crewPreferences: sanitizeWildsCrewPreferences(saved.crewPreferences, migratedInventory, ownerReceizId),
       partyTravelRevision: Number.isSafeInteger(saved.partyTravelRevision) && saved.partyTravelRevision! >= 0 ? saved.partyTravelRevision : 0,
-      actionHistory: normalizeWildsActivityHistory(saved.actionHistory),
+      actionHistory: yield* normalizeWildsActivityHistorySteps(saved.actionHistory),
       playerBedRest: saved.playerBedRest && typeof saved.playerBedRest.componentId === "string" && saved.playerBedRest.componentId.length <= 512 && /^sha256:[a-f0-9]{64}$/.test(saved.playerBedRest.componentHead) && typeof saved.playerBedRest.spaceId === "string" && saved.playerBedRest.spaceId.length <= 512 ? saved.playerBedRest : undefined,
       playerRestRecovery: saved.playerRestRecovery&&typeof saved.playerRestRecovery.assetId==='string'&&saved.playerRestRecovery.assetId.length<=512&&Number.isSafeInteger(saved.playerRestRecovery.settledKaiUPulse)&&saved.playerRestRecovery.settledKaiUPulse>=0&&typeof saved.playerRestRecovery.bed==='boolean'?saved.playerRestRecovery:undefined,
       playerBreaths: isPlayerBreaths(saved.playerBreaths) ? saved.playerBreaths : undefined,

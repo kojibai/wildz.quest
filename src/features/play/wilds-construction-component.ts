@@ -1,3 +1,4 @@
+import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
 import { wildsConstructionRecipe, type WildsConstructionRecipe, type WildsConstructionStage } from "./wilds-construction-recipes";
 import { verifyWildsProductionPlacement, type WildsBlueprintPlacement, type WildsProductionPlacementEvidence } from "./wilds-world-construction";
 import { verifyWildsMaterialLot, type WildsMaterialLotV1, type WildsBuildMaterialKind } from "./wilds-steward-construction";
@@ -182,12 +183,19 @@ export function createWildsWorkContribution(input: Readonly<{
   return contribution;
 }
 
+// Owner projection, stage geometry and function selectors share the same
+// exact validators. Lineage and current contribution sets are checked anew.
+const projectionChecks = createWildsExactProofCache({ frozenIdentityOnly: true });
+export const verifyHeldConstructionComponent = projectionChecks.guard(verifyWildsConstructionComponent);
+export const verifyHeldMaterialContribution = projectionChecks.guard(verifyWildsMaterialContribution);
+export const verifyHeldWorkContribution = projectionChecks.guard(verifyWildsWorkContribution);
+
 export function projectWildsConstructionProgress(component: WildsConstructionComponentV1, materials: readonly WildsConstructionMaterialContributionV1[], work: readonly WildsConstructionWorkContributionV1[]): WildsConstructionProgress {
-  if (!verifyWildsConstructionComponent(component)) throw new Error("wilds_construction_component_invalid");
+  if (!verifyHeldConstructionComponent(component)) throw new Error("wilds_construction_component_invalid");
   const sameLineage = (proof: ContributionBase) => proof.projectId === component.projectId && proof.componentId === component.componentId && constructionComponentCarriesHead(component, proof.componentHead) && proof.kaiUPulse >= (component.originKaiUPulse ?? component.kaiUPulse);
   // Head is a deterministic tie-breaker for conflicting copies of one contribution ID.
   const sorted = <T extends ContributionBase>(proofs: readonly T[]) => [...proofs].sort((a, b) => a.contributionId < b.contributionId ? -1 : a.contributionId > b.contributionId ? 1 : a.head < b.head ? -1 : a.head > b.head ? 1 : 0);
-  const validMaterials = sorted(materials.filter((proof) => verifyWildsMaterialContribution(proof) && sameLineage(proof)));
+  const validMaterials = sorted(materials.filter((proof) => verifyHeldMaterialContribution(proof) && sameLineage(proof)));
   const materialByHead = new Map(validMaterials.map((proof) => [proof.head, proof]));
   const materialIds = new Set<string>();
   const lotIds = new Set<string>();
@@ -196,7 +204,7 @@ export function projectWildsConstructionProgress(component: WildsConstructionCom
     materialIds.add(proof.contributionId); lotIds.add(proof.lotId); return true;
   });
   const workIds = new Set<string>();
-  const acceptedWork = sorted(work.filter((proof) => verifyWildsWorkContribution(proof) && sameLineage(proof))).filter((proof) => {
+  const acceptedWork = sorted(work.filter((proof) => verifyHeldWorkContribution(proof) && sameLineage(proof))).filter((proof) => {
     if (workIds.has(proof.contributionId)) return false;
     workIds.add(proof.contributionId); return true;
   });

@@ -203,3 +203,33 @@ test("exact keys preserve unusual own fields and reject non-data, hidden and spa
   mutable.v=2;
   assert.equal(cache.verify(mutable,verify),false);
 });
+
+test("strict world rows share only the same validator result on the exact immutable object", async () => {
+  const { freezePlainProof } = await import("../src/features/play/immutable-proof-data");
+  const cache = createWildsExactProofCache({ frozenIdentityOnly: true, maxBytes: 1 });
+  const row = { head: "same", body: { owner: "first", history: ["a", "b"] } };
+  let calls = 0;
+  const owns = (input: typeof row) => {
+    calls++;
+    return input.body.owner === "first" && input.body.history.join() === "a,b";
+  };
+  freezePlainProof(row);
+  assert.equal(cache.verify(row, owns), true);
+  assert.equal(cache.verify(row, owns), true);
+  assert.equal(calls, 1);
+  assert.equal(cache.verify(row, () => false), false);
+  const other = structuredClone(row);
+  freezePlainProof(other);
+  assert.equal(cache.verify(other, owns), true);
+  assert.equal(calls, 2);
+  for (const body of [
+    { owner: "second", history: ["a", "b"] }, { owner: "first", history: ["b"] },
+    { owner: "first", history: ["a", "c", "b"] }, { owner: "first", history: ["b", "a"] }
+  ]) {
+    const changed = { ...row, body };
+    freezePlainProof(changed);
+    assert.equal(cache.verify(changed, owns), false);
+  }
+  assert.equal(calls, 6);
+  assert.equal(cache.stats().bytes, 0);
+});

@@ -557,3 +557,17 @@ test("asset-only counteroffers round-trip formatted zero PHI while Send still re
   assert.equal(parseWildsPhiInput(carriedAmount), null);
   assert.equal(parseWildsPhiInput("0.0000001", { allowZero: true }), null);
 });
+
+test("live wallet publishes the admitted cache entry and isolates malformed details", () => {
+  const cache = createWildsWalletSessionCache(1);
+  const { summary, capabilities, ledger } = readResponse();
+  const admitted = cache.writeLive("one", summary, capabilities, ledger);
+  assert.equal(cache.read("one"), admitted);
+  assert.equal(admitted.ledger, ledger);
+  assert.equal(cache.writeLive("one", summary, {}, ledger).ledger, ledger);
+  const partial = cache.writeLive("one", summary, capabilities, { cursor: "invalid" });
+  assert.equal(partial.ledger, null);
+  assert.equal(partial.capabilities, capabilities);
+  assert.throws(() => cache.writeLive("one", {}, capabilities, ledger), /wilds_wallet_projection_invalid/);
+  assert.equal(cache.read("one"), partial);
+});
