@@ -5,9 +5,10 @@ import { useThree } from "@react-three/fiber";
 import { prepareWildsFirstDraw, scheduleFirstDrawWork } from "./wilds-shader-prewarm";
 import { drawPreparedWildsFrame } from "./wilds-first-frame";
 
-export function WildsFirstDrawPreparation({ onPrepared, suspended }: {
+export function WildsFirstDrawPreparation({ onPrepared, suspended, surface }: {
   onPrepared?: (prepared: boolean) => void;
   suspended: boolean;
+  surface?: "foreground" | "atlas";
 }) {
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
@@ -28,8 +29,8 @@ export function WildsFirstDrawPreparation({ onPrepared, suspended }: {
         if (!paused.current) drawPreparedWildsFrame(get());
         onPrepared?.(true);
       });
-    });
+    }, undefined, undefined, surface);
     return () => { disposed = true; stop(); };
-  }, [gl, scene, camera, get, onPrepared]);
+  }, [gl, scene, camera, get, onPrepared, surface]);
   return null;
 }

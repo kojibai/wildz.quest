@@ -383,7 +383,7 @@ function AtlasAssembly({ active, preparing, onPrepare, terrain, routes, children
     {showScene && terrain}
     {(active || phase !== "context") && routes}
     {showScene && children}
-    {onPrepare && phase === "shaders" && <WildsFirstDrawPreparation suspended={false} onPrepared={onPrepare} />}
+    {onPrepare && phase === "shaders" && <WildsFirstDrawPreparation surface="atlas" suspended={false} onPrepared={onPrepare} />}
   </>;
 }
 

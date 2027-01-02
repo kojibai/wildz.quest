@@ -515,3 +515,28 @@ test("a combined shadow and display batch avoids driver reads and texture upload
   assert.equal(f.tasks.length, 0);
   stop();
 });
+
+test("atlas preparation never reflects uniforms behind pending links on the gameplay GPU", async () => {
+  const f = fixture();
+  const reflected: object[] = [];
+  for (const owner of f.renderer.info.programs) {
+    Object.assign(owner, { usedTimes: 1, getUniforms() { reflected.push(owner.program); } });
+  }
+  const stop = preparation.prepareWildsFirstDraw(f.renderer as unknown as WebGLRenderer,
+    f.scene, f.camera, f.schedule, linked => f.outcomes.push(linked), () => 0,
+    () => Promise.resolve(), "atlas");
+  f.ready.add(f.handles[0]!);
+  f.runNext();
+  await Promise.resolve();
+  f.runNext();
+  assert.deepEqual(reflected, []);
+  assert.deepEqual(f.outcomes, []);
+  f.ready.add(f.handles[1]!);
+  f.runNext();
+  await Promise.resolve();
+  assert.deepEqual(reflected, f.handles);
+  assert.deepEqual(f.outcomes, [true]);
+  assert.equal(f.counts().submitted, 1);
+  assert.equal(f.tasks.length, 0);
+  stop();
+});

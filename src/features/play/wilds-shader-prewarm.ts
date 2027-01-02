@@ -133,7 +133,8 @@ export function prepareWildsFirstDraw(
   schedule: (task: () => void) => () => void,
   onPrepared: (linked: boolean) => void,
   now: () => number = () => performance.now(),
-  yieldSubmission: () => Promise<void> = yieldWildzForeground
+  yieldSubmission: () => Promise<void> = yieldWildzForeground,
+  surface: "foreground" | "atlas" = "foreground"
 ): () => void {
   let cancelled = false, finished = false;
   let cancelScheduled: (() => void) | undefined;
@@ -226,8 +227,10 @@ export function prepareWildsFirstDraw(
           // With depth and display links queued together, even an older
           // completed program's getUniforms() can synchronize the driver
           // behind the pending batch. Use the existing completion slice
-          // above for that scene. Single-pass scenes can still overlap.
-          if (!releaseShadows) {
+          // above for that scene. The atlas also shares the GPU with the
+          // running world. Reading ACTIVE_UNIFORMS for an early link can
+          // block that world behind the rest of the atlas command queue.
+          if (!releaseShadows && surface !== "atlas") {
             if (subsequent) primeLinkedLocations();
             else void yieldSubmission().then(primeLinkedLocations).catch(() => {});
           }
