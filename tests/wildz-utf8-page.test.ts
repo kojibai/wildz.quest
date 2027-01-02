@@ -2,10 +2,32 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { canonicalPortableCardJson, digestCarriedHistory, sha256PortableBasis } from "../src/features/play/portable-card";
+import { encodeProofJson } from "../src/features/play/retained-proof-json";
 import { digestOpeningText } from "../src/lib/performance/wildz-opening-digest";
 import { createWildzImportTextDigest } from "../src/lib/receiz/wildz-document-digest";
 
 const expected = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+
+test("large proof JSON offers disjoint input pages even when a surrogate pair straddles a boundary", () => {
+  const value = JSON.stringify("a".repeat(65534) + "🌿" + "界".repeat(2_000_000));
+  const original = TextEncoder.prototype.encodeInto;
+  let offered = 0;
+  TextEncoder.prototype.encodeInto = function (input, destination) {
+    assert.ok(input.length <= 64 * 1024, "bound the input page before calling WebKit");
+    assert.equal(input, value.slice(offered, offered + input.length));
+    offered += input.length;
+    const result = original.call(this, input, destination);
+    assert.equal(result.read, input.length);
+    return result;
+  };
+  try {
+    const bytes = encodeProofJson(value);
+    assert.equal(offered, value.length);
+    assert.ok(Buffer.from(bytes).equals(Buffer.from(value, "utf8")));
+  } finally {
+    TextEncoder.prototype.encodeInto = original;
+  }
+});
 
 test("portable and import digests consume each input once without rescanning shrinking suffixes", async () => {
   const digest = await createWildzImportTextDigest();

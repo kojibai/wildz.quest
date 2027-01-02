@@ -193,6 +193,8 @@ The [architecture guide](docs/ARCHITECTURE.md) identifies the extension seams an
 
 ## Contributing and support
 
+**Gameplay performance is a release requirement.** Read the [gameplay baseline and regression checks](docs/performance/gameplay-baseline.md) before changing startup, history processing, workers or background tasks.
+
 Wildz is open for rigorous contributions. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md), use [`SUPPORT.md`](SUPPORT.md) for help, and follow [`SECURITY.md`](SECURITY.md) for private vulnerability reporting. Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## Provenance and license
