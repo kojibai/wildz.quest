@@ -455,7 +455,10 @@ export async function bootstrapWildzContinuity(
     onProgress?.("identity", session);
     const [restoredOwner, walletPresentation] = await Promise.all([
       loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session,
-        openingRead: (scope, read) => readOpeningOwner(scope, read, prepareOpeningCards)
+        openingRead: (scope, read) => {
+          const opening = {};
+          return readOpeningOwner(scope, read, rows => prepareOpeningCards(rows, opening));
+        }
       }),
       loadWildzWalletPresentation(defaultContinuityDatabase, session)
     ]);

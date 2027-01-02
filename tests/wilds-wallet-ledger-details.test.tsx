@@ -134,3 +134,20 @@ test("wallet ledger swipes turn one page in either direction without expanding a
   }
   ledger.unmount();
 });
+
+test("wallet overview respects coalesced tails, earlier replacements and equal pulses on reopen", async () => {
+  const { appendWildsActivity, normalizeWildsActivityHistory } = await import("../src/features/play/wallet/wilds-activity-history");
+  const state = createWildsWalletControllerState("explorer");
+  const row = (id: number, uPulse: number) => ({
+    id: String(id), kind: "activity" as const, authority: "local" as const,
+    title: "Action " + id, detail: "Stored", uPulse
+  });
+  let actionHistory = normalizeWildsActivityHistory([12,5,12,7,12,13,2].map((time,id) => row(id,time)));
+  const show = (preview: boolean) => renderToStaticMarkup(createElement(WildsWalletLedger, {state, actionHistory, preview})).match(/Action \d+/g);
+  for (const action of [row(6,2), row(6,99), row(6,12), row(5,1), row(7,100), row(7,0)]) {
+    actionHistory = appendWildsActivity(actionHistory, action);
+    const expected = show(false)?.slice(0,3);
+    assert.deepEqual(show(true), expected);
+    assert.deepEqual(show(true), expected);
+  }
+});

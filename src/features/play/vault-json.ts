@@ -1,3 +1,5 @@
+import { shareCreationBodies } from "../../lib/storage/wildz-creation-bodies";
+
 // JSON framing only. A worker history can dwarf the rest of the PNG. Feed
 // the native parser complete values, never the concatenation of all blocks.
 // The importer still checks the full decoded player and every proof.
@@ -34,7 +36,7 @@ export const isPinnedVaultJson = (object: object) => pinned.has(object);
 export const isOrderedVaultJson = (node: object) => pinned.has(node) && !unordered.has(node);
 
 export function vaultJsonReader() {
-  // Share only immutable strings. Different events can carry identical data.
+  // Intern strings within one import. Retain every occurrence of every event.
   const ids = new Map<string, string>();
   function share(value: unknown, depth = 0): unknown {
     if (typeof value === "string" && value.length >= 8) {
@@ -56,7 +58,10 @@ export function vaultJsonReader() {
       for (const key of Object.keys(row)) {
         if (previous !== undefined && compareVaultFields(previous, key) > 0) sorted = false;
         previous = key;
-        const child = (row[key] = share(row[key], depth + 1));
+        // Reuse complete matching construction bodies before storage and
+        // projection. The normal reader still freezes and validates both maps.
+        const field = key === "ownedWorldAdditions" ? shareCreationBodies(row[key], true) : row[key];
+        const child = (row[key] = share(field, depth + 1));
         if (child && typeof child === "object" && unordered.has(child)) sorted = false;
       }
     }

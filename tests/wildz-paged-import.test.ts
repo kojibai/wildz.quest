@@ -119,3 +119,23 @@ test("one import encoder produces the original ordered inventory digest across U
   const actual = await Promise.all(texts.map(digest));
   assert.deepEqual(actual, texts.map(text => createHash("sha256").update(text).digest("hex")));
 });
+
+test("vault pages share only identical building and event aliases without erasing history", () => {
+  const source = { id: "house", workers: [{ revision: 2, evidence: ["one", "one"] }] };
+  const event = { eventId: "created", payload: { record: source } };
+  const world = { creations: { house: source }, creationEvents: { house: event, created: event } };
+  const text = JSON.stringify({ ownedWorldAdditions: world });
+  for (const blocks of [bytes(text), [utf8.encode(text)]]) {
+    const parsed = vaultJsonReader()(blocks) as { ownedWorldAdditions: typeof world };
+    const { creations, creationEvents } = parsed.ownedWorldAdditions;
+    assert.equal(JSON.stringify(parsed), text);
+    assert.equal(creations.house, creationEvents.house.payload.record);
+    assert.equal(creationEvents.created, creationEvents.house);
+    assert.ok(Object.isFrozen(creations.house.workers[0]!.evidence));
+  }
+  const changed = text.replace('"revision":2', '"revision":3').replace('"eventId":"created"', '"eventId":"other"');
+  const parsed = vaultJsonReader()(bytes(changed)) as { ownedWorldAdditions: typeof world };
+  assert.equal(JSON.stringify(parsed), changed);
+  assert.notEqual(parsed.ownedWorldAdditions.creations.house, parsed.ownedWorldAdditions.creationEvents.house.payload.record);
+  assert.notEqual(parsed.ownedWorldAdditions.creationEvents.created, parsed.ownedWorldAdditions.creationEvents.house);
+});

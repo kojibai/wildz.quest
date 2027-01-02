@@ -16,7 +16,7 @@ import type { WildsWalletControllerState } from "./wilds-wallet-controller";
 import type { StylePurchase } from "../../wardrobe/custody";
 import { formatWildsPhiExact, formatWildsUsdCents } from "./wilds-wallet-format";
 import type { WildsLivingOperationPlanV1 } from "../wilds-living-operation";
-import { ledgerKaiTime, type WildsActivityEntry } from "./wilds-activity-history";
+import { activityPrefixKey, ledgerKaiTime, type WildsActivityEntry } from "./wilds-activity-history";
 import { PhiNetworkAmount } from "./PhiNetworkMark";
 import { availableWildsFood, type WildsNourishmentState } from "../wilds-nourishment";
 import type { ExchangeCard } from "../WildsResourceExchange";
@@ -36,11 +36,12 @@ function pulse(value?: number) { return value !== undefined && Number.isSafeInte
 const previewSize = 3;
 function ledgerRows<T>(
   source: readonly T[], preview: boolean, at: (value:T) => number | null,
-  project: (value:T, uPulse:number | null, index:number) => LocalEntry
+  project: (value:T, uPulse:number | null, index:number) => LocalEntry,
+  end = source.length
 ) {
   if (!preview) return source.map((value,index) => project(value,at(value),index));
   const selected: number[] = [], times: (number|null)[] = [];
-  for (let i=source.length-1; i>=0; i--) {
+  for (let i=end-1; i>=0; i--) {
     const time=at(source[i]!);
     let slot=0;
     while (slot<selected.length && (times[slot] ?? -1) >= (time ?? -1)) slot++;
@@ -50,6 +51,25 @@ function ledgerRows<T>(
     if (selected.length>previewSize) { selected.pop(); times.pop(); }
   }
   return selected.map((index,i)=>project(source[index]!,times[i]!,index)).reverse();
+}
+
+// Only normalized, frozen histories carry this key. Coalesced movement
+// keeps the prefix but changes the last row, including its order on a tie.
+// Project the complete journal on demand. The overview needs just the best
+// prefix candidates plus the current tail for its final cross-source sort.
+const activityPreviews = new WeakMap<object, readonly LocalEntry[]>();
+const activityTime = (entry: WildsActivityEntry) => pulse(entry.uPulse);
+const projectActivity = (entry: WildsActivityEntry, uPulse: number | null): LocalEntry => ({ id:entry.id, kind:entry.kind, title:entry.title, detail:entry.detail, value: entry.authority === "local" ? "Local activity" : "World activity", uPulse,source:{activity:entry} });
+function activityRows(history: readonly WildsActivityEntry[], preview: boolean) {
+  const key = preview && history.length ? activityPrefixKey(history) : undefined;
+  if (!key) return ledgerRows(history, preview, activityTime, projectActivity);
+  let prefix = activityPreviews.get(key);
+  if (!prefix) {
+    prefix = ledgerRows(history, true, activityTime, projectActivity, history.length - 1);
+    activityPreviews.set(key, prefix);
+  }
+  const tail = history[history.length - 1]!;
+  return [...prefix, projectActivity(tail, activityTime(tail))];
 }
 
 function LedgerRow({entry, preview}:{entry:LocalEntry;preview:boolean}) {
@@ -98,7 +118,7 @@ export function WildsWalletLedger({ threads=emptyRows, actor, fundingScope, purc
     ...ledgerRows(availableWildsFood(nourishment), preview, item => pulse(item.gatheredKaiUPulse), (item, uPulse) => ({ id: item.itemId, kind: "resources", title: `${walletFoodLabel(item, nourishment!)} gathered`, detail: "Stored food", value: "1 stored portion", uPulse,source:{food:item} })),
     ...ledgerRows(resourceCards, preview, () => null, (card, uPulse) => ({ id: card.id, kind: "resources", title: card.title, detail: card.summary, value: "1 resource package", uPulse,source:{pack:card} })),
     ...ledgerRows(resourceLots, preview, lot => pulse(lot.source.kaiUPulse), (lot, uPulse) => ({ id: lot.lotId, kind: "resources", title: "Living Honey gathered", detail: `Quality ${lot.quality}`, value: `${lot.quantity} exact unit${lot.quantity === 1 ? "" : "s"}`, uPulse,source:{resource:lot} })),
-    ...ledgerRows(actionHistory, preview, entry => pulse(entry.uPulse), (entry, uPulse) => ({ id:entry.id, kind:entry.kind, title:entry.title, detail:entry.detail, value: entry.authority === "local" ? "Local activity" : "World activity", uPulse,source:{activity:entry} }))
+    ...activityRows(actionHistory, preview)
   ], [actionHistory, cards, livingOperations, materialLots, nourishment, preview, resourceLots, resourceCards, stewardPhiAwards]);
   const remoteEntries = useMemo(() => ledgerRows((state.ledger?.entries ?? []), preview, entry => recordedPulse(entry.createdAt), (entry, uPulse, index) => ({
     id: `transfer:${entry.createdAt}:${index}`, kind: "value",

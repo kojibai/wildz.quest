@@ -1,3 +1,4 @@
+import { digestOpeningText } from "../../lib/performance/wildz-opening-digest";
 import { isOrderedVaultJson, compareVaultFields } from "./vault-json";
 import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import type { ReceizedAsset } from "@/types/domain";
@@ -340,9 +341,11 @@ function rotateRight(value: number, amount: number) {
 // Small synchronous SHA-256 implementation keeps offline capture available in browsers and tests.
 // The native operation is available offline. Keep only one digest in flight,
 // with the same portable algorithm if Web Crypto is unavailable or rejected.
-export async function backgroundDigest(json: string) {
+export async function backgroundDigest(json: string, opening?: object) {
   try {
-    const hash = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
+    const hash = await (opening
+      ? digestOpeningText(json, opening)
+      : globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(json)));
     return "sha256:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
   } catch {
     return sha256PortableBasis(json);

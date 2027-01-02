@@ -1,3 +1,4 @@
+import { digestOpeningText } from "../../lib/performance/wildz-opening-digest";
 import { createWildzImportTextDigest } from "../../lib/receiz/wildz-document-digest";
 import {
   appendReceizCompositeMerkleLeaf, createEmptyReceizCompositeMerkleState,
@@ -43,8 +44,10 @@ function isKey(value: unknown): value is CryptoKey {
     && key.usages?.length === 2 && key.usages.includes("sign") && key.usages.includes("verify");
 }
 const hex = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
-async function digest(value: string) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(value)));
+async function digest(value: string, opening?: object) {
+  const hash = new Uint8Array(await (opening
+    ? digestOpeningText(value, opening)
+    : crypto.subtle.digest("SHA-256", bytes(value))));
   if ("toHex" in hash && typeof hash.toHex === "function") return hash.toHex() as string;
   let result = "";
   for (let i = 0; i < hash.length; i++) result += hex[hash[i]];
@@ -70,10 +73,11 @@ function cardDigest(card: PortableCardAsset, pinForRestore: boolean, hashText = 
 
 // Overlap the same immutable pin and per-card work with delivery of the
 // next private clone. Only the complete authenticated sequence can admit it.
-export function prepareOpeningCards(rows: unknown[]) {
+export function prepareOpeningCards(rows: unknown[], opening?: object) {
+  const hashText = opening ? (value: string) => digest(value, opening) : digest;
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
-    try { void cardDigest(row as PortableCardAsset, true); }
+    try { void cardDigest(row as PortableCardAsset, true, hashText); }
     catch { /* The ordinary reader handles unsupported data and canonical fallback. */ }
   }
 }

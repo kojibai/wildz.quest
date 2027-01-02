@@ -35,9 +35,9 @@ function releaseReductionDigests() {
 // The cold reader owns these strict, immutable JSON rows. Only retain the
 // computed hash, never a claimed digest, encoded crew, or admission decision.
 const preparedCommands = new WeakMap<object,string>();
-export async function prepareConstructionCommandDigest(command: object) {
+export async function prepareConstructionCommandDigest(command: object, opening?: object) {
   if (!isRetainedWorldProof(command) || preparedCommands.has(command)) return;
-  preparedCommands.set(command, await backgroundDigest(canonicalPortableCardJson(command)));
+  preparedCommands.set(command, await backgroundDigest(canonicalPortableCardJson(command), opening));
 }
 export function constructionProofDigest(value: unknown): string {
   if (value && typeof value === "object") {

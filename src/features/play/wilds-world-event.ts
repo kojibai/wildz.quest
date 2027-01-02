@@ -270,15 +270,15 @@ function carriedEventInput(event: CompatibleWildsWorldEvent) {
 // verifier. Only pinned JSON can survive the await. All envelope, digest,
 // predecessor and construction checks still run in the ordinary verifier.
 const preparedReceipts = new WeakMap<WildsWorldEvent, { rebuilt: WildsWorldEvent; payload: string }>();
-export async function prepareWorldEventReceipt(event: WildsWorldEvent) {
+export async function prepareWorldEventReceipt(event: WildsWorldEvent, opening?: object) {
   if (!isRetainedWorldProof(event) || event.schema !== "receiz.wilds_world_event.v4" || preparedReceipts.has(event)) return;
   const input = { ...carriedEventInput(event), uPulse: event.uPulse };
   validateInput(input);
   const basis = eventBasis(input);
   const receipt: {payload?:string} = {};
-  const digest = await backgroundDigest(canonicalEventWithReceipt(basis, receipt));
+  const digest = await backgroundDigest(canonicalEventWithReceipt(basis, receipt), opening);
   if (receipt.payload !== undefined) {
-    preparedReceipts.set(event, { rebuilt: sealEventBasis(basis, digest), payload: await backgroundDigest(receipt.payload) });
+    preparedReceipts.set(event, { rebuilt: sealEventBasis(basis, digest), payload: await backgroundDigest(receipt.payload, opening) });
   }
 }
 

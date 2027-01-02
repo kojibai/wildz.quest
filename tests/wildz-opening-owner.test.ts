@@ -247,3 +247,13 @@ test("the cold history checkpoint never walks a second copy of a pinned event tr
   assert.equal(walks, 0);
   assert.equal(isDeeplyFrozenPlainProofData(structuredClone(history)), false);
 });
+
+test("opening digest snapshots UTF-8, including large and overlapping rows, without aliasing the scratch", async () => {
+  const { digestOpeningText } = await import("../src/lib/performance/wildz-opening-digest");
+  const scope = {};
+  const inputs = ["", "🌙", "a".repeat(1024 * 1024), "é".repeat(700000), "中🌲\ud800", "changed", "held", ""];
+  const results = await Promise.all(inputs.map(text => digestOpeningText(text, scope)));
+  for (const [i,text] of inputs.entries()) {
+    assert.deepEqual(results[i], await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  }
+});

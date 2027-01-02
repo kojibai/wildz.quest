@@ -3203,6 +3203,14 @@ function MountedCampaign({
   const availableMaterialLots = walletSourceLots.materialLots;
   const availableWalletResourceLots = walletSourceLots.resourceLots;
   const walletVisible = exclusiveOwner === "wallet";
+  // A transport/status update does not change material custody. Keep the
+  // ledger input stable so it cannot re-project all sources on every reply.
+  const walletLedgerLots = useMemo(() => {
+    if (!walletVisible || !livingWorld.snapshot) return [];
+    const world = livingWorld.snapshot;
+    return Object.values(world.materialLots ?? {}).filter(lot =>
+      sameWildzPlayerCoordinate(wildsMaterialCustodian(world, lot), ownerReceizId));
+  }, [walletVisible, livingWorld.snapshot, ownerReceizId]);
   const walletPackagedResourceUnits = useMemo(() => !walletVisible ? 0 : Object.values(livingWorld.snapshot?.resourcePackages ?? {})
     .filter(record => record.status !== "unpacked" && sameWildzPlayerCoordinate(record.ownerReceizId, ownerReceizId))
     .reduce((total, record) => total + record.package.members.reduce((units, member) => units + (member.kind === "resource" ? member.resourceLot.quantity : 1), 0), 0), [walletVisible, livingWorld.snapshot?.resourcePackages, ownerReceizId]);
@@ -6077,7 +6085,7 @@ function MountedCampaign({
               cardConditions={state.adventureConditions}
               materialLots={availableMaterialLots}
               nourishment={walletVisibleNourishment}
-              ledgerMaterialLots={Object.values(livingWorld.snapshot?.materialLots ?? {}).filter((lot) => sameWildzPlayerCoordinate(livingWorld.snapshot ? wildsMaterialCustodian(livingWorld.snapshot, lot) : lot.ownerReceizId, ownerReceizId))}
+              ledgerMaterialLots={walletLedgerLots}
               stewardPhiAwards={stewardPhiAwards}
               resourceLots={availableWalletResourceLots}
               resourceCards={walletResourceCards}

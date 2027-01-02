@@ -133,6 +133,7 @@ function creationPayloadDigest(event: WildsWorldEvent) {
 /** Private IndexedDB rows only. Keep a single command or receipt in flight.
  * Mutable, malformed and older records retain the synchronous verifier. */
 export async function prepareOpeningCreations(input: CreationPersistenceInput, ownerId: string) {
+  const opening = {};
   let start = performance.now();
   for (const [id, source] of Object.entries(input.creations ?? {})) {
     try {
@@ -144,8 +145,8 @@ export async function prepareOpeningCreations(input: CreationPersistenceInput, o
       freezePlainProof(source);
       if (!isRetainedWorldProof(source) || source.instance.instanceId !== id ||
           (source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId))) continue;
-      await prepareConstructionCommandDigest(source.command);
-      await prepareWorldEventReceipt(event);
+      await prepareConstructionCommandDigest(source.command, opening);
+      await prepareWorldEventReceipt(event, opening);
     } catch { /* Ordinary projection owns rejection and legacy recovery. */ }
     if (performance.now() - start >= 8) {
       await yieldOpeningPaint();
