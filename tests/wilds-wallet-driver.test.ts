@@ -731,3 +731,55 @@ test("background wallet renewal requests a ticket with the held digest before re
   assert.deepEqual(rotated.requests,[held,changed]);
   assert.deepEqual([loads,signatures,posts],[2,2,2]);
 });
+
+test("a reopened Wallet checks a restored session after a failed grant without signing again", async () => {
+  let available = false, grants = 0;
+  const paths: string[] = [];
+  const driver = createWildsWalletControllerDriver({
+    identityKey: "keeper", authorityGeneration: "one", cache: createWildsWalletSessionCache(1),
+    publish() {}, async fetcher(path) {
+      paths.push(path.split("/").at(-1)!);
+      if (!available) return {ok:false, status:401, json:async()=>({error:"receiz_wallet_read_scope_required"})};
+      const live = response();
+      return {ok:true,status:200,json:async()=>path.endsWith("summary") ? live.summary : path.endsWith("ledger") ? live.ledger : live.capabilities};
+    }
+  });
+  const unavailable = async () => { grants++; return false; };
+  driver.open();
+  assert.equal(await driver.refreshAuthorized(unavailable), false);
+  driver.close();
+  available = true;
+  driver.open();
+  const retry = driver.refreshAuthorized(unavailable);
+  assert.equal(driver.refreshAuthorized(unavailable), retry);
+  assert.equal(await retry, true);
+  assert.equal(driver.state.status, "verified");
+  assert.equal(driver.state.balanceBasis, "current");
+  assert.equal(grants, 1);
+  assert.deepEqual(paths, ["summary","summary","capabilities","ledger"]);
+});
+
+test("a grant is not a balance confirmation and a closed Wallet ignores its late completion", async () => {
+  let reads = 0;
+  const driver = createWildsWalletControllerDriver({
+    identityKey:"keeper",authorityGeneration:"one",cache:createWildsWalletSessionCache(1),publish(){},
+    async fetcher() { reads++; return {ok:false,status:401,json:async()=>({error:"receiz_wallet_read_scope_required"})}; }
+  });
+  driver.open();
+  assert.equal(await driver.refreshAuthorized(async()=>true), false);
+  assert.equal(driver.state.readFailureCode, "receiz_wallet_read_scope_required");
+  assert.equal(reads, 2);
+  let finish!: (result:boolean)=>void;
+  const grant = new Promise<boolean>(resolve=>{finish=resolve;});
+  let started!: ()=>void;
+  const pending = new Promise<void>(resolve=>{started=resolve;});
+  const retry = driver.refreshAuthorized(()=>{started();return grant;});
+  await pending;
+  driver.close();
+  const atClose = reads;
+  finish(true);
+  await retry;
+  assert.equal(driver.state.open, false);
+  assert.equal(driver.state.requestId, null);
+  assert.equal(reads, atClose);
+});

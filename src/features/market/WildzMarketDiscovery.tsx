@@ -91,10 +91,11 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  const [filtersOpen,setFiltersOpen]=useState(false),[priceText,setPriceText]=useState(()=>selection.maxPriceUsdCents?formatWildsUsdCents(selection.maxPriceUsdCents).replace(/[$,]/g,''):'');
  const latestCollection=useRef(collection);latestCollection.current=collection;
  const collectionIdentity=useMemo(()=>collection.map(wildzMarketCardKey).join('|'),[collection]);
+ const preparer=useMemo(()=>cardPreparer??createWildzMarketCardPreparer({readValue:onReadValue}),[cardPreparer,onReadValue]);
  // An explicit refresh retries failed reads; ordinary live value updates keep
  // the same exact-revision index and must not restart catalogue work.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- const rarityIndex=useMemo(()=>createWildzMarketRarityIndex(),[preparationRevision]);
+ const rarityIndex=useMemo(()=>createWildzMarketRarityIndex({readCard:preparer.read}),[preparationRevision,preparer]);
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const initialMetadata=useMemo(()=>rarityIndex.snapshot(latestCollection.current),[collectionIdentity,rarityIndex]);
  const [indexedMetadata,setIndexedMetadata]=useState(()=>({identity:collectionIdentity,revision:preparationRevision,snapshot:initialMetadata}));
@@ -132,7 +133,6 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
   if(selection.sort==='rarity-high'||selection.sort==='rarity-low')entries.sort((a,b)=>compareWildzMarketRarity(resolveRarity(a.card),resolveRarity(b.card),selection.sort as 'rarity-high'|'rarity-low')||(a.card?.title??a.listing!.title).localeCompare(b.card?.title??b.listing!.title));
   return entries;
  },[collection,listingCard,listings,rarityMetadata,selection]);
- const preparer=useMemo(()=>cardPreparer??createWildzMarketCardPreparer({readValue:onReadValue}),[cardPreparer,onReadValue]);
  useEffect(()=>preparer.retainGallery(latestCollection.current),[collectionIdentity,preparer]);
  const readPreview=useCallback((card:WildzMarketOwnedCard,signal?:AbortSignal)=>preparer.read(latestIndex.current.revision(card,wildzMarketCardKey)??card,signal),[preparer]);
  // Failed reads wait for an explicit refresh. Successful-but-evicted objects
@@ -141,17 +141,15 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const attempted=useMemo(()=>new Set<string>(),[preparer]);
  const columns=mobile?mobileColumns:3;
- // Failed rows change only on a completed batch or refresh. Keep the
- // layout stable across individual image decodes and observer callbacks.
+ // Keep catalogue positions stable even when a revision is unavailable.
  const failedCount=attempted.size;
  const {rows,rowKeys,pageEntries,browseIdentity}=useMemo(()=>{
-  const rows=indexing?[]:wildzMarketGalleryRows(entries.filter(entry=>!entry.card||!attempted.has(wildzMarketCardKey(entry.card))),columns,entry=>mobile&&mobileColumns===2&&Boolean(entry.listing&&!entry.card));
+  const rows=indexing?[]:wildzMarketGalleryRows(entries,columns,entry=>mobile&&mobileColumns===2&&Boolean(entry.listing&&!entry.card));
   const pageEntries=rows.flat();
   const browseIdentity=`${columns}:`+pageEntries.map(entry=>`${entry.listing?.listingId??''}:${entry.card?wildzMarketCardKey(entry.card):''}`).join('|');
   const rowKeys=rows.map(row=>columns+':'+row.map(entry=>entry.card?wildzMarketCardKey(entry.card):entry.listing!.listingId).join('|'));
   return {rows,rowKeys,pageEntries,browseIdentity};
- // eslint-disable-next-line react-hooks/exhaustive-deps
- },[entries,indexing,attempted,failedCount,columns,mobile,mobileColumns,preparationRevision]);
+ },[entries,indexing,columns,mobile,mobileColumns]);
  const [approaching,setApproaching]=useState(()=>({identity:browseIdentity,pages:new Set([0,1,2]),mounted:new Set([0])}));
  const onApproach=useCallback((index:number,near:boolean)=>setApproaching(previous=>{
   if(previous.identity!==browseIdentity&&!near)return previous;
@@ -182,7 +180,7 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  // Read readiness directly from decoded fronts. A new image only needs to
  // invalidate this view, never clone a second set of every card in React.
  const galleryCards=preparer.peekGallery(collection);
- const preparing=pageCards.some(card=>!galleryCards.has(wildzMarketCardKey(card)));
+ const preparing=pageCards.some(card=>!galleryCards.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
  const [,paintGallery]=useState(0);
  const repaint=useCallback(()=>paintGallery(revision=>revision+1),[]);
  useEffect(()=>{
@@ -275,6 +273,14 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
    const card=readyCard(entry.card);
    // Never hold a decoded sibling behind an outstanding image. The current
    // catalogue supplies the name. Only an exact prepared front enables trade.
+   if(failedCount&&entry.card&&!card&&attempted.has(wildzMarketCardKey(entry.card))){
+    const preview=preparer.preview(entry.card);
+    return <article key={wildzMarketCardKey(entry.card)} className={styles.featuredListing}>
+     {preview?<Image unoptimized loading="lazy" src={preview} alt={entry.card.title+' · public artwork'} width={384} height={538} className={styles.cardArtwork}/>:null}
+     <div className={styles.listingInfo}><div><h3>{entry.card.title}</h3>
+      <p>{preview?'Updated artwork · Preview only':'Card unavailable · Refresh listings to retry'}</p></div></div>
+    </article>;
+   }
    if(entry.card&&!card)return <article key={wildzMarketCardKey(entry.card)} className={styles.preparingCard} aria-busy="true">
     <span aria-hidden="true"/><strong>{entry.card.title}</strong>
    </article>;
@@ -284,9 +290,9 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
    }
    return card?<OwnedCardTile readCard={readPreview} nearby={nearby} key={wildzMarketCardKey(card)} card={card} openOnTap={compact} onView={onViewCard}/>:null;
   };
-  return rows.map((row,index)=><WildzMarketGalleryPage key={rowKeys[index]} index={index} active={active} columns={mobileColumns} eager={index<Math.ceil(WILDZ_MARKET_PAGE_SIZE/columns)} estimatedHeight={estimateRow(row)} estimatedWidth={rowSizes.identity===browseIdentity?rowSizes.width:0} onHeight={onHeight} onApproach={onApproach} onNear={onNear} partial ready={row.every(entry=>!entry.card||Boolean(readyCard(entry.card)))}>{nearby=>row.map(entry=>tile(entry,compact||nearby))}</WildzMarketGalleryPage>);
+  return rows.map((row,index)=><WildzMarketGalleryPage key={rowKeys[index]} index={index} active={active} columns={mobileColumns} eager={index<Math.ceil(WILDZ_MARKET_PAGE_SIZE/columns)} estimatedHeight={estimateRow(row)} estimatedWidth={rowSizes.identity===browseIdentity?rowSizes.width:0} onHeight={onHeight} onApproach={onApproach} onNear={onNear} partial ready={row.every(entry=>!entry.card||Boolean(readyCard(entry.card))||attempted.has(wildzMarketCardKey(entry.card)))}>{nearby=>row.map(entry=>tile(entry,compact||nearby))}</WildzMarketGalleryPage>);
  },[rows,rowKeys,pageEntries,rowSizes,browseIdentity,readyCard,readPreview,compact,onView,onViewCard,
-   active,mobileColumns,columns,onHeight,onApproach,onNear]);
+   active,mobileColumns,columns,onHeight,onApproach,onNear,attempted,failedCount,preparer]);
  return <section ref={discoveryRoot} aria-label="Market listings" className={styles.discovery}>
   {selection.shop&&<div className={styles.sectionHeading}><h3>{marketHandle(selection.shop)}’s shop</h3>
    <button type="button" className={styles.shopLink} onClick={()=>onChange({...selection,shop:undefined})}>All sellers</button></div>}
@@ -295,7 +301,7 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
   <div className={styles.browseControls}><nav className={styles.categories} aria-label="Listing categories">{(['all','creatures','resources'] as const).map(category=><button type="button" key={category} aria-pressed={selection.category===category} onClick={()=>onChange({...selection,category})}>{category==='all'?'All':category==='creatures'?'Creatures':'Resources'}</button>)}</nav><div className={styles.layoutChoices} role="group" aria-label="Mobile card view"><button type="button" aria-label="Two-column view" aria-pressed={mobileColumns===2} title="Two-column view" onClick={()=>setMobileColumns(2)}><Grid2X2 size={17}/></button><button type="button" aria-label="Single-column view" aria-pressed={mobileColumns===1} title="Single-column view" onClick={()=>setMobileColumns(1)}><GalleryVertical size={17}/></button></div></div>
   <div className={styles.sectionHeading}><h3>Explore listings</h3><label className={styles.sort}><span className={styles.srOnly}>Sort listings</span><select aria-label="Sort listings" value={selection.sort} onChange={event=>onChange({...selection,sort:event.target.value as WildzMarketSort})}><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="name">Name: A to Z</option><option value="rarity-high">Rarity: rarest first</option><option value="rarity-low">Rarity: trail first</option></select></label></div>
   {pageEntries.length?<div className={styles.galleryPages} aria-label={awaitingFirstRow?'Loading Market':undefined} aria-busy={awaitingFirstRow||undefined}>{galleryRows}</div>:preparing||indexing||loading?<div className={styles.gallerySkeleton} data-columns={columns} aria-label="Loading Market" aria-busy="true"><span/><span/><span/></div>:<div className={styles.empty}><Package size={32} aria-hidden="true"/><h3>{filtered?'No matching cards':'Your next discovery starts here'}</h3><p>{filtered?'Try another search or adjust your filters.':'Publicly shared, owned creatures and resource listings appear here.'}</p>{filtered?<button type="button" onClick={()=>{setPriceText('');onChange({query:'',category:'all',sort:'featured',maxPriceUsdCents:null,availableOnly:false,rarity:'all'});}}>Clear search and filters</button>:null}</div>}
-  <div className={styles.discoveryFooter}><span>{(indexing||loading&&!total)?'Loading catalogue…':<>{total} card{total===1?'':'s'}{filtered?' match your search':''}</>}</span><button type="button" disabled={refreshing||refreshDisabled} onClick={()=>{attempted.clear();setPreparationRevision(revision=>revision+1);onRefresh();}}>{refreshing?'Refreshing…':'Refresh listings'}</button></div>
+  <div className={styles.discoveryFooter}><span>{(indexing||loading&&!total)?'Loading catalogue…':<>{total} card{total===1?'':'s'}{filtered?' match your search':''}</>}</span><button type="button" disabled={refreshing||refreshDisabled} onClick={()=>{attempted.clear();preparer.retryPreviews();setPreparationRevision(revision=>revision+1);onRefresh();}}>{refreshing?'Refreshing…':'Refresh listings'}</button></div>
  </section>;
 }
 

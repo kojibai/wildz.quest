@@ -191,3 +191,26 @@ test("fast gallery remount reuses only an identical decoded blob and releases id
  second.release();
  assert.equal(revoke.mock.callCount(),2);
 });
+
+test('revision conflicts keep artwork in place without a price, exact card, or purchase action',async context=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'window');
+ Object.defineProperty(globalThis,'window',{configurable:true,value:{matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}})}});
+ context.after(()=>{if(original)Object.defineProperty(globalThis,'window',original);else Reflect.deleteProperty(globalThis,'window');});
+ const row={...owned(480),asset:undefined};
+ let reads=0,prices=0;
+ context.mock.method(globalThis,'fetch',async()=>{
+  reads++;
+  return Response.json({ok:false,error:'wildz_public_card_revision_changed',assetId:row.assetId,artwork:'<svg xmlns="http://www.w3.org/2000/svg"/>'},{status:409});
+ });
+ const preparer=createWildzMarketCardPreparer({readValue:()=>{prices++;}});
+ const view=await mountMutableReact(<WildzMarketDiscovery cardPreparer={preparer} collection={[row]} listings={[]} selection={initialMarketDiscovery} onChange={noOp} onView={noOp} loading={false} onRefresh={noOp} refreshing={false}/>);
+ context.after(()=>view.unmount());
+ for(let frame=0;frame<8;frame++)await view.flush();
+ assert.match(view.text(),/Preview only/);
+ assert.doesNotMatch(view.text(),/View creature|View listing|Review purchase/);
+ assert.equal(view.nodes().filter(node=>node.type==='img').length,1);
+ assert.equal(reads,1);assert.equal(prices,0);
+ assert.equal(preparer.peekGallery([row]).size,0);assert.equal(preparer.peek([row]).size,0);
+ assert.equal(preparer.preview({...row,ownerHandle:'different.receiz.id'}),undefined);
+ preparer.retainGallery([]);assert.equal(preparer.preview(row),undefined);
+});

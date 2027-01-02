@@ -64,6 +64,9 @@ function taskCache<T>(pinned:(key:string)=>boolean=()=>false){
  };
 }
 
+class ChangedMarketArtwork extends Error {
+ constructor(readonly imageUrl:string){super('This exact card revision has changed.');}
+}
 const readCache=taskCache<PortableCardAsset>();
 export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>{
  return readCache(wildzMarketCardKey(card),async workSignal=>{
@@ -78,10 +81,17 @@ export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSigna
   if(!owner)throw Error('The card owner could not be resolved.');
   const path=`/api/cards/${encodeURIComponent(card.assetId)}`;
   const options={credentials:'omit',signal:AbortSignal.any([workSignal,AbortSignal.timeout(15000)]),cache:'no-store'} as const;
-  let response=await fetch(`${path}?profile=${encodeURIComponent(owner.actorId)}`,options);
+  let response=await fetch(`${path}?profile=${encodeURIComponent(owner.actorId)}&digest=${encodeURIComponent(card.proofDigest)}&view=market`,options);
   // Read the immutable complete object for display; a current-owner claim is
   // independently carried by the collection and is never inferred from art.
   if(response.status===404)response=await fetch(path,options);
+  if(response.status===409){
+   const preview=await response.json();assertActive(workSignal);
+   if(preview?.error==='wildz_public_card_revision_changed'&&preview.assetId===card.assetId&&
+      typeof preview.artwork==='string'&&preview.artwork.startsWith('<svg')){
+    throw new ChangedMarketArtwork(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.artwork)}`);
+   }
+  }
   if(!response.ok)throw Error('This exact card revision could not be loaded.');
   const text=await response.text();assertActive(workSignal);
   if(text.length>4000000)throw Error('The complete card could not be loaded.');
@@ -139,8 +149,11 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
  // Scroll and measurement updates share the same read-only view. A new
  // collection (even a price-only change) or any changed front invalidates it.
  let snapshots:WeakMap<readonly WildzMarketOwnedCard[],ReadonlyMap<string,PreparedWildzMarketGalleryCard>>|undefined;
- const api={retainGallery(cards:readonly WildzMarketOwnedCard[]){
+ // Read-only fronts must never enter the exact card, price or trade caches.
+ const previews=new Map<string,string>();
+ const api={retryPreviews(){previews.clear();},preview(card:WildzMarketOwnedCard){return previews.get(wildzMarketCardKey(card));},retainGallery(cards:readonly WildzMarketOwnedCard[]){
   galleryKeys=new Set(cards.map(wildzMarketCardKey));
+  for(const key of previews.keys())if(!galleryKeys.has(key))previews.delete(key);
   for(const key of gallery.keys())if(!galleryKeys.has(key)){gallery.delete(key);snapshots=undefined;}
  },peekGallery(cards:readonly WildzMarketOwnedCard[]):ReadonlyMap<string,PreparedWildzMarketGalleryCard>{
   const snapshot=snapshots?.get(cards);
@@ -159,7 +172,12 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
   }
   (snapshots??=new WeakMap()).set(cards,result);
   return result;
- },async read(card:WildzMarketOwnedCard,signal?:AbortSignal){assertActive(signal);return completed.get(wildzMarketCardKey(card))?.card.asset??await readCard(card,signal);},pin(cards:readonly WildzMarketOwnedCard[]){pinned.clear();cards.slice(0,6).forEach(card=>pinned.add(wildzMarketCardKey(card)));},protect(cards:readonly WildzMarketOwnedCard[]){nearby.clear();cards.slice(0,36).forEach(card=>nearby.add(wildzMarketCardKey(card)));},peek(cards:readonly WildzMarketOwnedCard[]){
+ },async read(card:WildzMarketOwnedCard,signal?:AbortSignal){
+  assertActive(signal);
+  const key=wildzMarketCardKey(card);
+  if(!card.asset&&previews.has(key))throw Error("This exact card revision has changed.");
+  return completed.get(key)?.card.asset??await readCard(card,signal);
+ },pin(cards:readonly WildzMarketOwnedCard[]){pinned.clear();cards.slice(0,6).forEach(card=>pinned.add(wildzMarketCardKey(card)));},protect(cards:readonly WildzMarketOwnedCard[]){nearby.clear();cards.slice(0,36).forEach(card=>nearby.add(wildzMarketCardKey(card)));},peek(cards:readonly WildzMarketOwnedCard[]){
   return new Map(cards.flatMap(card=>{const key=wildzMarketCardKey(card),ready=completed.get(key);return ready?[[key,ready] as const]:[];}));
  },async prepare(cards:readonly WildzMarketOwnedCard[],signal?:AbortSignal,onReady?:(card:PreparedWildzMarketCard)=>void):Promise<readonly PreparedWildzMarketCard[]>{
   const unique=[...new Map(cards.map(card=>[wildzMarketCardKey(card),card])).values()];
@@ -168,7 +186,17 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
    while(next<unique.length){
     assertActive(signal);const index=next++,card=unique[index]!;
     try{ready[index]=await preparedCache(wildzMarketCardKey(card),async workSignal=>{
-     const asset=await readCard(card,workSignal);assertActive(workSignal);
+     const key=wildzMarketCardKey(card);
+     if(!card.asset&&previews.has(key))throw Error("This exact card revision has changed.");
+     previews.delete(key);
+     const asset=await readCard(card,workSignal).catch(async cause=>{
+      if(cause instanceof ChangedMarketArtwork){
+       const front=await createGalleryImage(cause.imageUrl,workSignal);
+       assertActive(workSignal);
+       if(!galleryKeys||galleryKeys.has(key))previews.set(key,front);
+      }
+      throw cause;
+     });assertActive(workSignal);
      if(asset.id!==card.assetId||asset.proof.digest!==card.proofDigest)throw Error('The complete card revision does not match.');
      let svg:string|undefined;
      try{const result=await readValue?.(card.assetId);if(result&&typeof result==='object'&&'artworkAssetId' in result&&result.artworkAssetId===asset.id&&'artworkProofDigest' in result&&result.artworkProofDigest===asset.proof.digest&&'artworkSvg' in result&&typeof result.artworkSvg==='string'&&result.artworkSvg.startsWith('<svg')&&result.artworkSvg.length<1_000_000)svg=result.artworkSvg;}catch{/* A display calculation does not invalidate a complete proof. */}

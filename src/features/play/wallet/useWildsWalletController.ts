@@ -102,7 +102,10 @@ export function useWildsWalletController(
     }
   }, [driver, options.readAuthorization, renewReadAuthority]);
   const refreshWithIdentityAuthority = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (driver.state.open) setOperationError("Wallet connection is offline. Reconnect when your device is online.");
+      return;
+    }
     const expected = driver.state;
     if (!options.readAuthorization) return driver.refresh(refreshOptions);
     const renewed = await driver.refreshAuthorized(renewReadAuthority, refreshOptions);
@@ -110,7 +113,8 @@ export function useWildsWalletController(
     if (current.identityKey !== expected.identityKey || current.authorityGeneration !== expected.authorityGeneration
       || current.sourceKey !== expected.sourceKey || current.incarnation !== expected.incarnation) return;
     if (!renewed) {
-      setOperationError(readAuthorityErrorRef.current?.message ?? "Wallet connection could not be renewed. Please retry.");
+      if (current.open) setOperationError(readAuthorityErrorRef.current?.message ??
+        `Wallet connection could not be renewed. Reference: ${current.readFailureCode ?? "WALLET_READ_UNAVAILABLE"}.`);
     } else if (current.status === "verified" && current.balanceBasis === "current") {
       readAuthorityErrorRef.current = null;
       setOperationError(message => message?.startsWith("Wallet connection") || message?.includes("No transfer was submitted. Reference:") ? null : message);
@@ -172,6 +176,9 @@ export function useWildsWalletController(
   useEffect(() => {
     if (!backgroundReady) return;
     if (!authorityGeneration || !options.readAuthorization || state.status === "verified") return;
+    // A known scope refusal needs an explicit open, resume or online event.
+    // Do not even schedule a retry while that panel is closed.
+    if (!state.open && wildsWalletStatusNeedsIdentityReadAuthority(state.status, state.transportAuthorityRequired)) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -181,6 +188,7 @@ export function useWildsWalletController(
         // A timer cannot repair missing deployment settings. Explicit actions,
         // account changes and reconnects can still retry immediately.
         if (disposed || readAuthorityPromiseRef.current || walletConfigurationMissing(readAuthorityErrorRef.current?.code)) return;
+        if (!driver.state.open && wildsWalletStatusNeedsIdentityReadAuthority(driver.state.status, driver.state.transportAuthorityRequired)) return;
         if (document.visibilityState === "visible" && navigator.onLine !== false
           && driver.state.status !== "verified" && driver.state.requestId === null) {
           await admitSourceThenRefresh();
@@ -191,7 +199,7 @@ export function useWildsWalletController(
     };
     timer = setTimeout(retry, 2_000);
     return () => { disposed = true; clearTimeout(timer); };
-  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, driver, options.readAuthorization, state.status]);
+  }, [backgroundReady, admitSourceThenRefresh, authorityGeneration, driver, options.readAuthorization, state.open, state.status, state.transportAuthorityRequired]);
   const openTerminal = useCallback(() => { driver.open(); void admitSourceThenRefresh(); }, [admitSourceThenRefresh, driver]);
   const displayState = driver.state;
   const visible = displayState.identityKey === identityKey && displayState.authorityGeneration === authorityGeneration && displayState.sourceKey === options.sourceKey && displayState.incarnation === (options.incarnation ?? "legacy") ? displayState

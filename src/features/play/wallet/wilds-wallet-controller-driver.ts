@@ -108,7 +108,6 @@ export function createWildsWalletControllerDriver(input: {
     const identityKey = state.identityKey;
     const authorityGeneration = state.authorityGeneration;
     const observationAtStart = observationRevision;
-    const hasCurrentTransport = state.status === "verified" && state.balanceBasis === "current" && !state.transportAuthorityRequired;
     publish({ type: "refresh-start", requestId: request.id });
     const operation = (async () => {
       const cleanups: Array<() => void> = [];
@@ -131,9 +130,9 @@ export function createWildsWalletControllerDriver(input: {
           read("/api/wilds/wallet/capabilities"),
           read("/api/wilds/wallet/ledger")
         ]);
-        const summaryRead = read("/api/wilds/wallet/summary");
-        const parallelDetails = hasCurrentTransport ? readDetails() : null;
-        const summary = await summaryRead;
+        // A cached balance can outlive the session cookie. Do not open two
+        // more authenticated requests until this summary actually succeeds.
+        const summary = await read("/api/wilds/wallet/summary");
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
         const publishResponse = (pendingDetails: boolean, capabilities?: unknown, ledger?: unknown) => {
           const response = cache.writeLive(cacheKey(), summary, capabilities, ledger);
@@ -144,7 +143,7 @@ export function createWildsWalletControllerDriver(input: {
         publishResponse(true);
         observe("live");
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
-        const [capabilities, ledger] = await (parallelDetails ?? readDetails());
+        const [capabilities, ledger] = await readDetails();
         if (!runtime.isCurrentRefresh(request.id) || request.controller.signal.aborted || observationRevision !== observationAtStart) return;
         publishResponse(false,
           capabilities.status === "fulfilled" ? capabilities.value : undefined,
@@ -170,20 +169,34 @@ export function createWildsWalletControllerDriver(input: {
   // Opening, resuming and a background read can overlap the same one-use
   // ticket. Share the entire recovery, including its single post-grant read.
   let recovering: Promise<boolean> | null = null;
+  let recheckSession = false;
   const refreshAuthorized = (authorize: () => Promise<boolean>, options: Readonly<{replace?:boolean}> = {}) => {
     if (recovering && !options.replace) return recovering;
     const revision = observationRevision;
     const needsGrant = () => state.transportAuthorityRequired || state.status === "authority-required" || state.status === "revoked";
     const run = async () => {
-      // A prior scope refusal already established the need for an exchange.
-      // A generation change alone is not a refusal; try its new cookies first.
-      if (!needsGrant() || !state.readFailureCode) await refresh(options);
-      if (revision !== observationRevision || !needsGrant()) return true;
+      // A failed or interrupted exchange must not pin every subsequent tap
+      // to the old refusal. A new session may already be usable.
+      if (recheckSession || !needsGrant() || !state.readFailureCode) {
+        await refresh(options);
+        if (revision !== observationRevision) return true;
+        if (!needsGrant()) {
+          recheckSession = false;
+          return state.status === "verified" && state.balanceBasis === "current";
+        }
+        // Retained transport flags can survive a network failure. Only a
+        // present authority challenge warrants asking the device to sign.
+        if (state.status !== "revoked" && state.status !== "authority-required" &&
+          classifyWildsWalletRefreshFailure({status:null, code:state.readFailureCode ?? null}) !== "authority-required") return false;
+      }
+      recheckSession = true;
       const granted = await authorize();
       if (revision !== observationRevision) return true;
       if (!granted) return false;
       await refresh();
-      return true;
+      if (revision !== observationRevision) return true;
+      recheckSession = state.status !== "verified" || state.balanceBasis !== "current";
+      return !recheckSession;
     };
     const operation = run();
     recovering = operation;
@@ -482,7 +495,7 @@ export function createWildsWalletControllerDriver(input: {
         sourceRevision++; sourcePromise = null; sourceSnapshot = null; sourceKey = localSourceKey ?? authorityGeneration;
       }
       const sameObservationScope = state.identityKey === identityKey && state.sourceKey === localSourceKey && state.incarnation === incarnation;
-      recovering = null; observationRevision++; observationPort = port ?? (sameObservationScope ? observationPort : undefined);
+      recovering = null; recheckSession = false; observationRevision++; observationPort = port ?? (sameObservationScope ? observationPort : undefined);
       cache.delete(cacheKey()); runtime.cancelAll(); recipientRequest?.controller.abort();
       recipientRequest = null; refreshPromise = null; receivePromise = null; transferPromise = null; signingPromise = null;
       state = renewWildsWalletControllerState(state, hydrateWildsWalletControllerState(identityKey, authorityGeneration, cache, localSourceKey, incarnation, observation));

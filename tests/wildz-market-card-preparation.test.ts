@@ -101,7 +101,7 @@ test('shared public card reader normalizes the owner and reuses the exact verifi
  globalThis.fetch=async input=>{urls.push(String(input));return new Response(JSON.stringify({ok:true,record:{schema:'receiz.wilds_public_card.v1',assetId:asset.id,sourceUrl:`https://wildz.quest/cards/${encodeURIComponent(asset.id)}`,registeredAt:'2026-07-15T12:00:00.000Z',asset}}));};
  try{
   const row=card('shared_reader.receiz.id'),first=await readWildzMarketCard(row),second=await readWildzMarketCard({...row,ownerHandle:'@SHARED_READER'});
-  assert.equal(first,second);assert.deepEqual(urls,[`/api/cards/${encodeURIComponent(asset.id)}?profile=shared_reader`]);
+  assert.equal(first,second);assert.deepEqual(urls,[`/api/cards/${encodeURIComponent(asset.id)}?profile=shared_reader&digest=${encodeURIComponent(asset.proof.digest)}&view=market`]);
   await assert.rejects(readWildzMarketCard({...card('wrong_digest.receiz.id'),proofDigest:'sha256:wrong'}),/exact card revision/);
  }finally{globalThis.fetch=original;}
 });
@@ -164,7 +164,7 @@ test('a value read for a newer revision cannot replace the loaded complete objec
 });
 
 test('a transferred display card recovers immutable canonical artwork without changing its owner',async context=>{
- const row=card('display_collector.receiz.id'),scoped=`/api/cards/${encodeURIComponent(asset.id)}?profile=display_collector`;
+ const row=card('display_collector.receiz.id'),scoped=`/api/cards/${encodeURIComponent(asset.id)}?profile=display_collector&digest=${encodeURIComponent(asset.proof.digest)}&view=market`;
  context.mock.method(globalThis,'fetch',async (input:RequestInfo|URL)=>String(input)===scoped?Response.json({ok:false,error:'wildz_public_card_not_found'},{status:404}):Response.json({ok:true,record:{schema:'receiz.wilds_public_card.v1',assetId:asset.id,sourceUrl:`https://wildz.quest/cards/${encodeURIComponent(asset.id)}`,registeredAt:'2026-07-15T12:00:00.000Z',asset}}));
  const result=await readWildzMarketCard(row);
  assert.equal(result.proof.digest,asset.proof.digest);assert.equal(row.ownerHandle,'display_collector.receiz.id');assert.equal(result.manifest.ownerReceizId,asset.manifest.ownerReceizId);

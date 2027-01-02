@@ -22,7 +22,7 @@ export async function GET(request:NextRequest){
   const owner=request.nextUrl.searchParams.get('owner');
   if(request.nextUrl.searchParams.size>(owner?1:0))return NextResponse.json({ok:false,error:'wildz_market_collection_query_invalid'},{status:400,headers});
   if(owner){const result=await sdk.appState.byUrl(wildzMarketCollectionUrl(owner)),record=parsePublicWildzProfileRecord(result);return NextResponse.json({ok:true,profile:record?.profile??null,ownershipClaims:record?.ownershipClaims??[],ownershipHistory:record?.ownershipHistory??[]},{headers});}
-  const {cards,ownershipRecords}=await readWildzMarketCollection(sdk);
+  const {cards,ownershipRecords}=await readWildzMarketCollection(sdk,undefined,{browse:true});
   return NextResponse.json({ok:true,cards,ownershipClaims:ownershipRecords,transfers:projectWildzMarketTransfers(ownershipRecords,cards)},{headers});
  }catch{return NextResponse.json({ok:false,error:'wildz_market_collection_unavailable'},{status:503,headers});}
 }

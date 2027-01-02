@@ -121,7 +121,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     const record = await resolvePublicWildsCardRecord(assetId, requestOrigin(request), profile);
     // A gallery refresh may need an earlier exact display revision. Never
     // answer a registration or standalone read with this historical view.
-    if (profile && expectedDigest && request.nextUrl.searchParams.get("view") === "profile" &&
+    const view = request.nextUrl.searchParams.get("view");
+    if (profile && expectedDigest && (view === "profile" || view === "market") &&
         record?.asset.proof.digest !== expectedDigest) {
       const display = await resolveProfileDisplayRevision(profile, assetId, expectedDigest, record?.asset);
       if (display) return NextResponse.json({
@@ -132,6 +133,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
       return NextResponse.json({ ok: false, error: "wildz_public_card_not_found" }, { status: 404, headers: { "cache-control": "no-store" } });
     }
     if (expectedDigest !== null && record.asset.proof.digest !== expectedDigest) {
+      // A newer public front is artwork only. Keep the conflict status and
+      // never return a different card as the requested revision.
+      if (view === "market" && profile) {
+        const { renderWildsCardSvg } = await import("@/features/play/card-svg");
+        return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed",
+          assetId, artwork: renderWildsCardSvg(record.asset) },
+          { status: 409, headers: { "cache-control": "no-store" } });
+      }
       return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed" }, { status: 409, headers: { "cache-control": "no-store" } });
     }
     return NextResponse.json({ ok: true, record }, {

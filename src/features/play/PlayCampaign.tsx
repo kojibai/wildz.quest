@@ -6145,7 +6145,7 @@ function MountedCampaign({
                   window.requestAnimationFrame(() => setVaultFocusedAssetId(null));
                 });
               }}
-              onRefresh={() => { void walletController.refresh(); }}
+              onRefresh={() => walletController.refresh()}
               onLookupRecipient={walletController.lookupRecipient}
               onSelectRecipient={walletController.selectTransferRecipient}
               onSelectReceiveCoordinate={walletController.selectReceiveCoordinate}
