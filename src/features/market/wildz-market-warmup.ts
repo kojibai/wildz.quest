@@ -34,7 +34,7 @@ function browseCards(snapshot:WildzMarketSnapshotV128,from=0,to=3){
 
 /** One read and one small first-screen preparation per Explorer service.
  * Navigation reuses verified images; pulse updates never reload listings. */
-export function createWildzMarketWarmup(service:WildzMarketServiceV128,preparer=createWildzMarketCardPreparer({readValue:id=>service.readValue?.(id)})){
+export function createWildzMarketWarmup(service:WildzMarketServiceV128,preparer=createWildzMarketCardPreparer({onRevision:(prior,next)=>service.showRevision?.(prior,next),readValue:id=>service.readValue?.(id)})){
  let pending:Promise<void>|null=null,loaded=false,controller:AbortController|null=null,cancellation=0;
  let ahead:Promise<unknown>|null=null,aheadController:AbortController|null=null,aheadIdentity='';
  let opening=true;

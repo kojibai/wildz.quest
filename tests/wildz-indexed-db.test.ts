@@ -482,3 +482,47 @@ test("combined cold reads require every key in order and recover exact bodies fr
   assert.deepEqual(await open().read("ownerStates","one"),record);
   assert.ok(calls>3);
 });
+
+test("the private opening reader reuses immutable bodies through the first delta, never a stale header",async()=>{
+  const fake=createFakeIndexedDb();
+  const open=()=>createWildzContinuityDatabase({factory:fake.factory,name:"opening-delta"});
+  const db=open(),other=open();
+  const write=(target:typeof db,record:unknown,key="owner")=>target.transaction(["ownerStates"],"readwrite",tx=>tx.put("ownerStates",record,key));
+  const read=(key="owner")=>db.transaction(["ownerStates"],"readonly",tx=>tx.ownerForSave!(key));
+  const keys=()=>new Set(fake.dump("ownerBodies").map(([id])=>id));
+  const crew={members:[{history:["first","second"]}]};
+  const original={schema:"receiz.wildz.owner_state.v1",playState:{
+    adventureConditions:{},hearttreeConditions:{},inventory:Array.from({length:160},(_,i)=>({id:i,events:[i]})),
+    quarantinedInventory:[{evidence:["held"]}],
+    ownedWorldAdditions:{creations:{a:crew},creationEvents:{a:{payload:{record:crew}}},burrows:{b:crew}}
+  }};
+  await write(other,original);
+  const before=keys();
+  const opening=await db.transaction(["ownerStates"],"readonly",tx=>tx.ownerForOpening!("owner"));
+  const source=opening.take()!;
+  assert.equal(opening.take(),undefined);
+  const opened={schema:original.schema,playState:{...source.playState,adventureConditions:{},hearttreeConditions:{}}} as unknown as typeof original;
+  assert.deepEqual(opened.playState.inventory,original.playState.inventory);
+  assert.throws(()=>opened.playState.inventory[0]!.events.push(999));
+  assert.throws(()=>opened.playState.ownedWorldAdditions.creations.a.members[0]!.history.push("forged"));
+  const held=await read() as typeof original;
+  assert.equal(held.playState.inventory[12],opened.playState.inventory[12]);
+  assert.equal(held.playState.quarantinedInventory[0],opened.playState.quarantinedInventory[0]);
+  assert.equal(held.playState.ownedWorldAdditions.burrows.b,opened.playState.ownedWorldAdditions.burrows.b);
+  const inventory=opened.playState.inventory.slice().reverse();
+  inventory.splice(20,1,{id:139,events:[123]});
+  const changed={...opened,playState:{...opened.playState,inventory}};
+  await write(db,changed);
+  assert.equal([...keys()].filter(key=>before.has(key)).length>=163,true);
+  assert.deepEqual(await open().read("ownerStates","owner"),changed);
+  await write(other,original,"second");
+  assert.deepEqual(await read("second"),original);
+  const updated=structuredClone(changed);
+  updated.playState.inventory.splice(8,2,{id:999,events:[11]});
+  updated.playState.ownedWorldAdditions.burrows.b.members[0]!.history.push("later");
+  await write(other,updated);
+  assert.deepEqual(await read(),updated);
+  const ordinary=await db.read<typeof original>("ownerStates","owner");
+  ordinary!.playState.inventory[0]!.events.push(321);
+  assert.deepEqual(await read(),updated);
+});

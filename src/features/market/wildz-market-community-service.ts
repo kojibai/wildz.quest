@@ -9,6 +9,19 @@ import {wildzMarketValueBadge} from './wildz-market-value';
 import {createWildzMarketOfferAttemptStore,type WildzMarketOfferAttemptStore} from './wildz-market-offer-attempts';
 import type {WildzMarketOffer} from './wildz-market-offers';
 
+// Compare the live row, including the owner head. A delayed display read
+// must never supersede a refresh, a transfer or a locally held object.
+export function continueMarketCollection(cards:readonly WildzMarketOwnedCard[]|undefined,index:number|undefined,
+ prior:WildzMarketOwnedCard,row:WildzMarketOwnedCard){
+ if(!cards||index===undefined)return;
+ const live=cards[index];
+ if(!live||live.asset||!live.claimHead||live.assetId!==prior.assetId||live.proofDigest!==prior.proofDigest||
+    live.ownerHandle!==prior.ownerHandle||live.claimHead!==prior.claimHead||live.claimKaiUPulse!==prior.claimKaiUPulse||
+    live.assetId!==row.assetId||live.ownerHandle!==row.ownerHandle||live.claimHead!==row.claimHead||
+    live.claimKaiUPulse!==row.claimKaiUPulse||row.proofDigest===live.proofDigest)return;
+ const next=cards.slice();next[index]=row;return next;
+}
+
 class InvalidOffer extends Error {}
 
 export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Readonly<{
@@ -82,6 +95,11 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
   snapshot:()=>project(),
   releaseValue:()=>input.value?.release?.(),
   ...(base.readHistory?{async readHistory(){await base.readHistory!();current();return emit();}}:{}),
+  showRevision(prior,row){
+   current();
+   const next=continueMarketCollection(cards,cardIndex.get(prior.assetId),prior,row);
+   if(next){cards=next;emit();}
+  },
   async readValue(id){
    current();
    const original=cards[cardIndex.get(id)??-1];
@@ -179,7 +197,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
 }
 
 export async function readWildzMarketCollection(fetcher:typeof fetch=fetch):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>{
- const response=await fetcher('/api/wilds/market/collection',{credentials:'omit',cache:'no-store'}),value=await response.json();
+ const response=await fetcher('/api/wilds/market/collection',{credentials:'omit',cache:'no-store',headers:{'x-wildz-market':'browse'}}),value=await response.json();
  if(!response.ok||value?.ok!==true||!Array.isArray(value.cards))throw Error('The owned creature collection is unavailable.');
  // Display transport only. Every offer refreshes, every sale re-admits source custody.
  return {cards:value.cards,transfers:Array.isArray(value.transfers)?value.transfers:[]};

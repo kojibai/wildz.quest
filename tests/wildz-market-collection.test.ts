@@ -42,3 +42,15 @@ test('the local gameplay soak identities cannot sign a public profile or Market 
    session:{schema:'receiz.wildz.identity_session.v1',keyId:keyFile.keyId,actorId:username,username,displayName:'Keeper',portableStateStatus:'verified',localAuthority:'verified',remoteStatus:'offline'}}),/wildz_local_fixture_publication_disabled/);
  }
 });
+
+test('a public card beyond the former directory threshold remains discoverable',async()=>{
+ const {readWildzMarketCollection}=await import('../src/lib/receiz/wildz-market-collection-reader');
+ const {WILDZ_MARKET_COLLECTION_NAMESPACE,wildzMarketCollectionUrl}=await import('../src/lib/receiz/wildz-market-collection');
+ const asset=initialPlayState.inventory[0]!;
+ const record=createPublicWildzProfileRecord({username:'last_owner',vault:[{id:asset.id,name:asset.manifest.name,proofDigest:asset.proof.digest,visibility:'public'}]},'https://wildz.quest/u/last_owner');
+ const entries=Array.from({length:5000},()=>({record:null,sourceUrl:'',externalCreatorId:'unknown'})) as unknown[];
+ entries.push({record,sourceUrl:wildzMarketCollectionUrl('last_owner'),externalCreatorId:'last_owner.receiz.id'});
+ const sdk={appState:{byNamespace:async(namespace:string)=>({ok:true,records:namespace===WILDZ_MARKET_COLLECTION_NAMESPACE?entries:[]})}} as unknown as Parameters<typeof readWildzMarketCollection>[0];
+ const result=await readWildzMarketCollection(sdk,undefined,{browse:true});
+ assert.deepEqual(result.cards.map(row=>row.assetId),[asset.id]);
+});

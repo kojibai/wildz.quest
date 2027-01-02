@@ -49,6 +49,8 @@ export type WildzMarketServiceV128 = Readonly<{
   read(): Promise<WildzMarketSnapshotV128>;
   /** Explicit older receipt qualification; browsing never bootstraps this work. */
   readHistory?(): Promise<WildzMarketSnapshotV128>;
+  /** Display only. Replacing a stale gallery pointer never edits a listing. */
+  showRevision?(prior:WildzMarketOwnedCard,next:WildzMarketOwnedCard):void;
   readValue?(assetId:string):Promise<WildzMarketValueRead>;
   releaseValue?():void;
   list(input: Readonly<{ asset: WildsWalletAssetSendAsset; priceUsdCents: string; attemptId: string }>): Promise<WildzMarketResultV128>;

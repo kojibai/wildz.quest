@@ -239,3 +239,18 @@ test('an updated public revision opens for inspection without pricing or replaci
  assert.equal(reads,1);assert.equal(prices,0);
  assert.equal(preparer.peekGallery([row]).size,0);
 });
+
+test('opening a gallery does not fetch every distant proof for unused filters or images',async t=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'window');
+ Object.defineProperty(globalThis,'window',{configurable:true,value:{matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}})}});
+ t.after(()=>{if(original)Object.defineProperty(globalThis,'window',original);else Reflect.deleteProperty(globalThis,'window');});
+ const source=Array.from({length:86},(_,i)=>owned(i));
+ const assets=new Map(source.map(card=>[card.assetId,card.asset!]));
+ const reads=new Set<string>();
+ const preparer=createWildzMarketCardPreparer({readCard:async card=>{reads.add(card.assetId);return assets.get(card.assetId)!;},decodeImage:async()=>{}});
+ const view=await mountMutableReact(<WildzMarketDiscovery cardPreparer={preparer} collection={source.map(row=>({...row,asset:undefined}))} listings={[]} selection={initialMarketDiscovery} onChange={noOp} onView={noOp} loading={false} onRefresh={noOp} refreshing={false}/>);
+ t.after(()=>view.unmount());
+ for(let frame=0;frame<12;frame++)await view.flush();
+ assert.ok(reads.size>0&&reads.size<=12);
+ assert.equal(reads.has(source.at(-1)!.assetId),false);
+});

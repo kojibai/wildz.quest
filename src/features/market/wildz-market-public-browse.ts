@@ -3,7 +3,7 @@ import type {WildzMarketSourceSnapshotV128} from '../../lib/receiz/wildz-market-
 import type {WildzMarketOwnedCard,WildzMarketTransfer} from '../../lib/receiz/wildz-market-collection';
 import {createWildzMarketPublicReadSourceV128} from '../../lib/receiz/wildz-market-public-read-v128';
 import {createWildzMarketPublicationSdkV128,readWildzMarketPublicationsV128,projectWildzMarketPublicationsV128} from '../../lib/receiz/wildz-market-publication-v128';
-import {browseWildzMarketCollection} from './wildz-market-community-service';
+import {browseWildzMarketCollection,continueMarketCollection} from './wildz-market-community-service';
 import {createWildzMarketValueBrowserPortV129} from './wildz-market-value-browser-v129';
 import {readWildzMarketCard} from './wildz-market-card-preparation';
 import {wildzMarketValueBadge,type WildzMarketValuePort} from './wildz-market-value';
@@ -53,6 +53,10 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
     return emit();
    })().finally(()=>{if(pending===operation)pending=null;});
    pending=operation;return operation;
+  },
+  showRevision(prior,row){
+   const next=continueMarketCollection(snapshot.collection,cardIndex.get(prior.assetId),prior,row);
+   if(next){snapshot={...snapshot,collection:next};emit();}
   },
   async readValue(id){
    const result=await value.read(id);

@@ -136,6 +136,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
       // A newer public front is artwork only. Keep the conflict status and
       // never return a different card as the requested revision.
       if (view === "market" && profile) {
+        // Keep the exact read a conflict. The complete public record carries
+        // its own proof and ownership evidence for a separate display read.
+        if (request.nextUrl.searchParams.get("revision") === "complete") {
+          return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed",
+            assetId, currentDigest: record.asset.proof.digest, currentRecord: record },
+            { status: 409, headers: { "cache-control": "no-store" } });
+        }
         const { renderWildsCardSvg } = await import("@/features/play/card-svg");
         return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed",
           assetId, currentDigest: record.asset.proof.digest, artwork: renderWildsCardSvg(record.asset) },

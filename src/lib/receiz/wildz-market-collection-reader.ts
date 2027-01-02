@@ -16,7 +16,7 @@ const soakProjection = "401ce496ff96088be386adf8538d488c216cd063dd9b359783c85b31
 export async function readWildzMarketCollection(sdk: Pick<ReceizClient, "appState">, assetId?: string,
   scope?: {browse:true} | {owner:string} | {assetIds:readonly string[]}) {
   const [directory,ownership]=await Promise.all([sdk.appState.byNamespace(WILDZ_MARKET_COLLECTION_NAMESPACE),sdk.appState.byNamespace(WILDZ_OWNERSHIP_SYNC_NAMESPACE)]);
-  if(!directory.ok||!ownership.ok||directory.records.length>5000||ownership.records.length>100000)throw Error('wildz_market_collection_read_failed');
+  if(!directory.ok||!ownership.ok)throw Error('wildz_market_collection_read_failed');
   const browse = scope && "browse" in scope && !assetId;
   let omittedFixture = false;
   const requested = scope && !browse ? new Set("assetIds" in scope ? scope.assetIds : []) : undefined;
@@ -44,12 +44,10 @@ export async function readWildzMarketCollection(sdk: Pick<ReceizClient, "appStat
   if (omittedFixture) known.add("@keeper");
   const missing = wildzMarketClaimProfileHandles(assetId ? nativeRecords.filter(row=>ownershipSyncProjection(row)?.assetId===assetId) : nativeRecords)
     .filter(handle=>!known.has("@"+handle.replace(/\.receiz\.id$/,"")));
-  for(let offset=0;offset<Math.min(missing.length,1000);offset+=8){
+  for(let offset=0;offset<missing.length;offset+=8){
    const rows=await Promise.allSettled(missing.slice(offset,offset+8).map(handle=>sdk.appState.byUrl(`${WILDZ_PRODUCT.origin}${canonicalWildzProfilePath(handle.replace(/\.receiz\.id$/,''))}`)));
    for(const row of rows)if(row.status==='fulfilled'){const profile=parsePublicWildzProfileRecord(row.value,requested);if(profile)profiles.push(profile);}
   }
-  const publishedClaims=profiles.flatMap(profile=>[...(profile.ownershipClaims??[]),...(profile.ownershipHistory??[])]);
-  if(publishedClaims.length>100000)throw Error('wildz_market_collection_read_failed');
   const ownershipRecords=[...nativeRecords,...await verifiedWildzProfileOwnershipRecords(profiles)];
   const cards=projectWildzMarketCollection(profiles,ownershipRecords);
   return {cards, ownershipRecords, profiles, nativeRecords};

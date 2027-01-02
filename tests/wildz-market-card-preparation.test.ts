@@ -183,3 +183,53 @@ test('lookahead admits each complete decoded object while the rest of its group 
  await pending;
  assert.equal(early,1);assert.equal(wholeGroupSettled,false);assert.equal(arrivals.length,9);
 });
+
+test('growth after an upload uses one full public read for the same owner, detail, front and value',async t=>{
+ const {createReceizIdIdentity}=await import('@receiz/sdk');
+ const {recordWildzUploadOwnershipClaims,verifiedWildzUploadOwnershipProjection,verifyWildzPublishedOwnershipClaims}=await import('../src/lib/receiz/wildz-upload-ownership');
+ const {continueMarketCollection}=await import('../src/features/market/wildz-market-community-service');
+ const {createMemoryWildzContinuityDatabase}=await import('./support/memory-wildz-continuity-database');
+ const {keyFile}=await createReceizIdIdentity({username:'market_keeper',displayName:'Keeper'});
+ const original=admitLegacyCard(sealCollectedCard({formId:'mintcub-1',ownerReceizId:'revision.receiz.id',encounterId:'market:continued-artwork',capturedAt:'2026-08-23T22:45:39.818Z'}),'2026-08-23T22:45:39.818Z');
+ const claims=await recordWildzUploadOwnershipClaims({database:createMemoryWildzContinuityDatabase(),keyFile,
+  session:{keyId:keyFile.keyId,actorId:'market_keeper',localAuthority:'verified',remoteStatus:'offline'},assets:[original],
+  sourceBytes:new Uint8Array([1,2,3]),attemptId:'market-upload',kaiUPulse:'123000001',uploadedAt:'2026-10-12T05:00:00.000Z'});
+ const head=verifiedWildzUploadOwnershipProjection((await verifyWildzPublishedOwnershipClaims(claims))[0])!;
+ const newer=appendLivingCardHistory({asset:original,event:{eventId:'market:new-revision',rulesetVersion:'wildz.progression.v1',
+  occurredAt:'2026-10-12T06:00:00.000Z',source:{mode:'training',activityId:'market:training',actorId:'revision.receiz.id',authority:'local'},
+  evidence:{},effects:[{kind:'progress',xpDelta:1,growthEvents:[]}]}});
+ const row:WildzMarketOwnedCard={assetId:original.id,title:original.manifest.name,proofDigest:original.proof.digest,
+  ownerHandle:'market_keeper.receiz.id',claimHead:head.headReference,claimKaiUPulse:head.witnessedKaiUPulse!};
+ const currentRecord={schema:'receiz.wilds_public_card.v1',assetId:original.id,sourceUrl:'https://wildz.quest/u/market_keeper/cards/'+encodeURIComponent(original.id),
+  registeredAt:'2026-10-12T06:00:00.000Z',asset:newer,ownershipClaims:claims};
+ let reads=0,values=0;
+ t.mock.method(globalThis,'fetch',async()=>{
+  reads++;
+  return Response.json({ok:false,error:'wildz_public_card_revision_changed',assetId:original.id,currentDigest:newer.proof.digest,currentRecord},{status:409});
+ });
+ let collection:readonly WildzMarketOwnedCard[]=[row];
+ const prepare=createWildzMarketCardPreparer({decodeImage:async()=>{},onRevision(prior,next){
+  collection=continueMarketCollection(collection,0,prior,next)??collection;
+ },readValue:async()=>{
+  values++;
+  assert.equal((await readWildzMarketCard(collection[0]!)).proof.digest,newer.proof.digest);
+ }});
+ await prepare.prepare(collection);
+ const resolved=collection[0]!;
+ assert.equal(resolved.proofDigest,newer.proof.digest);
+ assert.equal(row.proofDigest,original.proof.digest);
+ const [prepared]=await prepare.prepare(collection);
+ assert.deepEqual(prepared?.card.asset.manifest,newer.manifest);
+ assert.equal(await prepare.read(resolved),prepared?.card.asset);
+ assert.equal(reads,1);assert.equal(values,1);
+ assert.equal(continueMarketCollection([{...row,asset:original}],0,row,resolved),undefined);
+ assert.equal(continueMarketCollection([{...row,ownerHandle:'other'}],0,row,resolved),undefined);
+ assert.equal(continueMarketCollection([{...row,claimHead:'changed'}],0,row,resolved),undefined);
+ let replacements=0;
+ const invalid=createWildzMarketCardPreparer({decodeImage:async()=>{},onRevision(){replacements++;}});
+ await invalid.prepare([{...row,claimHead:'upload:'+'0'.repeat(64)}]);
+ await invalid.prepare([{...row,ownerHandle:'other.receiz.id'}]);
+ const copy=structuredClone(newer);copy.manifest.name='tampered';currentRecord.asset=copy;
+ await invalid.prepare([row]);
+ assert.equal(replacements,0);
+});

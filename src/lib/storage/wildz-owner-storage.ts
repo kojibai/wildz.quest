@@ -1,7 +1,8 @@
 import { motion, packMotion, unpackMotion, type OwnerFrame } from "./wildz-owner-motion";
 import { exactHeldRow } from "../../features/play/wilds-held-archive";
 import { retainedHistory, activityPrefixKey, extendsActivityHistory } from "../../features/play/wallet/wilds-activity-history";
-import { isDeeplyFrozenPlainProofData, pinPlainProofData } from "../../features/play/immutable-proof-data";
+import { openingTransfer } from "./wildz-owner-pages";
+import { freezePlainProof, isDeeplyFrozenPlainProofData, pinPlainProofData } from "../../features/play/immutable-proof-data";
 import type { WildzContinuityTransaction, WildzStoreName } from "./wildz-indexed-db";
 
 // Physical IndexedDB layout only. Cold reads always return the original
@@ -227,6 +228,33 @@ function unchangedGroups(record:Fields,state:Fields,index:MovementIndex,memory:O
   return true;
 }
 
+// Retain addresses only, never a second owner graph. The transfer hands
+// back its private source exactly once, before any mutable alias escapes.
+// This is the writer's existing pin step. No location grants admission.
+function holdOpeningRows(memory:OwnerRowMemory,key:string,entries?:Entry[],directory?:Directory){
+  return (state:Fields)=>{
+    if(!entries||memory.scope||typeof WeakRef==="undefined")return;
+    const rows=new Map<string,WeakRef<object>>();
+    for(const [name,k,id] of entries){
+      if(name==="actionHistory"||name==="ownerTables"||name==="worldTables"||name==="playerTables"||
+         (playerRows as readonly string[]).includes(name))continue;
+      const field=table(state,name)?.[name] as Fields|undefined;
+      const row=field?.[k];
+      if(!plain(row)||rows.has(id))continue;
+      if(name==="inventory"||name==="quarantinedInventory"){
+        if(!pinPlainProofData(row))continue;
+      }else{
+        freezePlainProof(row);
+        if(!isDeeplyFrozenPlainProofData(row))continue;
+      }
+      rows.set(id,new WeakRef(row));
+    }
+    memory.scope=key;
+    memory.rows=rows;
+    memory.directory=directory;
+  };
+}
+
 // Only the durable writer can ask for the immutable objects it previously
 // committed. The cache is private to this database instance. Addresses are
 // never reassigned to a replacement, including after concurrent writes.
@@ -276,8 +304,8 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
     // ranges in physical key order, excluding directory pages. Reassemble
     // by exact address, never by the position of a value in a partial result.
     if (missing.size) {
-      const grouped = bodies.readGroup && missing.size>=16 && !loaded.size;
-      const order = grouped ? [...missing,...(h.directory?.keys() ?? []),...(h.frame ? [h.frame] : [])].sort() : [...missing];
+      const grouped = bodies.readGroup && missing.size>=16;
+      const order = grouped ? [...missing,...loaded.keys(),...(h.directory?.keys() ?? []),...(h.frame ? [h.frame] : [])].sort() : [...missing];
       let pending:string[] = [];
       const reads:Promise<void>[]=[];
       const drain = async () => {
@@ -560,6 +588,11 @@ export function ownerStorage(tx:WildzContinuityTransaction, bodies:OwnerRows, me
       return store==="ownerStates" && typeof key==="string" ? await unpack(value,key) as T|null : value;
     },
     ownerSnapshot(key) { return pending.has(key) ? nextIndexes.get(key)?.snapshot : snapshots.get(key); },
+    async ownerForOpening(key) {
+      const record=await unpack(await tx.get("ownerStates",key),key);
+      const head=heads.get(key);
+      return openingTransfer(record,holdOpeningRows(memory,key,head?.rows,head?.directory));
+    },
     async ownerForSave(key) {
       snapshots.delete(key);
       return unpack(await tx.get("ownerStates",key),key,true);

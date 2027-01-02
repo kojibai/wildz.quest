@@ -1,5 +1,5 @@
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
-import {parseWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
+import {parseWildzPlayerCoordinate,sameWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
 import {parsePublicWildsCardRecord} from '../play/public-card-record';
 import {verifyAnyWildsCard,type PortableCardAsset} from '../play/portable-card';
 import {marketCardView} from '../play/standalone-card-handoff';
@@ -20,7 +20,7 @@ const assertActive=(signal?:AbortSignal)=>{if(signal?.aborted)throw abortError()
 
 export function wildzMarketCardKey(card:WildzMarketOwnedCard){
  const owner=parseWildzPlayerCoordinate(card.ownerHandle || card.artworkOwnerHandle || "");
- return `${card.assetId}:${card.proofDigest}:${owner?.actorId??card.ownerHandle}`;
+ return `${card.assetId}:${card.proofDigest}:${owner?.actorId??card.ownerHandle}${card.claimHead?":"+card.claimHead:""}`;
 }
 
 export function wildzMarketCardImageUrl(card:WildzMarketOwnedCard){
@@ -64,6 +64,26 @@ function taskCache<T>(pinned:(key:string)=>boolean=()=>false){
  };
 }
 
+// A market directory can still point at the uploaded revision after the
+// creature grows. Only a complete object carrying the very same witnessed
+// owner and birth proof can continue that display. Never relabel a digest.
+class ContinuedCard extends Error {
+ constructor(readonly row:WildzMarketOwnedCard){super('The public card has continued.');}
+}
+async function continuedCard(card:WildzMarketOwnedCard,record:NonNullable<ReturnType<typeof parsePublicWildsCardRecord>>){
+ if(!card.ownerHandle||!card.claimHead?.startsWith('upload:')||!record.ownershipClaims?.length)return;
+ const {verifyWildzPublishedOwnershipClaims,verifiedWildzUploadOwnershipProjection,wildzUploadCardRootDigest}=
+  await import('../../lib/receiz/wildz-upload-ownership');
+ const claims=await verifyWildzPublishedOwnershipClaims(record.ownershipClaims);
+ const {heads,conflicts}=(await import('../../lib/receiz/wildz-ownership-reconcile')).latestWildzOwnershipClaims(claims);
+ const head=heads.get(card.assetId);
+ if(!head||conflicts.has(card.assetId)||head.headReference!==card.claimHead||
+    !sameWildzPlayerCoordinate(head.ownerReceizId,card.ownerHandle)||head.witnessedKaiUPulse!==card.claimKaiUPulse)return;
+ const signed=claims.find(row=>verifiedWildzUploadOwnershipProjection(row)?.headReference===head.headReference);
+ if(!signed||signed.claim.cardRootDigest!==wildzUploadCardRootDigest(record.asset))return;
+ return {assetId:card.assetId,proofDigest:record.asset.proof.digest,title:record.asset.manifest.name,
+  ownerHandle:card.ownerHandle,claimHead:card.claimHead,claimKaiUPulse:card.claimKaiUPulse};
+}
 class ChangedMarketArtwork extends Error {
  constructor(readonly imageUrl:string, readonly currentDigest?:string){super('This exact card revision has changed.');}
 }
@@ -81,12 +101,24 @@ export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSigna
   if(!owner)throw Error('The card owner could not be resolved.');
   const path=`/api/cards/${encodeURIComponent(card.assetId)}`;
   const options={credentials:'omit',signal:AbortSignal.any([workSignal,AbortSignal.timeout(15000)]),cache:'no-store'} as const;
-  let response=await fetch(`${path}?profile=${encodeURIComponent(owner.actorId)}&digest=${encodeURIComponent(card.proofDigest)}&view=market`,options);
+  let response=await fetch(`${path}?profile=${encodeURIComponent(owner.actorId)}&digest=${encodeURIComponent(card.proofDigest)}&view=market${card.claimHead?.startsWith("upload:")?"&revision=complete":""}`,options);
   // Read the immutable complete object for display; a current-owner claim is
   // independently carried by the collection and is never inferred from art.
   if(response.status===404)response=await fetch(path,options);
   if(response.status===409){
    const preview=await response.json();assertActive(workSignal);
+   if(preview?.error==='wildz_public_card_revision_changed'&&preview.assetId===card.assetId&&preview.currentRecord){
+    const record=parsePublicWildsCardRecord(preview.currentRecord);
+    if(record?.assetId===card.assetId&&record.asset.proof.digest===preview.currentDigest&&preview.currentDigest!==card.proofDigest){
+     const next=await continuedCard(card,record);assertActive(workSignal);
+     if(next){
+      // The regular price, image and detail readers share this exact object.
+      await readCache(wildzMarketCardKey(next),async()=>record.asset,workSignal);
+      throw new ContinuedCard(next);
+     }
+     throw new ChangedMarketArtwork(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderWildsCardSvg(record.asset))}`,preview.currentDigest);
+    }
+   }
    if(preview?.error==='wildz_public_card_revision_changed'&&preview.assetId===card.assetId&&
       typeof preview.artwork==='string'&&preview.artwork.startsWith('<svg')){
     throw new ChangedMarketArtwork(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.artwork)}`,
@@ -96,7 +128,6 @@ export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSigna
   }
   if(!response.ok)throw Error('This exact card revision could not be loaded.');
   const text=await response.text();assertActive(workSignal);
-  if(text.length>4000000)throw Error('The complete card could not be loaded.');
   const payload=JSON.parse(text),record=parsePublicWildsCardRecord(payload.record);
   if(payload.ok!==true||record?.assetId!==card.assetId||record.asset.proof.digest!==card.proofDigest)throw Error('This exact card revision could not be loaded. Refresh the collection.');
   return record.asset;
@@ -134,7 +165,8 @@ export function wildzMarketPreparedCardView(prepared:PreparedWildzMarketCard,cur
 }
 
 /** Publish a whole visible page only after its real images and local values are ready. */
-export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,decodeImage=decodeWildzMarketCardImage,readValue,createGalleryImage=createWildzMarketGalleryImage}:{
+export function createWildzMarketCardPreparer({onRevision,readCard=readWildzMarketCard,decodeImage=decodeWildzMarketCardImage,readValue,createGalleryImage=createWildzMarketGalleryImage}:{
+ onRevision?(prior:WildzMarketOwnedCard,next:WildzMarketOwnedCard):void;
  readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>;
  decodeImage?(url:string,signal?:AbortSignal):Promise<void>;
  readValue?(assetId:string):void|Promise<unknown>;
@@ -192,6 +224,8 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
      if(!card.asset&&previews.has(key))throw Error("This exact card revision has changed.");
      previews.delete(key);
      const asset=await readCard(card,workSignal).catch(async cause=>{
+      assertActive(workSignal);
+      if(cause instanceof ContinuedCard)onRevision?.(card,cause.row);
       if(cause instanceof ChangedMarketArtwork){
        const front=await createGalleryImage(cause.imageUrl,workSignal);
        assertActive(workSignal);

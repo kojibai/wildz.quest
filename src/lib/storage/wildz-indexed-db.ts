@@ -4,6 +4,8 @@ export type WildzStoreName = "wrappingKeys" | "identities" | "ownerStates" | "me
 export interface WildzContinuityTransaction {
   /** Process-local identity of the exact motion record just read or written. */
   ownerSnapshot?(scope:string):object|undefined;
+  /** Private worker read. Only immutable physical rows may survive into a save. */
+  ownerForOpening?(scope:string):Promise<ReturnType<typeof import("./wildz-owner-pages").openingTransfer>>;
   ownerForSave?(scope:string):Promise<unknown>;
   get<T>(store: WildzStoreName, key: IDBValidKey): Promise<T | null>;
   getAll<T>(store: WildzStoreName): Promise<T[]>;

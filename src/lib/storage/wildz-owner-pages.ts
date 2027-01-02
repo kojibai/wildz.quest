@@ -1,3 +1,4 @@
+import type { OpenedSaveSource } from "../performance/wildz-durable-save-projection";
 import { shareCreationBodies } from "./wildz-creation-bodies";
 import { parsePinnedProofPage } from "../../features/play/immutable-proof-data";
 
@@ -147,5 +148,40 @@ export function receiveOwnerPages(onCards: (cards: unknown[]) => void) {
       }
     }
     seen[kind] += rows.length;
+  };
+}
+
+
+// The worker posts structured clones. Neither a caller nor a worker message
+// can supply the source retained for writing. Release non-save columns as
+// soon as the last page leaves and only pin rows if a save actually arrives.
+export function openingTransfer(value:unknown,retain:(state:Fields)=>void){
+  let pages:ReturnType<typeof ownerPages>|undefined=ownerPages(value);
+  let next=pages.next();
+  let source:OpenedSaveSource|undefined;
+  if(record(value)&&record(value.playState)&&!next.done&&next.value.kind==="start"){
+    const {inventory,actionHistory,quarantinedInventory}=value.playState;
+    const {ownedWorldAdditions}=next.value.value.playState as Fields;
+    source={keyId:value.keyId as string,actorId:value.actorId as string,version:crypto.randomUUID(),
+      playState:{inventory,actionHistory,quarantinedInventory,ownedWorldAdditions} as OpenedSaveSource["playState"]};
+  }
+  return {
+    send(){
+      if(!pages||next.done)throw Error("wildz_owner_read_finished");
+      if(next.value.kind==="end"&&source){
+        pages=undefined;
+        self.postMessage({kind:"end",version:source.version});
+        return true;
+      }
+      self.postMessage(next.value);
+      next=pages.next();
+      return false;
+    },
+    take(){
+      const held=source;
+      source=undefined;
+      if(held)retain(held.playState);
+      return held;
+    }
   };
 }

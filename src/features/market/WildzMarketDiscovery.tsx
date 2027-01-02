@@ -208,35 +208,15 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  // First-screen image/value preparation gets the available work budget first.
  // Catalogue hashing starts only after that page is ready, then yields in batches.
  useEffect(()=>{
-  if(!active||preparing||rarityMetadata.complete)return;
+  if(!active||!indexing||preparing||rarityMetadata.complete)return;
   const controller=new AbortController();
   void rarityIndex.scan(latestCollection.current,controller.signal).then(snapshot=>{if(!controller.signal.aborted)setIndexedMetadata({identity:collectionIdentity,revision:preparationRevision,snapshot});}).catch(()=>{/* cancellation leaves the catalogue pending until its next active scan */});
   return()=>controller.abort();
- },[active,preparing,collectionIdentity,rarityIndex,preparationRevision,rarityMetadata.complete]);
+ },[active,indexing,preparing,collectionIdentity,rarityIndex,preparationRevision,rarityMetadata.complete]);
  const readyCard=useCallback((card:WildzMarketOwnedCard|undefined)=>card?galleryCards.get(wildzMarketCardKey(card))?.card:undefined,[galleryCards]);
- // Finish compact fronts for the whole catalogue in the background. A fast
- // jump must not be restricted to twelve rows, nor evict earlier painted art.
- // Scroll observers reprioritize the foreground reader. Keep the small
- // background queue alive through reversals, releasing it on catalogue change.
- const aheadIdentity=preparationRevision+':'+browseIdentity;
- const latestAheadCards=useRef(pageEntries);latestAheadCards.current=pageEntries;
- useEffect(()=>{
-  if(!active||indexing||!latestAheadCards.current.length)return;
-  const all=latestAheadCards.current.flatMap(entry=>entry.card?[entry.card]:[]);
-  const controller=new AbortController(),cached=preparer.peekGallery(all),pending=all.filter(card=>!cached.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
-  if(!pending.length)return;
-  let frame=0;
-  const schedulePaint=()=>{
-   if(!frame&&!controller.signal.aborted)frame=requestAnimationFrame(()=>{frame=0;repaint();});
-  };
-  void preparer.prepareGallery(pending,controller.signal,schedulePaint).then(()=>{
-   if(controller.signal.aborted)return;
-   const succeeded=preparer.peekGallery(pending);
-   for(const card of pending){const key=wildzMarketCardKey(card);if(!succeeded.has(key))attempted.add(key);}
-   schedulePaint();
-  }).catch(()=>{/* a cancelled lookahead resumes from the exact cache next time */});
-  return()=>{controller.abort();if(frame)cancelAnimationFrame(frame);};
- },[active,indexing,aheadIdentity,preparer,attempted,repaint]);
+ // Only approaching rows request full proofs and prices. The observers
+ // cover fast jumps anywhere in the catalogue. Already decoded fronts
+ // survive reverse scrolling. A catalogue search can still index every row.
  useEffect(()=>{
   if(!active||!onReadValue)return;
   let reading=false,cancelled=false;
