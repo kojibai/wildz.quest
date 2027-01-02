@@ -781,6 +781,8 @@ test('durable walking saves transfer held building histories once, return no dup
   const cold = await loadWildzRestoredOwnerState({database,session});
   assert.deepEqual(cold?.playState.ownedWorldAdditions.creations,owned.creations);
   assert.deepEqual(cold?.playState.ownedWorldAdditions.creationEvents,owned.creationEvents);
+  const opening = await loadWildzRestoredOwnerState({database,session,openingRead: (_, read) => read()});
+  assert.deepEqual(opening?.playState.ownedWorldAdditions, cold?.playState.ownedWorldAdditions);
 });
 
 test('cold construction hashes preserve the exact receipt and cannot admit changed crews, events or owners', async () => {

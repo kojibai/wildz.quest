@@ -14,7 +14,8 @@ import {projectWildsClearanceHistory} from './wilds-building-clearance';
 import {resolveCreationMovement,resolveCreationFlight,creationFloorSupportAt,creationPositionIsClear,prepareCreationNavigation,type CreationNavigation} from './creation/navigation';
 import {createPlayerBreaths,restorePlayerBreaths,isPlayerBreaths,advancePlayerBreaths,recordPlayerExertion,playerBreathEnergy,recoverPlayerBreaths} from "./player-breath-energy";
 import { canSleepInCreationBed, type CreationBedSource } from './creation/bed';
-import { compileWorldCreationSource, projectWildsCreationPersistence, type WildsCreationSourceRecord } from './creation/world-source';
+import { yieldOpeningPaint } from "./schedule-after-paint";
+import { compileWorldCreationSource, creationPersistenceSteps, type WildsCreationSourceRecord } from './creation/world-source';
 import { projectCreationPhysical } from './creation/projection';
 import { initialWildsWorldProjection } from './wilds-world-state';
 import { composeWildsConstructionTerrain, projectOpeningConstructionTerrain, wildsConstructionTerrainPadsInBounds } from './wilds-construction-terrain';
@@ -791,7 +792,30 @@ function sameOwnedWorldActor(left: string, right: string) {
 // Exact field order, custody, additional namespaces and owner all matter.
 type ProjectedWorld={owner:string;input:object;source:object;result:WildsOwnedWorldAdditions};
 let lastProjectedWorld:WeakRef<ProjectedWorld>|undefined;
+/** Cold IDB clone only. Pin before yielding, then reuse the usual exact
+ * input snapshot on the synchronous player read. No untrusted key is used. */
+export async function prepareOpeningWorldAdditions(world:WildsOwnedWorldAdditions, owner:string) {
+  if (!world.creations || !Object.keys(world.creations).length || typeof WeakRef === "undefined") return;
+  retainReceivedWildsWorldProofs(world);
+  if (!pinPlainProofData(world)) return;
+  const steps = ownedWorldSteps(world,owner);
+  let start = performance.now();
+  for (let step = steps.next(); !step.done; step = steps.next()) {
+    if (performance.now() - start >= 8) {
+      await yieldOpeningPaint();
+      start = performance.now();
+    }
+  }
+}
+
 function normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):WildsOwnedWorldAdditions {
+  const steps = ownedWorldSteps(value, ownerReceizId);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+function* ownedWorldSteps(value:unknown, ownerReceizId?:string):Generator<void, WildsOwnedWorldAdditions> {
   const held=lastProjectedWorld?.deref();
   // Never substitute another worker's independently cloned source. The
   // first exact immutable row is only a lookup hint for the full comparison.
@@ -799,7 +823,7 @@ function normalizeOwnedWorldAdditions(value:unknown, ownerReceizId?:string):Wild
   const source=world && (Object.values(world.creations??{})[0] ?? Object.values(world.materialLots??{})[0]);
   if (held && held.source===source && held.owner===ownerReceizId && exactHeldRow(held.input,value))
     return copyWorldIndexes(held.result);
-  const result=projectOwnedWorld(value,ownerReceizId);
+  const result=yield* projectOwnedWorld(value,ownerReceizId);
   if (source && isDeeplyFrozenPlainProofData(source) && ownerReceizId && value && typeof value==="object" && typeof WeakRef!=="undefined") {
     // Do not pin arbitrary caller data or modify an unrecognized world.
     if (pinPlainProofData(value)) {
@@ -816,7 +840,7 @@ function copyWorldIndexes(world:WildsOwnedWorldAdditions):WildsOwnedWorldAdditio
     Array.isArray(rows) ? rows.slice() : rows && typeof rows==="object" ? {...rows} : rows])) as WildsOwnedWorldAdditions;
 }
 
-function projectOwnedWorld(value: unknown, ownerReceizId?: string): WildsOwnedWorldAdditions {
+function* projectOwnedWorld(value: unknown, ownerReceizId?: string): Generator<void, WildsOwnedWorldAdditions> {
   const input = value && typeof value === "object" && !Array.isArray(value)
     ? value as Partial<WildsOwnedWorldAdditions>
     : {};
@@ -851,7 +875,7 @@ function projectOwnedWorld(value: unknown, ownerReceizId?: string): WildsOwnedWo
     .sort(([left], [right]) => left.localeCompare(right)));
   const construction = projectWildsConstructionPersistence(input, ownerReceizId);
   const consumedMaterialLots = materialState(input.consumedMaterialLots);
-  const creation = projectWildsCreationPersistence({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
+  const creation = yield* creationPersistenceSteps({ ...input, materialLots, consumedMaterialLots }, ownerReceizId);
   return {
     ...projectWildsResourcePackagePersistence(input, ownerReceizId),
     ...projectWildsClearanceHistory(input),

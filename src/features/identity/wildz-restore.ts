@@ -18,6 +18,7 @@ import {
   createOwnerBoundInitialPlayState,
   initialPlayState,
   normalizeWildsRuntimePlayState,
+  prepareOpeningWorldAdditions,
   type PlayState
 } from "../play/game-state";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "./wildz-genesis";
@@ -486,6 +487,11 @@ export async function loadWildzRestoredOwnerState(input: {
       // On large cold starts, leave a frame between authenticating the
       // ordered inventory and rebuilding every condition and growth row.
       if (input.openingRead && inventory.length >= 2048) await yieldOpeningPaint();
+      if (input.openingRead && record.playState.ownedWorldAdditions?.creations) {
+        try {
+          await prepareOpeningWorldAdditions(record.playState.ownedWorldAdditions, input.session.actorId);
+        } catch { /* Normalization below handles unsupported legacy rows. */ }
+      }
       const stored = storedOwnerState({ ...record, playState: { ...record.playState, inventory } }, input.session);
       if (!stored) return null;
       if (!carried) await retainWildzCarriedCards(input.database, input.session, stored.playState).catch(() => undefined);

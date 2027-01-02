@@ -83,7 +83,8 @@ export function parsePinnedProofPage(serialized: string[]): unknown[] {
     }
     Object.freeze(node);
   }
-  // Index the roots only. Every descendant is already frozen.
+  // Only the card and its carried history need root lookups. Both are
+  // frozen by the same walk. No descendants can come from a prototype.
   if (!Array.isArray(serialized)) throw Error("wildz_owner_card_text_invalid");
   return serialized.map(text => {
     if (typeof text !== "string") throw Error("wildz_owner_card_text_invalid");
@@ -91,6 +92,11 @@ export function parsePinnedProofPage(serialized: string[]): unknown[] {
     if (card && typeof card === "object") {
       pin(card);
       immutablePlainObjects.add(card);
+      const manifest = Object.getOwnPropertyDescriptor(card, "manifest")?.value;
+      if (manifest && typeof manifest === "object") {
+        const history = Object.getOwnPropertyDescriptor(manifest, "history")?.value;
+        if (history && typeof history === "object") immutablePlainObjects.add(history);
+      }
       openingText.set(card, text);
     }
     return card;

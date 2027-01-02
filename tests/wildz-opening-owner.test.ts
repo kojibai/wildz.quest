@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parsePinnedProofPage, takeOpeningCardText } from "../src/features/play/immutable-proof-data";
+import { isDeeplyFrozenPlainProofData, parsePinnedProofPage, takeOpeningCardText } from "../src/features/play/immutable-proof-data";
 import { ownerPages, receiveOwnerPages, takeOpeningTable } from "../src/lib/storage/wildz-owner-pages";
 import { readOpeningOwner } from "../src/lib/storage/wildz-opening-owner";
 import { prepareOpeningCards } from "../src/features/identity/wildz-inventory-memory";
@@ -231,4 +231,19 @@ test("owner transport shares only byte-equivalent creation records and preserves
       Object.is(body.at,0) && JSON.stringify(original) === JSON.stringify(body));
     assert.notEqual(world.creations.hut, world.creationEvents.hut.payload.record);
   }
+});
+
+test("the cold history checkpoint never walks a second copy of a pinned event tree", t => {
+  const [card] = parsePinnedProofPage([JSON.stringify({
+    manifest: { history: { events: Array.from({length: 150}, (_, step) => ({step})) } }
+  })]) as {manifest:{history:{events:{step:number}[]}}}[];
+  const history = card!.manifest.history;
+  assert.ok(Object.isFrozen(history.events[149]));
+  const spy = t.mock.method(Reflect, "ownKeys");
+  const frozen = isDeeplyFrozenPlainProofData(history);
+  const walks = spy.mock.callCount();
+  spy.mock.restore();
+  assert.equal(frozen, true);
+  assert.equal(walks, 0);
+  assert.equal(isDeeplyFrozenPlainProofData(structuredClone(history)), false);
 });

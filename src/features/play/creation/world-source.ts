@@ -1,5 +1,5 @@
 import { exactHeldRow } from "../wilds-held-archive";
-import { yieldWildzForeground } from "../../../lib/performance/wildz-foreground-yield";
+import { yieldOpeningPaint } from "../schedule-after-paint";
 import { freezePlainProof, isRetainedWorldProof, isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
 import type {WorldPoint} from "../wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./frame";
@@ -133,24 +133,40 @@ function creationPayloadDigest(event: WildsWorldEvent) {
 /** Private IndexedDB rows only. Keep a single command or receipt in flight.
  * Mutable, malformed and older records retain the synchronous verifier. */
 export async function prepareOpeningCreations(input: CreationPersistenceInput, ownerId: string) {
+  let start = performance.now();
   for (const [id, source] of Object.entries(input.creations ?? {})) {
     try {
-      freezePlainProof(source);
-      if (!isRetainedWorldProof(source) || source.instance.instanceId !== id ||
-          (source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId))) continue;
+      // Current construction events may contain this same exact row.
+      // Pin the enclosing event first to walk any shared crew only once.
       const event = input.creationEvents?.[source.actions?.[0]?.priorEventId ?? id];
       if (!event) continue;
       freezePlainProof(event);
+      freezePlainProof(source);
+      if (!isRetainedWorldProof(source) || source.instance.instanceId !== id ||
+          (source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId))) continue;
       await prepareConstructionCommandDigest(source.command);
       await prepareWorldEventReceipt(event);
     } catch { /* Ordinary projection owns rejection and legacy recovery. */ }
-    await yieldWildzForeground();
+    if (performance.now() - start >= 8) {
+      await yieldOpeningPaint();
+      start = performance.now();
+    }
   }
 }
 
 export function projectWildsCreationPersistence(input: CreationPersistenceInput, ownerId?: string): WildsCreationPersistence {
+  const steps = creationPersistenceSteps(input, ownerId);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// Both readers consume this one projection. Only the private opening reader
+// pauses between rows. Partial projections never escape the generator.
+export function* creationPersistenceSteps(input: CreationPersistenceInput, ownerId?: string): Generator<void, WildsCreationPersistence> {
   const creations: WildsCreationPersistence['creations'] = {}, creationEvents: WildsCreationPersistence['creationEvents'] = {}, constructionCommandReceipts: WildsCreationPersistence['constructionCommandReceipts'] = {};
   for (const [id, source] of Object.entries(input.creations ?? {})) {
+    yield;
     try {
       if (source.instance.instanceId !== id || ownerId && source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId)) continue;
       validateWorldCreationSource(source);
