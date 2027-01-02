@@ -421,7 +421,7 @@ async function main() {
   assert.ok(!(visitor && noHead));
   assert.ok(Number.isSafeInteger(+count) && +count > 0);
   mkdirSync(directory, { recursive: true });
-  const browser = await chromium.launch({ channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-precise-memory-info"] });
+  const browser = await chromium.launch({ channel: "chrome", args: ["--mute-audio", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-precise-memory-info"] });
   const builds = [{ label, origin: "http://127.0.0.1:3271", results: [] }];
   if (options.includes("--three")) builds.push({ label: label + "-prior", origin: "http://127.0.0.1:3273", results: [] });
   if (builds.length > 1 || options.includes("--compare")) builds.unshift({ label: label + "-base", origin: "http://127.0.0.1:3272", results: [] });
@@ -460,6 +460,8 @@ async function main() {
           });
           await context.route("**/*", route => {
             const url = new URL(route.request().url());
+            // WebKit routes local verifier workers through this handler, too.
+            if (url.protocol === "blob:" && url.origin === origin) return route.continue();
             // Leave recovery unanswered for the life of this disposable page.
             // The real joystick, player position and redraw must still progress.
             if (noHead && url.pathname === "/api/kai/head") return;

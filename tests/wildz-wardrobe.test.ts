@@ -1296,6 +1296,47 @@ test("nearby published original outfits and portrait changes invalidate the visu
   assert.equal(fieldLookHint({portrait}),fieldLookHint({portrait:JSON.parse(JSON.stringify(portrait))}));
 });
 
+test("restored Studio receipts reuse only the exact device-admitted original on cold Ledger open",async()=>{
+  const {artifacts,encode}=await fixture();
+  const purchased=await encode(await styleDocument(first,{
+    state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(first).cents,
+    purchaseId:"market:purchase:"+first.id,transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"b".repeat(64),amountPhiMicro:"3385"
+  }),first.id);
+  const db=createMemoryWildzContinuityDatabase();
+  const writer=wardrobeStore(db,artifacts);
+  const saved={keyId:alice.identityRef,characterDigest:alice.digest,originals:[purchased]};
+  await db.transaction(["meta"],"readwrite",await writer.prepareAppearance(scope,aliceHandle,saved));
+  let opens=0;
+  const read=(owner=aliceHandle)=>wardrobeStore(db,{async verifyAndOpen(file){
+    opens++;return artifacts.verifyAndOpen(file);
+  }}).readStylePurchases(alice.identityRef,owner);
+  const orders=await read();
+  assert.equal(orders.length,1);
+  assert.equal(orders[0].pieces[0].id,first.id);
+  assert.deepEqual(await read(),orders);
+  assert.equal(opens,0,"cold Ledger replayed an admitted receipt");
+  assert.deepEqual(await read(bobHandle),[]);
+  assert.equal(opens,1,"a different account must not reuse this checkpoint");
+  const address="wildz:styles:original:"+purchased.artifactSha256;
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...purchased,exactBytesB64u:"bad"},address));
+  assert.deepEqual(await read(),[]);
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",purchased,address));
+  const [key,head]=db.dump().meta.find(([k])=>String(k).includes(":studio-receipt:"))!;
+  const memory=head as {coordinates:string[]};
+  memory.coordinates[0]="forged";
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",memory,key));
+  const before=opens;
+  assert.deepEqual(await read(),orders);
+  assert.equal(opens,before+1,"a mutated checkpoint must take the SDK path");
+  assert.deepEqual(await read(),orders);
+  assert.equal(opens,before+1,"the repaired checkpoint must survive cold reopen");
+  await db.transaction(["meta"],"readwrite",tx=>tx.delete("meta",key));
+  assert.deepEqual(await read(),orders);
+  assert.deepEqual(await read(),orders);
+  assert.equal(opens,before+2,"an older installation learns each missing receipt once");
+});
+
 test("private appearance reopens offline with exact originals, fit and photo, without rolling back a transfer",async()=>{
   const {artifacts,encode,purchased,sold}=await fixture();
   const {studioDigest,PHOTO_FACE_CENTS}=await import("../src/features/wardrobe/primary");

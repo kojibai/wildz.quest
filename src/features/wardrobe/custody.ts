@@ -1,13 +1,14 @@
 import { allHeads, findHeads, indexStyles, previewHeads, receiptHeads, shelfWindow, type Heads, type ShelfQuery, type VerifiedStyle } from "./wardrobe-index";
 import { sameProofContents } from "../play/same-proof-contents";
 import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
-import { createReceizClient } from "@receiz/sdk";
+import { prepareStudioReceiptMemories, studioReceiptReader, wildzInventoryMemoryKey } from "../identity/wildz-inventory-memory";
+import { createReceizClient, serializeReceizCompositeCanonical, sha256ReceizBytes } from "@receiz/sdk";
 import { avatarKey, portraitKey, type WildzSavedAppearance } from "./appearance";
 import { safeAvatarImageUrl, canonicalWildzHandle, type PublicWildzProfile } from "../profile/public-profile";
 import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
 import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
-import { selectedIds, styleSlots, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+import { piece, selectedIds, styleSlots, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 import { isFaceFit } from "./face-fit";
 import { openPhotoPass, passKey } from "./photo-pass";
 
@@ -131,6 +132,63 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return task;
   }
 
+  // The same device memory as carried inventory. Each address holds one
+  // verified edition. Its recipe can project a Ledger row only, never title.
+  const receiptKind="studio-receipt";
+  const receiptKey=(keyId:string,actorId:string,sha:string)=>
+    wildzInventoryMemoryKey({keyId,actorId},receiptKind)+":"+sha;
+  const receiptDigest=(original:unknown)=>sha256ReceizBytes(serializeReceizCompositeCanonical(original));
+  async function receiptCoordinates(actorId:string,{item,original,purchase,acceptedKai,derived}:VerifiedStyle){
+    if(purchase?.buyer!==actorId || derived.appendCount)return;
+    const digest=await receiptDigest(original);
+    return [item.id,original.artifactSha256,digest,JSON.stringify([item.origin,item.category,item.pattern,acceptedKai,purchase])];
+  }
+
+  async function prepareReceipts(keyId:string,actorId:string,sources:readonly VerifiedStyle[],createKey=true) {
+    const entries:string[][]=[];
+    for(const source of sources){
+      const row=await receiptCoordinates(actorId,source).catch(()=>undefined);
+      if(row)entries.push(row);
+    }
+    return prepareReceiptWrites(keyId,actorId,entries,createKey);
+  }
+
+  async function prepareReceiptWrites(keyId:string,actorId:string,entries:string[][],createKey=true) {
+    // Paid delivery must remain a single write, even on a device without a key.
+    const memories=await prepareStudioReceiptMemories(database,{keyId,actorId},entries,createKey).catch(()=>[]);
+    return async (tx:WildzContinuityTransaction,committed?:readonly VerifiedStyle[])=>{
+      const allowed=committed && new Set(committed.map(source=>source.original.artifactSha256));
+      await Promise.all(memories.map(memory=>{
+        const sha=memory.coordinates[1]!;
+        if(!allowed || allowed.has(sha))return tx.put("meta",memory,receiptKey(keyId,actorId,sha));
+      }));
+    };
+  }
+
+  async function receiptSource(actorId:string,id:string,sha:string,original:unknown,checkpoint:unknown,
+    read:Awaited<ReturnType<typeof studioReceiptReader>>,learn:string[][] | undefined,signal?:AbortSignal) {
+    const held=displayed.get(sha);
+    if(held?.item.id===id && sameProofContents(original,held.original))return held;
+    const memory=await read(checkpoint);
+    signal?.throwIfAborted();
+    if(memory && original && memory.coordinates[0]===id && memory.coordinates[1]===sha){
+      try {
+        if(memory.coordinates[2]===await receiptDigest(original)){
+          const [origin,category,pattern,acceptedKai,purchase]=JSON.parse(memory.coordinates[3]!) as
+            [string,Piece["category"],number,string,StudioSettlement];
+          const item=piece(origin,category,pattern);
+          if(item.id===id && purchase.buyer===actorId)return {item,purchase,acceptedKai,derived:{appendCount:0}};
+        }
+      } catch { /* The ordinary SDK reader handles any unrecognized carrier. */ }
+    }
+    const source=await displayHead(id,sha,original);
+    if(learn){
+      const row=await receiptCoordinates(actorId,source).catch(()=>undefined);
+      if(row)learn.push(row);
+    }
+    return source;
+  }
+
   // Rebuild receipts from the same held originals used by Owned. A five-piece
   // order carries one settlement five times. Never sum those copies.
   async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal,preview=false,minimumUPulse=0) {
@@ -138,13 +196,18 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const key=headsKey(keyId);
     const heads=Object.entries(await database.transaction(["meta"],"readonly",tx=>
       preview ? previewHeads(tx,key,handle,minimumUPulse) : allHeads(tx,key)));
+    if(!heads.length)return [];
+    const read=await studioReceiptReader(database,{keyId,actorId:handle});
+    const learn:string[][] | undefined=preview ? undefined : [];
     const orders=new Map<string,StylePurchase>();
     for(let i=0;i<heads.length&&!signal?.aborted;i+=4){
       const batch=heads.slice(i,i+4);
       const originals=await database.transaction(["meta"],"readonly",tx=>
-        Promise.all(batch.map(([,sha])=>tx.get("meta",sourceKey(sha)))));
+        Promise.all(batch.map(([,sha])=>Promise.all([tx.get("meta",sourceKey(sha)),
+          displayed.has(sha) ? undefined : tx.get("meta",receiptKey(keyId,handle,sha))]))));
       if(signal?.aborted)return [];
-      const sources=await Promise.allSettled(batch.map(([id,sha],index)=>displayHead(id,sha,originals[index])));
+      const sources=await Promise.allSettled(batch.map(([id,sha],index)=>
+        receiptSource(handle,id,sha,originals[index][0],originals[index][1],read,learn,signal)));
       if(signal?.aborted)return [];
       for(const result of sources){
         if(result.status!=="fulfilled")continue;
@@ -159,6 +222,12 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         order.pieces.push({id:item.id,name:item.name,category:item.category});
         orders.set(purchase.transferId,order);
       }
+    }
+    // Earlier installations have originals but no receipt checkpoints.
+    // Upgrade only verified misses, once, on the full Ledger read.
+    if(learn?.length && !signal?.aborted){
+      const write=await prepareReceiptWrites(keyId,handle,learn);
+      if(!signal?.aborted)await database.transaction(["meta"],"readwrite",tx=>write(tx)).catch(()=>{});
     }
     return Array.from(orders.values());
   }
@@ -218,6 +287,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     // A transferred or unavailable old piece cannot block retaining a purchase.
     const look=selection && resolveLook(selection,[...opened.map(source=>source.item),...(previous?.pieces??[])]);
     equip?.checkCurrent();
+    const writeReceipts=await prepareReceipts(scope.split("/")[0],owner,opened,false);
+    equip?.checkCurrent();
     const equipped=await database.transaction(["meta"],"readwrite",async tx=>{
       const pending="wildz:studio:order:"+scope;
       const [stored,saved]=await Promise.all([findHeads(tx,key,[...order.editions,...Object.keys(previous?.heads??{})]),tx.get<{purchaseId:string}>("meta",pending)]);
@@ -234,6 +305,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         return tx.put("meta",original,sourceKey(original.artifactSha256));
       });
       if(!held)writes.push(indexStyles(tx,key,opened));
+      writes.push(writeReceipts(tx,opened));
       if(complete)writes.push(tx.put("meta",selection,lookKey(scope)));
       if(saved?.purchaseId===order.purchaseId)writes.push(tx.delete("meta",pending));
       await Promise.all(writes);
@@ -307,6 +379,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         group.reduce((total,s)=>total+craftsmanship(s.item).cents,0)===first.totalCents;
     });
     if(!complete.length && !pass)return false;
+    const writeReceipts=await prepareReceipts(keyId,owner,complete.flat().filter(s=>!local.has(s.item.id)));
+    signal.throwIfAborted();
     const restored=await database.transaction(["meta"],"readwrite",async tx=>{
       const key=headsKey(keyId);
       const heads=await findHeads(tx,key,complete.flat().map(s=>s.item.id));
@@ -324,6 +398,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         }
       }
       await indexStyles(tx,key,added);
+      await writeReceipts(tx,added);
       if(pass && !await tx.get("meta",passKey(keyId))){
         await tx.put("meta",pass,passKey(keyId));
         changed=true;
@@ -461,6 +536,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         accepted.set(item.id,{item,original,derived,purchase,acceptedKai:source.acceptedKai});
       }
     }
+    const editions=[...accepted.values()];
+    const writeReceipts=await prepareReceipts(keyId,handle,editions);
     // No SDK work inside the owner's atomic activation transaction.
     return async (tx:WildzContinuityTransaction, advance=false)=>{
       const heads=await findHeads(tx,headsKey(keyId),[...accepted.keys()]);
@@ -469,7 +546,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         await tx.put("meta",original,sourceKey(original.artifactSha256));
         heads[id]=original.artifactSha256;
       }
-      await indexStyles(tx,headsKey(keyId),[...accepted.values()]);
+      await indexStyles(tx,headsKey(keyId),editions);
+      await writeReceipts(tx,editions);
       if(pass && !await tx.get("meta",passKey(keyId)))await tx.put("meta",pass,passKey(keyId));
       await applyPreferences(tx,scope,saved,advance);
     };

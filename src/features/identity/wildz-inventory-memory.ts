@@ -255,13 +255,9 @@ export async function restoreWildzCarriedCards(database: WildzContinuityDatabase
   return complete;
 }
 
-async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
-  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }) {
-  const carried = options?.kind === carriedKind;
-  if (!Array.isArray(inventory) || !inventory.every(carried ? hasVerifiedWildsCard : isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
-  const captured = Object.freeze([...inventory]);
+async function memoryKey(database: WildzContinuityDatabase, create: boolean) {
   let key = await database.read<unknown>("wrappingKeys", KEY);
-  if (key === null) {
+  if (key === null && create) {
     const generated = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign", "verify"]);
     key = await database.transaction(["wrappingKeys"], "readwrite", async tx => {
       const current = await tx.get<unknown>("wrappingKeys", KEY);
@@ -271,6 +267,34 @@ async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
     });
   }
   if (!isKey(key)) throw Error("wildz_inventory_memory_key_invalid");
+  return key;
+}
+
+// Studio has no inventory admission to issue. Bind each display recipe to
+// its own exact original using the existing device key and head encoding.
+// An order shares one key read, even when it contains many editions.
+export async function prepareStudioReceiptMemories(database: WildzContinuityDatabase, owner: Owner,
+  entries: readonly (readonly string[])[], createKey: boolean) {
+  if (!entries.length) return [];
+  const key = await memoryKey(database, createKey);
+  const digest = await inventoryDigest([]);
+  return Promise.all(entries.map(coordinates => signMemory(key, {
+    schema: SCHEMA, verifier: VERIFIER, kind: "studio-receipt", coordinates,
+    keyId: owner.keyId, actorId: owner.actorId, digest
+  })));
+}
+
+async function signMemory<T extends Omit<Memory, "signature">>(key: CryptoKey, basis: T) {
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));
+  return { ...basis, signature };
+}
+
+async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
+  inventory: readonly PortableCardAsset[], options?: { kind: "crew-custody" | "crew-transfer"; coordinates: readonly string[] } | { kind: typeof carriedKind }) {
+  const carried = options?.kind === carriedKind;
+  if (!Array.isArray(inventory) || !inventory.every(carried ? hasVerifiedWildsCard : isAdmittedWildsCard)) throw Error("wildz_inventory_memory_unadmitted");
+  const captured = Object.freeze([...inventory]);
+  const key = await memoryKey(database, true);
   const coordinates: string[] = [];
   const checkpoint = carried ? { coordinates } : options ?? historyCheckpoint(captured);
   // Only an exact, independently verified frozen chain may be remembered.
@@ -282,10 +306,10 @@ async function prepareMemory(database: WildzContinuityDatabase, owner: Owner,
   const contentDigest = await inventoryDigest(captured, false, carried ? coordinates : undefined);
   const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));
+  const signed = await signMemory(key, basis);
   // The order is only a lookup hint for assembling a complete predecessor
   // after an insertion. It cannot authenticate a card or modify the v1 head.
-  return { ...basis, signature, ...(options ? {} : { order: captured.map(card => card.id) }) };
+  return { ...signed, ...(options ? {} : { order: captured.map(card => card.id) }) };
 }
 
 export async function readWildzInventoryMemoryHead(database: WildzContinuityDatabase, owner: Owner, kind = "inventory",
@@ -293,6 +317,17 @@ export async function readWildzInventoryMemoryHead(database: WildzContinuityData
   try {
     const [source, key] = await database.transaction(["meta", "wrappingKeys"], "readonly", tx =>
       Promise.all([tx.get<Memory>("meta", storageKey), tx.get<unknown>("wrappingKeys", KEY)]));
+    return authenticateHead(source, key, owner, kind);
+  } catch { return null; }
+}
+
+export async function studioReceiptReader(database: WildzContinuityDatabase, owner: Owner) {
+  const key = await database.read<unknown>("wrappingKeys", KEY).catch(() => null);
+  return (source: unknown) => authenticateHead(source as Memory | null, key, owner, "studio-receipt");
+}
+
+async function authenticateHead(source: Memory | null, key: unknown, owner: Owner, kind: string) {
+  try {
     if (!source || source.schema !== SCHEMA || source.verifier !== VERIFIER || source.kind !== kind || source.keyId !== owner.keyId
       || source.actorId !== owner.actorId || !/^[a-f0-9]{64}$/.test(source.digest) || !Array.isArray(source.coordinates)
       || source.coordinates.some(value => typeof value !== "string" || value.length > MAX_COORDINATE_CHARS)
