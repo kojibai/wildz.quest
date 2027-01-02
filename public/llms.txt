@@ -1,15 +1,22 @@
 # Wildz
 
-> Wildz is an open-source 3D creature adventure for mobile and desktop browsers. Wildz 14.0.0, Worldmakers, combines AI companions, an unbounded shared world, field combat, local generative building, portable saves and private journals.
+> Wildz is an open-source 3D creature adventure for mobile and desktop browsers. Wildz 15.0.0, In Motion, connects analog movement, companion exploration, linked dream challenges and portable history.
 
 ## Play and learn
 
 - [Play Wildz](https://wildz.quest/)
 - [Explorer’s guide](https://wildz.quest/guide)
+- [In Motion release guide](https://wildz.quest/guide/wildz-15)
 - [Worldmakers interactive release](https://wildz.quest/guide/wildz-14)
 - [World law](https://wildz.quest/laws)
 
 ## Release data
+
+- [Wildz 15 manifest](https://wildz.quest/releases/v15/release.json)
+- [Release notes](https://github.com/kojibai/wildz.quest/blob/main/docs/release/v15.0.0.md)
+- [Performance evidence and limitations](https://github.com/kojibai/wildz.quest/blob/main/docs/release/v15.0.0-qualification.md)
+
+## Wildz 14 archive
 
 - [Release manifest](https://wildz.quest/releases/v14/release.json) includes version, measurements, test scopes, documentation and download checksums.
 - [Design study](https://wildz.quest/releases/v14/study.json) contains the six compiler samples, units, component data and flat contacts.

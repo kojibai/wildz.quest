@@ -1,0 +1,29 @@
+{
+  "name": "Wildz",
+  "version": "15.0.0",
+  "title": "In Motion",
+  "previousVersion": "14.0.0",
+  "guide": "/guide/wildz-15",
+  "development": {
+    "base": "v14.0.0",
+    "through": "72a6d28a",
+    "commits": 73,
+    "gameplayBaseline": "f7914bb4"
+  },
+  "repository": "https://github.com/kojibai/wildz.quest",
+  "documents": {
+    "notes": "docs/release/v15.0.0.md",
+    "ledger": "docs/release/v15.0.0-ledger.md",
+    "qualification": "docs/release/v15.0.0-qualification.md"
+  },
+  "offlineReplay": {
+    "scope": "One local import and cold reopen. Counts measure text submitted to UTF-8 encoders, not elapsed time or memory.",
+    "beforeCommit": "031b15a8",
+    "afterCommit": "f7914bb4",
+    "beforeUtf16Units": 3818476682,
+    "afterUtf16Units": 510622032,
+    "consumedUtf16UnitsPerRun": 510622032,
+    "unchangedProofReplaysOnReopen": 0,
+    "recoveredStateDigestsMatched": true
+  }
+}

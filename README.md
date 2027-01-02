@@ -1,16 +1,16 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="public/brand/wildz-wordmark.svg"><img src="public/brand/wildz-mark.svg" alt="Wildz" height="50"></picture>
 
-**Wildz 14 · Worldmakers**
+**Wildz 15 · In Motion**
 
-**A world with no last region. A front door you can measure. All in a browser.**
+**From a careful step to an 18 mph sprint, all under one thumb.**
 
-Find a creature that remembers you. Dive together, fight in the open, fly over the falls. Pick a spot and tell your crew what home looks like. Wildz turns one sentence into a stone cabin with a covered porch, a working doorway and two planters. Take the drawings with you.
+Walk through the mouth of a cave with your companion. Follow the shifting light back outside. Take a seat at a card table, then fall asleep and carry a pattern of runes from one dream into the next.
 
-[**Play free**](https://wildz.quest/) · [**Watch Why Here?** · 81 s](https://wildz.quest/guide/wildz-14#trailer) · [**Try the Builder**](https://wildz.quest/guide/wildz-14#lab) · [**PDF press kit**](public/releases/v14/Wildz-14-Press-Kit.pdf)
+[**Play Wildz**](https://wildz.quest/) · [Explore In Motion](https://wildz.quest/guide/wildz-15) · [Read the release notes](docs/release/v15.0.0.md)
 
-[![Wildz 14 Worldmakers. An unbounded world inside a browser.](public/social/wildz-14.jpg)](https://wildz.quest/guide/wildz-14)
+[![An explorer greets a companion in the light above a forest waterfall.](public/social/wildz-living-creatures-discover.webp)](https://wildz.quest/guide/wildz-15)
 
-[Launch materials & film](public/releases/v14/README.md) · [Full release](docs/release/v14.0.0.md) · [Engineering](docs/release/v14.0.0-qualification.md) · [Machine-readable facts](public/releases/v14/release.json) · [Explorer’s guide](https://wildz.quest/guide) · [History](CHANGELOG.md)
+[73 development commits](docs/release/v15.0.0-ledger.md) · [Engineering and test scope](docs/release/v15.0.0-qualification.md) · [Release manifest](public/releases/v15/release.json) · [Wildz 14 film and design lab](https://wildz.quest/guide/wildz-14)
 
 Wildz is an open-source 3D creature collecting game for mobile and desktop browsers. Its AI companions draw on inherited traits, local conditions and shared memories. You can speak on the move, open a face-to-face call or type. Build with your crew, care for roaming creatures and trade verified cards. The game extends the [Receiz Commerce Kit](https://github.com/kojibai/Receiz-commerce) into a persistent world.
 
@@ -174,9 +174,9 @@ V121 exposes direct bearer transfer preview, instrument issue, inspection, claim
 
 ## Release status
 
-Wildz **14.0.0** uses installed worker `v14.0.0-r1` and the coordinated Receiz `132.0.0` toolchain. See the [release notes](docs/release/v14.0.0.md), [complete source ledger](docs/release/v14.0.0-ledger.md), [test results and limits](docs/release/v14.0.0-qualification.md) and [v132 integration record](docs/release/receiz-v132-integration.md).
+Wildz **15.0.0** uses the default worker version `v15.0.0-r1` and the coordinated Receiz `132.0.0` toolchain. See the [release notes](docs/release/v15.0.0.md), [complete source ledger](docs/release/v15.0.0-ledger.md), [test results and limits](docs/release/v15.0.0-qualification.md) and [v132 integration record](docs/release/receiz-v132-integration.md).
 
-Read the [v12.0.0 release notes](docs/release/v12.0.0.md), [v11.0.0 release notes and complete source ledger](docs/release/v11.0.0.md), [v10.1.0 release notes and complete post-v10.0.0 commit ledger](docs/release/v10.1.0.md), [v10.0.0 release recap](docs/release/v10.0.0.md), [v128 integration evidence](docs/release/receiz-v128-integration.md), [game-image verification boundaries](docs/game-image-export-verification.md), and [changelog](CHANGELOG.md).
+Read the [Wildz 14 Worldmakers notes](docs/release/v14.0.0.md), [Wildz 13 Unbounded notes](docs/release/v13.0.0.md), [v12.0.0 release notes](docs/release/v12.0.0.md), [v11.0.0 release notes and complete source ledger](docs/release/v11.0.0.md), [v10.1.0 release notes and complete post-v10.0.0 commit ledger](docs/release/v10.1.0.md), [v10.0.0 release recap](docs/release/v10.0.0.md), [v128 integration evidence](docs/release/receiz-v128-integration.md), [game-image verification boundaries](docs/game-image-export-verification.md), and [changelog](CHANGELOG.md).
 
 ## Build your own Receiz-native product
 

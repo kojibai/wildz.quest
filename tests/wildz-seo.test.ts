@@ -114,7 +114,7 @@ test("discovery routes stay outside gameplay and crawlers can render published p
   }
 });
 
-for (const release of [13, 14]) test(`Wildz ${release} has a static, discoverable announcement without gameplay imports`, () => {
+for (const release of [13, 14, 15]) test(`Wildz ${release} has a static, discoverable announcement without gameplay imports`, () => {
   const route = "/guide/wildz-" + release;
   const source = readFileSync("app"+route+"/page.tsx", "utf8");
   assert.ok(source.includes('const path = "'+route+'"'));
@@ -127,5 +127,5 @@ for (const release of [13, 14]) test(`Wildz ${release} has a static, discoverabl
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   assert.ok(readFileSync("app/page.tsx","utf8").includes('softwareVersion: "'+pkg.version+'"'));
   assert.ok(source.includes("Version "+release+".0.0"));
-  if (release === 14) assert.equal(pkg.version, "14.0.0");
+  if (release === 15) assert.equal(pkg.version, "15.0.0");
 });

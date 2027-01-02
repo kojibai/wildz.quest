@@ -4,6 +4,17 @@ All notable changes to Wildz are documented here. Wildz uses semantic versioning
 
 ## [Unreleased]
 
+## [15.0.0] - 2027-01-02
+
+**In Motion** · [Release notes](docs/release/v15.0.0.md) · [73 development commits](docs/release/v15.0.0-ledger.md) · [Engineering results](docs/release/v15.0.0-qualification.md)
+
+- Move continuously from walking to an 18 mph sprint. Steer with one thumb and chain body gestures with the other. Foot placement, hand motion and combat anticipation follow the explorer’s body.
+- Walk through lit cave entrances with companions. Watch the seasonal Kai sun, Kai Luna and rotating stars. Pick apples independently of timber and follow trail rematches by their actual margins.
+- Meet dealers and shopkeepers, play Higher or Lower and review tools against the materials in your pack. Carry your last moves across six linked dream challenges.
+- Restore and save large histories with fewer repeated reads, reuse admitted cards and append movement changes. Preserve building crews, burrows, retired cards and quarantined evidence.
+- Recover Wallet access, use private Receiz conversations for message alerts and choose when to apply an installed app update.
+- Remove repeated WebKit input scans during history encoding. Guard the gameplay baseline in CI. Large imports and uneven startup frames remain under investigation.
+
 ## [14.0.0] - 2026-12-28
 
 **Worldmakers** · [Film and press kit](public/releases/v14/README.md) · [Release notes](docs/release/v14.0.0.md) · [110 development commits](docs/release/v14.0.0-ledger.md) · [Engineering results](docs/release/v14.0.0-qualification.md)

@@ -19,7 +19,7 @@ test("Worldmakers rebuilds both published workshop archives and reproduces exact
 test("the Worldmakers press manifest names the published files and exact download bytes", async () => {
   const { createHash } = await import("node:crypto");
   const release = JSON.parse(readFileSync("public/releases/v14/release.json", "utf8"));
-  assert.equal(release.version, JSON.parse(readFileSync("package.json", "utf8")).version);
+  assert.equal(release.version, "14.0.0");
   assert.equal(release.film.durationSeconds, 81);
   assert.equal(release.assets.length, 9);
   for (const asset of release.assets) {

@@ -6,6 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: WILDZ_PRODUCT.origin, changeFrequency: "weekly", priority: 1 },
     { url: `${WILDZ_PRODUCT.origin}/guide`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${WILDZ_PRODUCT.origin}/guide/wildz-15`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${WILDZ_PRODUCT.origin}/guide/wildz-14`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${WILDZ_PRODUCT.origin}/guide/wildz-13`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${WILDZ_PRODUCT.origin}/guide/wildz-12`, changeFrequency: "monthly", priority: 0.8 },

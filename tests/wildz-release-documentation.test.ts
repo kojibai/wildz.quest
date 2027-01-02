@@ -21,7 +21,7 @@ test("Wildz current release doctrine names the exact Receiz v132 toolchain", () 
     mcp
   };
 
-  assert.equal(pkg.version, "14.0.0");
+  assert.equal(pkg.version, "15.0.0");
   assert.equal(pkg.dependencies?.["@receiz/sdk"], "132.0.0");
   assert.equal(pkg.devDependencies?.["@receiz/mcp-server"], "132.0.0");
   assert.equal(pkg.devDependencies?.["@receiz/ai-skills"], "132.0.0");
@@ -197,4 +197,24 @@ test("gameplay scorecard grades the alpha against a world-class absolute bar wit
   assert.match(scorecard, /not (?:yet )?(?:verified|proven)|pending evidence/i);
   assert.match(scorecard, /gap[\s-]*closure/i);
   assert.doesNotMatch(scorecard, /(?:is|certified as|proven to be) the best game/i);
+});
+
+test("In Motion keeps the package, release evidence, history and update identifier aligned", () => {
+  const pkg = JSON.parse(read("package.json"));
+  const release = JSON.parse(read("public/releases/v15/release.json"));
+  assert.equal(release.version, pkg.version);
+  assert.equal(release.previousVersion, JSON.parse(read("public/releases/v14/release.json")).version);
+  assert.equal(release.guide, "/guide/wildz-15");
+  assert.ok(read("app" + release.guide + "/page.tsx").includes(release.title));
+  assert.ok(read("src/features/pwa/PwaController.tsx").includes('"v' + release.version + '-r1"'));
+  for (const path of Object.values<string>(release.documents)) assert.ok(read(path).includes("Wildz " + release.version));
+  const commits = [...read(release.documents.ledger).matchAll(/\/commit\/([a-f0-9]{40})\)/g)].map(match => match[1]);
+  assert.equal(commits.length, release.development.commits);
+  assert.equal(new Set(commits).size, 73);
+  assert.ok(commits.at(-1)?.startsWith(release.development.through));
+  const replay = release.offlineReplay;
+  assert.equal(replay.afterCommit, release.development.gameplayBaseline);
+  assert.equal(replay.afterUtf16Units, replay.consumedUtf16UnitsPerRun);
+  assert.ok(replay.beforeUtf16Units > replay.afterUtf16Units);
+  assert.match(read(release.documents.qualification), /500 MB whole-process target/);
 });

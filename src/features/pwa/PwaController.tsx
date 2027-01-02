@@ -155,7 +155,7 @@ export function PwaController() {
       registration.addEventListener("updatefound", sync);
       sync();
     };
-    const version = process.env.NEXT_PUBLIC_WILDZ_SW_RELEASE ?? "v14.0.0-r1";
+    const version = process.env.NEXT_PUBLIC_WILDZ_SW_RELEASE ?? "v15.0.0-r1";
     const workerPath = (manifest?: string) => {
       const release = manifest ? `${version}-${manifest.split("/")[3]}` : version;
       return `/sw.js?release=${encodeURIComponent(release)}`
